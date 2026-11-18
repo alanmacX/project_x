@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const ts=require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript');
+const ts=require('./helpers/typescript.cjs');
 const root=path.resolve(__dirname,'../entry/src/main/ets/model'),cache=new Map(),files=new Map(),fds=new Map();
 let fd=0,failRead=false,failWrite=false,oversize=false;
 const io={OpenMode:{READ_ONLY:0,CREATE:1,READ_WRITE:2,TRUNC:4},
@@ -9,7 +9,7 @@ const io={OpenMode:{READ_ONLY:0,CREATE:1,READ_WRITE:2,TRUNC:4},
  async write(f,b,o){if(failWrite)return 0;const p=fds.get(f),n=Math.min(1021,b.byteLength),old=files.get(p),out=Buffer.alloc(Math.max(old.length,o.offset+n));old.copy(out);Buffer.from(b).copy(out,o.offset,0,n);files.set(p,out);return n;},
  closeSync(f){fds.delete(f);},unlinkSync(p){files.delete(p);}};
 const kits={'@kit.CoreFileKit':{fileIo:io}};
-function load(name){if(cache.has(name))return cache.get(name);const mod={exports:{}};const js=ts.transpileModule(fs.readFileSync(path.join(root,name+'.ets'),'utf8').replace(/^@Concurrent\s*$/gm,''),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;vm.runInThisContext('(function(require,module,exports){'+js+'})')(s=>kits[s]||load(s.replace('./','')),mod,mod.exports);cache.set(name,mod.exports);return mod.exports;}
+function load(name){if(cache.has(name))return cache.get(name);const mod={exports:{}};cache.set(name,mod.exports);const js=ts.transpileModule(fs.readFileSync(path.join(root,name+'.ets'),'utf8').replace(/^@Concurrent\s*$/gm,''),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;vm.runInThisContext('(function(require,module,exports){'+js+'})')(s=>kits[s]||load(s.replace('./','')),mod,mod.exports);cache.set(name,mod.exports);return mod.exports;}
 (async()=>{
  const {stageIncomingTemplate,incomingTemplateUri,removeStagedTemplate}=load('IncomingTemplate');
  const input=Buffer.alloc(700003);for(let i=0;i<input.length;i++)input[i]=i%251;files.set('/sender/works.fridge',input);

@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const ts=require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript');
+const ts=require('./helpers/typescript.cjs');
 const board=fs.readFileSync('entry/src/main/ets/views/BoardCard.ets','utf8'),index=fs.readFileSync('entry/src/main/ets/pages/Index.ets','utf8');
 function method(source,start,end){const a=source.indexOf(start);assert.ok(a>=0,start);return source.slice(a,source.indexOf(end,a));}
 const models=vm.createContext({});vm.runInContext(fs.readFileSync('previewer/shared-models.js','utf8'),models);
@@ -29,6 +29,6 @@ for(const k of ['countdown','anniversary','worldclock','agenda','timetable']){f.
 f.preview.capability={k:'album'};assert.equal(f.editorTools()[1],'封面与资料');
 const scene={key:'base',normalState:{canvasId:'home'},state:{canvasId:'home',background:{}},ruleId:'',focusId:''};f.applyScheduledScene(scene);assert.equal(f.selectedId,'a','same-scene refresh preserves selection');assert.equal(f.groupSelection.length,2);f.applyScheduledScene({...scene,key:'scene:alert',ruleId:'alert'});assert.equal(f.selectedId,'','actual scene change clears selection');assert.equal(f.widgetRefreshes,1,'time projection triggers widget IPC even without scene-data edits');
 const commit=method(index,'  private commitGeometry(','  private async pickImage(');
-assert.match(commit,/else if\(dx!==0\|\|dy!==0\)this.raiseBoardStack\(card.id\)/,'only translation restores historical stacking; resize/rotation do not');
+assert.ok(!commit.includes('raiseBoardStack'),'canvas drag, resize and rotation preserve explicit layer stacking');
 assert.match(board,/aboutToDisappear\(\): void \{ this.alive = false; this.clearControlPose\(\)/);
 console.log('PASS control portal: shared resize/rotation, cancellation ownership, editable-data availability and stable stacking');

@@ -1,0 +1,25 @@
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),ts=require('typescript'),assert=require('node:assert/strict');
+const cache=new Map(),base=path.resolve('entry/src/main/ets');let fileData='',diskFailure=false;
+const fakeFs={accessSync:()=>!!fileData,readTextSync:()=>fileData};
+function load(file){file=path.resolve(file);if(cache.has(file))return cache.get(file);const exports={};cache.set(file,exports);const require=p=>{
+ if(p==='@kit.CoreFileKit')return {fileIo:fakeFs};
+ if(p.endsWith('MaterialAssets'))return {writeMaterialFile:(_,value)=>{if(diskFailure)throw Error('disk full');fileData=value;}};
+ return load(path.resolve(path.dirname(file),p)+'.ets');
+};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports,require});return exports;}
+const model=n=>load(path.join(base,'model',n+'.ets'));
+const {SpaceCollection,collectableCard}=model('SpaceCollection');
+const {FridgeState,FridgeCard,normalizeState}=model('CardSchema'),{storageSnapshot}=model('StorageSnapshot'),{CanvasEditHistory,canvasEditSnapshot}=model('CanvasEditHistory');
+const {packageScene,readPackage}=model('TemplatePackage');
+const state=new FridgeState(),card=new FridgeCard();card.id='original';card.memento='背面：和你一起的那天';state.fridge='space';state.cards=[card];
+assert.equal(normalizeState(JSON.parse(storageSnapshot(state))).cards[0].memento,card.memento);assert.equal(normalizeState(JSON.parse(storageSnapshot(state))).fridge,'space');
+const pkg=readPackage(JSON.stringify(packageScene(storageSnapshot(state),'')));assert.equal(pkg.state.cards[0].memento,card.memento);assert.equal(pkg.state.fridge,'space');
+const legacy=new FridgeState();legacy.cards=[new FridgeCard()];legacy.cards[0].id='legacy';assert.equal(normalizeState(JSON.parse(storageSnapshot(legacy))).cards[0].memento,undefined);assert.equal(normalizeState(legacy).fridge,'board');
+const history=new CanvasEditHistory(),before=canvasEditSnapshot(state);card.memento='新的留言';history.record(before,state);history.restore(state,false);assert.equal(state.cards[0].memento,'背面：和你一起的那天');history.restore(state,true);assert.equal(state.cards[0].memento,'新的留言');
+const library=new SpaceCollection();library.init({filesDir:'/local'});assert(library.save(card,'照片',1));assert(!library.save(card,'照片',1));const item=library.items[0];item.card.elements.push({id:'new',text:'edit'});assert.equal(card.elements.length,0);
+const reopened=new SpaceCollection();reopened.init({filesDir:'/local'});assert.equal(reopened.items.length,1);assert.equal(reopened.items[0].card.memento,'新的留言');
+const full=model('TemplateFactory').makeTemplateCards('flip',1,()=> 'full')[0];model('TemplateCanvasPlacement').toggleTemplateCanvasFill(full,1);const single=collectableCard(full,1);assert.equal(single.template.fill,false);assert.equal(full.template.fill,true);assert.equal(single.groupId,'');
+const html=new FridgeCard();html.html={version:1,html:'<b>original</b>',previewElementId:'p'};html.subjectBorder=false;const copied=collectableCard(html,1);assert.equal(copied.html.html,html.html.html);assert.equal(copied.subjectBorder,false);copied.html.html='changed';assert.equal(html.html.html,'<b>original</b>');
+const stored=fileData;diskFailure=true;assert.throws(()=>reopened.save(full,'翻页',1));assert.equal(reopened.items.length,1);assert.equal(fileData,stored);assert.throws(()=>reopened.remove(reopened.items[0].id));assert.equal(reopened.items.length,1);diskFailure=false;
+reopened.remove(reopened.items[0].id);const empty=new SpaceCollection();empty.init({filesDir:'/local'});assert.equal(empty.items.length,0);assert.equal(card.memento,'新的留言');
+fileData='{broken';assert.throws(()=>new SpaceCollection().init({filesDir:'/local'}));assert.equal(fileData,'{broken');
+console.log('PASS space materials: legacy/space persistence, portable inscriptions, undo/redo, detached copies, deduplication, full-template release, HTML metadata, reload, removal, corrupt file and disk-full preservation');

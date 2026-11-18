@@ -1,3 +1,4 @@
+import { enforceSingleTemplateFill } from './TemplateFillPolicy';
 import { unifyTemplateGroups } from './TemplateGroupMigration';
 import { compositionSlot } from './CompositionCatalog';
 import { CardTemplate, normalizeCardTemplate } from './CardTemplate';
@@ -126,6 +127,7 @@ export class CanvasElement extends ElementBox {
 }
 export interface ShapePoint { x: number; y: number; }
 export class FridgeCard {
+  memento?: string; // Personal inscription, portable with its object.
   template?:CardTemplate;
   subjectDepth:boolean=false;
   depthCapabilityFront:boolean=false;
@@ -195,6 +197,7 @@ export class FridgeState {
   schemaVersion: number = 2;
   canvasId: string = 'canvas_main';
   background: CanvasBackground = new CanvasBackground();
+  fillBackground?:CanvasBackground;
   canvasAspect: number = 1;
   canvasDimension: string = '4*4';
   fridge: string = 'board';
@@ -278,6 +281,8 @@ function legacyElement(cap: CapBlock, id: string, index: number, count: number):
 }
 export function normalizeState(raw: FridgeState): FridgeState {
   const state = new FridgeState(); state.canvasId = typeof raw.canvasId === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(raw.canvasId) ? raw.canvasId : 'canvas_main'; state.background = normalizeBackground(raw.background); state.door = raw.door ?? new DoorState();
+  state.fridge=raw.fridge==='space'?'space':'board';
+  state.fillBackground=raw.fillBackground?normalizeBackground(raw.fillBackground):undefined;
   state.canvasDimension = ['2*2', '2*4', '4*4', '6*4'].includes(raw.canvasDimension) ? raw.canvasDimension : '4*4';
   state.canvasAspect = bounded(raw.canvasAspect, .3, 3, 1);
   state.sceneLayouts=normalizeSceneLayouts(raw.sceneLayouts);state.sceneRules=normalizeSceneRules(raw.sceneRules);
@@ -285,7 +290,7 @@ export function normalizeState(raw: FridgeState): FridgeState {
   state.maxZ = bounded(raw.maxZ, 0, Number.MAX_SAFE_INTEGER, 10);
   for (const source of (Array.isArray(raw.cards) ? raw.cards : [])) {
     if (source === null || typeof source.id !== 'string') continue;
-    const card = new FridgeCard(); if(source.template!==undefined){card.template=normalizeCardTemplate(source.template);if(card.template?.sources)card.template.sources=card.template.sources.map((cap:CapBlock):CapBlock=>normalizeCapability(cap));} if(source.html!==undefined)card.html=normalizeHtmlCard(source.html); card.id = source.id; card.hidden = source.hidden === true; card.groupId = typeof source.groupId === 'string' ? source.groupId.slice(0, 96) : '';
+    const card = new FridgeCard(); if(typeof source.memento==='string')card.memento=source.memento.slice(0,2000); if(source.template!==undefined){card.template=normalizeCardTemplate(source.template);if(card.template?.sources)card.template.sources=card.template.sources.map((cap:CapBlock):CapBlock=>normalizeCapability(cap));} if(source.html!==undefined)card.html=normalizeHtmlCard(source.html); card.id = source.id; card.hidden = source.hidden === true; card.groupId = typeof source.groupId === 'string' ? source.groupId.slice(0, 96) : '';
     card.w = bounded(source.w, card.template&&compositionSlot(card.template.id)?1:source.shape === 'subject' ? MIN_SUBJECT_EDGE : MIN_CARD_EDGE, card.template?.fill?BOARD_W:320, 180); card.h = bounded(source.h, card.template&&compositionSlot(card.template.id)?1:source.shape === 'subject' ? MIN_SUBJECT_EDGE : MIN_CARD_EDGE, card.template?.fill?BOARD_W/state.canvasAspect:420, 180);
     // Validate finite coordinates here. Rotated/host-aware recovery belongs to
     // the whole canvas, where grouping and the actual aspect are available.
@@ -355,6 +360,7 @@ export function normalizeState(raw: FridgeState): FridgeState {
     if (card.shape === 'subject' && card.cutout.length === 0) card.shape = 'rect';
   }
   if(state.sceneLayouts.length===0&&state.sceneRules.length===0)state.cards=unifyTemplateGroups(state.cards,state.canvasAspect);
+  enforceSingleTemplateFill(state.cards,state.canvasAspect);
   return state;
 }
 export function serializeFaceCards(state: FridgeState): string { return JSON.stringify(state.cards.filter((c: FridgeCard) => !c.inDoor && !c.hidden)); }

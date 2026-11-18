@@ -1,3 +1,11 @@
+import { SpaceCollection, collectableCard } from '../model/SpaceCollection';
+import { makeSpaceSeed } from '../model/SpaceSeed';
+import { SpaceObjectSheet } from '../views/SpaceObjectSheet';
+import { CanvasEditHistory, CanvasEditSnapshot, canvasEditSnapshot } from '../model/CanvasEditHistory';
+import { enforceSingleTemplateFill, templateFillState, restoreTemplateFillState } from '../model/TemplateFillPolicy';
+import { CUSTOMIZER_ENTER_DURATION, CUSTOMIZER_EXIT_DURATION } from '../model/CustomizerTransition';
+import { CardCustomizer } from '../views/CardCustomizer';
+import { MaterialAsset } from '../model/MaterialAssets';
 import { MinutePulse } from '../model/MinutePulse';
 import { TemplatePhotoEditor } from '../views/TemplatePhotoEditor';
 import { cardCapabilities, replaceCardCapability } from '../model/TemplateSources';
@@ -7,7 +15,8 @@ import { templateColors } from '../model/TemplateScene';
 import { makeTemplateCards } from '../model/TemplateFactory';
 import { templateDefinition, CardTemplate, copyCardTemplate } from '../model/CardTemplate';
 import { CardTemplatePicker } from '../views/CardTemplatePicker';
-import { TemplateSettings } from '../views/TemplateSettings';
+import { toggleTemplateCanvasFill } from '../model/TemplateCanvasPlacement';
+import { bindMaterialAlbum } from '../model/MaterialBinding';
 import { projectCapabilityData } from '../model/CapabilityProjection';
 import { prepareSceneImages, trimSceneImages } from '../model/SceneImageCache';
 import { GalleryAnchor, GalleryController, galleryReturnTargetVisible } from '../model/CanvasGallery';
@@ -37,7 +46,7 @@ import lazy { enhanceImageJob, supportsSuperResolution } from '../model/SuperRes
 import { EnhancementPreview } from '../views/EnhancementPreview';
 import { revealStartup } from '../model/StartupPresentation';
 import { removeStagedTemplate } from '../model/IncomingTemplate';
-import { workspaceLayout } from '../model/WorkspaceLayout';
+import { workspaceLayout, canvasToolsLayout } from '../model/WorkspaceLayout';
 import { cardContainsPoint } from '../model/CardHitTest';
 import lazy { SceneSchedulePanel } from '../views/SceneSchedulePanel';
 import { SceneRule, SavedSceneLayout, normalizeSceneRules } from '../model/SceneScheduleSchema';
@@ -70,7 +79,7 @@ import { CanvasEntry, withScenePolicy, sceneDocumentExists } from '../model/Canv
 import lazy { GroupSelection } from '../views/GroupSelection';
 import { GroupBox, groupBox, groupMinimumScale, transformGroup } from '../model/GroupGeometry';
 import { BoardMotion, GroupPose } from '../model/BoardMotion';
-import { layerSections, LayerSection, combineCards, ungroupCards, groupMembers, groupDragBounds, cleanGroups } from '../model/CardGroups';
+import { combineCards, ungroupCards, groupMembers, groupDragBounds, cleanGroups } from '../model/CardGroups';
 import lazy { PhotoCrop } from '../views/PhotoCrop';
 import lazy { prepareSceneRelief } from '../model/SceneRelief';
 import { CanvasFrame } from '../views/CanvasFrame';
@@ -207,6 +216,11 @@ struct Index {
   private scheduleGeneration:number=0;
   private scheduling:boolean=false;
   private context: Context | null = null;
+  @State spaceObjectOpen:boolean=false;
+  @State spaceObject:FridgeCard=new FridgeCard();
+  @State spaceObjectName:string='';
+  private spaceEditPending:string='';
+  private spaceObjectCanvas:string='';
   private frameRate: ExpectedFrameRateRange = motionFrameRate();
   private maintenanceTimer: number = -1;
   @State arriving: boolean = false;
@@ -221,6 +235,18 @@ struct Index {
   private layerFreeStart:boolean=false;
   private scroller: Scroller = new Scroller();
   private detailScroller: Scroller = new Scroller();
+  private canvasHistory:CanvasEditHistory=new CanvasEditHistory();
+  private canvasEditBefore:CanvasEditSnapshot|null=null;
+  @State layerDragId:string='';
+  @State layerDropId:string='';
+  private layerDragStart:number=0;
+  private layersScroller:Scroller=new Scroller();
+  private layerScrollStart:number=0;
+  private layerDragOffset:number=0;
+  private layerListY:number=0;
+  private layerListHeight:number=0;
+  private layerScrollTimer:number=-1;
+  private layerScrollDirection:number=0;
   private history: CardEditHistory = new CardEditHistory();
   private gestureGroup: string = '';
   @State undoAvailable: boolean = false;
@@ -470,7 +496,9 @@ struct Index {
       // disposable previews must never gate returning to the retained gallery.
       const id=this.store.state.canvasId,saved=this.store.save(false);
       this.refreshCanvasList();this.galleryMounted=true;
-      this.galleryAnchor=this.galleryController.anchor(id,false);
+      const measuredAnchor=this.galleryController.anchor(id,false);
+      if(measuredAnchor){this.galleryAnchor=measuredAnchor;this.galleryAnchorWidth=this.screenWidth;this.galleryAnchorHeight=this.screenHeight;}
+      else if(this.galleryAnchor?.id!==id||this.galleryAnchorWidth!==this.screenWidth||this.galleryAnchorHeight!==this.screenHeight)this.galleryAnchor=null;
       await this.setGalleryPage(true);
       const returnedGeneration=this.galleryTransitionGeneration;
       AppStorage.setOrCreate('launchFromWidget', false);
@@ -506,7 +534,7 @@ struct Index {
     finally { this.canvasChanging = false; this.refreshCanvasList(); this.galleryRevision++; }
   }
   private workspaceChromeVisible():boolean {
-    return !this.galleryVisible&&!this.canvasChanging&&!this.galleryTransitioning;
+    return !this.galleryVisible&&!this.canvasChanging&&!this.galleryTransitioning&&!this.customizerOpen&&!this.materialLibraryOpen;
   }
   private cancelGalleryTransition(): void {
     this.galleryTransitionGeneration++;
@@ -542,7 +570,7 @@ struct Index {
       if(!this.alive||generation!==this.galleryTransitionGeneration||!this.galleryVisible)return;
       if(shared){this.animateGalleryPreview(true,finish);}
       else{
-        // Never fly toward an offscreen/clipped tile or scroll the homepage.
+        // Only a mostly offscreen tile uses the local fallback; never scroll the homepage.
         // The cached image dissolves locally; gallery interaction stays enabled.
         this.getUIContext().animateTo({duration:180,curve:Curve.Friction,expectedFrameRateRange:this.frameRate,onFinish:finish},()=>{
           this.galleryHeroOpacity=0;
@@ -625,7 +653,14 @@ struct Index {
           .rotate({angle:this.canvasFlightAngle,centerX:this.boardLeft+BOARD_W*this.boardScale/2,centerY:this.boardTop+this.boardHeight/2})
           .hitTestBehavior(this.canvasChanging?HitTestMode.BLOCK_DESCENDANTS:HitTestMode.Transparent)
         Stack({alignContent:Alignment.TopStart}) {
-          if(this.floatingHome()){this.homeDock()}else{this.homeLayers()}
+          if(this.floatingHome()){
+            this.homeDock()
+            if(this.homeToolsOpen){
+              Column(){this.phoneTools()}.width(this.screenWidth-32).height(this.homeToolsHeight())
+                .position({x:16,y:this.screenHeight-this.safeBottom-68-8-this.homeToolsHeight()})
+                .transition(canvasToolsTransition())
+            }
+          }else{this.homeLayers()}
         }.width('100%').height('100%').opacity(this.arriving?1:this.boardOpacity)
           .visibility(this.workspaceChromeVisible()?Visibility.Visible:Visibility.Hidden)
           .accessibilityLevel(this.editing||this.viewing?'no-hide-descendants':'auto')
@@ -643,7 +678,7 @@ struct Index {
             .height(44).fontSize(13).fontColor(this.appText()).backgroundColor(this.appSurface()).attributeModifier(immersiveChrome(this.appDark))
             .position({x:this.boardLeft+12,y:this.boardTop+12}).zIndex(100005).enabled(!this.scheduleTransition).onClick(()=>this.restoreScheduledScene())
         }
-        if(!this.editing && !this.viewing && !this.arriving && this.workspaceChromeVisible() && !this.groupSelecting && this.selectedGroup().length>1) {
+        if(!this.editing && !this.viewing && !this.arriving && this.workspaceChromeVisible() && !this.homeToolsOpen&&!this.backgroundOpen&&!this.scheduleOpen && !this.groupSelecting && this.selectedGroup().length>1) {
           GroupSelection({motion:this.boardMotion,box:this.selectedGroupBox(),minimum:groupMinimumScale(this.selectedGroup()),maximum:this.groupMaximumScale(),
             viewportW:BOARD_W*this.boardScale,viewportH:this.boardHeight,
             onBegin:()=>this.beginGroupTransform(),onFinish:(scale:number,angle:number)=>this.finishGroupTransform(scale,angle),onCancel:()=>this.cancelGroupTransform()})
@@ -663,17 +698,19 @@ struct Index {
               onDetentsDidChange:(height:number)=>{const expanded=this.getUIContext().px2vp(height)>this.editorWorkspace().body*.60;this.editorExpanded=expanded;},
               onWillDismiss:(action:DismissSheetAction)=>this.dismissEditorSheet(action),onWillSpringBackWhenDismiss:(action:SpringBackAction)=>action.springBack()
             })
-        if(!this.editing&&!this.viewing&&!this.arriving&&this.workspaceChromeVisible()&&!this.groupSelecting&&this.selectedGroup().length<2&&!this.scheduledName&&!this.scheduleTransition) {
+        if(!this.spaceObjectOpen&&!this.editing&&!this.viewing&&!this.arriving&&this.workspaceChromeVisible()&&!this.homeToolsOpen&&!this.backgroundOpen&&!this.scheduleOpen&&!this.groupSelecting&&this.selectedGroup().length<2&&!this.scheduledName&&!this.scheduleTransition) {
+          Stack({alignContent:Alignment.TopStart}) {
           ForEach(this.cardIds.filter((id:string)=>id===this.selectedId&&!this.cardMap[id].hidden),(id:string)=>{
             BoardCard({controlsOnly:true,appDark:this.appDark,card:this.cardMap[id],motion:this.boardMotion,selected:true,scaleFactor:this.boardScale,yScaleFactor:this.boardHeight/BOARD_H,
-              boardLeft:this.boardLeft,boardTop:this.boardTop,controlViewportWidth:BOARD_W*this.boardScale,controlViewportHeight:this.boardHeight,
+              boardLeft:0,boardTop:0,controlViewportWidth:BOARD_W*this.boardScale,controlViewportHeight:this.boardHeight,
               onDelete:(id:string)=>this.deleteCard(id),onEdit:(id:string)=>this.openEditor(id),
               onInteraction:(active:boolean)=>this.boardInteraction(id,active),onCommit:(next:FridgeCard)=>this.commitGeometry(next)})
           },(id:string)=>id)
+          }.width(BOARD_W*this.boardScale).height(this.boardHeight).position({x:this.boardLeft,y:this.boardTop}).clip(true).hitTestBehavior(HitTestMode.Transparent)
         }
         Column().width(1).height(1).position({ x: this.selectedActionAnchor().x, y: this.selectedActionAnchor().y })
           .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-          .bindPopup(this.showCardActions(), { builder: this.cardActions, width: 176, radius: 26, targetSpace: 8,
+          .bindPopup(this.showCardActions(), { builder: this.cardActions, width: this.cardMap[this.selectedId]?.template?260:176, radius: 26, targetSpace: 8,
             placement: this.selectedActionAnchor().above ? Placement.Top : Placement.Bottom,
             systemMaterial: chromeMaterial(this.appDark), popupColor: AppDesign.popup(this.appDark),
             backgroundBlurStyle: chromeMaterial(this.appDark) !== undefined ? BlurStyle.NONE : BlurStyle.COMPONENT_THIN,
@@ -695,7 +732,7 @@ struct Index {
         backIcon: { icon: new SymbolGlyphModifier($r('sys.symbol.chevron_left')).fontSize(20).fontColor([this.appText()]),
           label: this.sceneEditing ? '返回定时设置' : '返回作品库', type: IconStyleMode.NORMAL,
           isEnabled: !this.canvasChanging && !this.galleryTransitioning && !this.busy && !this.sharing, action: () => this.showGallery() },
-        menu: { maxCount: 1, value: [{ content: { label: '更多', type: TextStyleMode.NORMAL, componentId: 'shareCanvas',
+        menu: { maxCount: 3, value: [{ content: {icon:new SymbolGlyphModifier($r('sys.symbol.arrow_counterclockwise')).fontColor([this.appText()]),label:'撤销',type:IconStyleMode.NORMAL,isEnabled:this.undoAvailable&&this.canvasHistoryEnabled(),action:()=>this.restoreHistory(false)} },{ content: {icon:new SymbolGlyphModifier($r('sys.symbol.arrow_clockwise')).fontColor([this.appText()]),label:'重做',type:IconStyleMode.NORMAL,isEnabled:this.redoAvailable&&this.canvasHistoryEnabled(),action:()=>this.restoreHistory(true)} },{ content: { label: '更多', type: TextStyleMode.NORMAL, componentId: 'shareCanvas',
           isEnabled: !this.canvasChanging && !this.galleryTransitioning && !this.busy && !this.sharing, action: () => this.canvasMoreMenu() } }] }
       }, style: navigationChrome(this.appDark, true) })
       .hideBackButton(false).hideToolBar(true).mode(NavigationMode.Stack).backgroundColor(Color.Transparent)
@@ -705,11 +742,16 @@ struct Index {
   }
   private async canvasMoreMenu(): Promise<void> {
     const id = this.store.state.canvasId;
-    const choice = await this.navChoice('画布', ['分享画布', '复制画布', '导入作品'], 'shareCanvas');
+    const labels=['分享画布','复制画布','导入作品'];
+    if(this.undoAvailable)labels.push('撤销上一步');
+    if(this.redoAvailable)labels.push('重做上一步');
+    const choice = await this.navChoice('画布', labels, 'shareCanvas');
     if (!this.alive || id !== this.store.state.canvasId || this.galleryVisible) return;
     if (choice === 0) this.shareCanvasById(id);
     else if (choice === 1) this.duplicateGalleryCanvas(id);
     else if (choice === 2) this.pickTemplate();
+    else if(labels[choice]==='撤销上一步')this.restoreHistory(false);
+    else if(labels[choice]==='重做上一步')this.restoreHistory(true);
   }
   private canvasRouteChanged(): void { if(this.ready && this.routeCanvasId) this.scheduleWidgetRoute(); }
   private widgetLaunchChanged(): void { if (this.ready && this.launchFromWidget) this.scheduleWidgetRoute(); }
@@ -915,9 +957,52 @@ struct Index {
       this.selectedId = ''; this.activeBoardId = ''; this.groupSelection = []; this.groupSelecting = false;
       this.syncHostCanvasGeometry();this.layoutBoard();
       this.canvasBackground = this.store.state.background; this.refreshCanvasList();
-      this.render();this.retainCanvasImages(); if(!manual)this.persist(true); this.scheduleBackground();
+      this.canvasEditBefore=null;this.syncHistoryAvailability();this.render();this.retainCanvasImages(); if(!manual)this.persist(true); this.scheduleBackground();
       this.refreshCapabilities();this.updateScheduledScene(true);
     } catch (e) { throw e as Error; }
+  }
+  private isSpace():boolean{return this.store.state.fridge==='space';}
+  private async openSpace():Promise<void>{
+    if(!this.context||this.canvasChanging||this.busy||this.sceneNavigationBusy)return;
+    this.canvasChanging=true;
+    try{
+      let found='';
+      for(const entry of this.canvasEntries){const state=await this.store.canvasPreviewSnapshot(entry.id);if(state.fridge==='space'){found=entry.id;break;}}
+      if(found){this.canvasChanging=false;await this.openGalleryCanvas(found);return;}
+      const seed=await makeSpaceSeed(this.context,()=>this.store.newId());
+      await this.store.save(false);
+      const id=this.store.createCanvas('我的冰箱门',seed,'4*4');await this.loadCanvas(id,true);
+      await this.store.save(false);if(this.alive)await this.setGalleryPage(false);
+    }catch(e){this.templateError('空间未打开',e as Error);}finally{this.canvasChanging=false;}
+  }
+  private inspectSpaceObject():void{
+    const card=this.current();if(!card||this.busy)return;
+    this.homeToolsOpen=false;this.spaceObject=cardViewSnapshot(card);this.spaceObjectName=layerLabel(card);
+    this.spaceObjectCanvas=this.store.state.canvasId;this.spaceObjectOpen=true;
+  }
+  private saveMemento(value:string):void{
+    const card=this.store.findCard(this.spaceObject.id);
+    if(!card||this.spaceObjectCanvas!==this.store.state.canvasId)return;
+    this.beginCanvasEdit();card.memento=value.slice(0,2000);this.change();this.spaceObject=cardViewSnapshot(card);
+    this.getUIContext().getPromptAction().showToast({message:'留言已保存'});
+  }
+  private collectObject():void{
+    const card=this.store.findCard(this.spaceObject.id);if(!this.context||!card||this.spaceObjectCanvas!==this.store.state.canvasId)return;
+    try{const library=new SpaceCollection();library.init(this.context);const added=library.save(card,layerLabel(card),this.canvasAspect);
+      this.getUIContext().getPromptAction().showToast({message:added?'已存入素材库 · 成品':'素材库中已有这份成品'});
+    }catch(e){this.templateError('成品未保存',e as Error);}
+  }
+  private useCollectedObject(source:FridgeCard):void{
+    if(this.store.state.canvasId!==this.customizationCanvas||!this.canAddCards(1))return;
+    const card=collectableCard(source,this.canvasAspect);card.id=this.store.newId();card.elements.forEach(el=>{const old=el.id;el.id=this.store.newId();if(card.html?.previewElementId===old)card.html.previewElementId=el.id;});
+    const fit=Math.min(1,(BOARD_W-48)/card.w,(BOARD_W/this.canvasAspect-48)/card.h);card.w*=fit;card.h*=fit;card.x=(BOARD_W-card.w)/2;card.y=60;card.rot=0;this.clamp(card);
+    this.beginCanvasEdit();this.store.addCard(card);this.closeLocalPanel();this.select(card.id);this.change();
+  }
+  @Builder
+  spaceObjectSheet(){
+    SpaceObjectSheet({card:this.spaceObject,name:this.spaceObjectName,dark:this.appDark,viewportWidth:Math.min(this.screenWidth,480),
+      onClose:()=>this.spaceObjectOpen=false,onSave:(value:string)=>this.saveMemento(value),onCollect:()=>this.collectObject(),
+      onEdit:()=>{this.spaceEditPending=this.spaceObject.id;this.spaceObjectOpen=false;}})
   }
   private async newCanvas(duplicate: boolean, name: string = '', dimension: string = '4*4'): Promise<void> {
     if(this.canvasChanging || this.sceneNavigationBusy || this.busy || this.sharing)return;this.canvasChanging=true;
@@ -1007,8 +1092,11 @@ struct Index {
       }
     } finally { this.repairingSubjects = false; }
   }
-  aboutToDisappear(): void { this.cancelGalleryWarm();this.cancelGalleryTransition();this.canvasFlightGeneration++;this.canvasFlightY=0;this.canvasFlightX=0;this.canvasFlightAngle=0;this.canvasChanging=false; this.reliefGeneration++;if(this.reliefTimer>=0)clearTimeout(this.reliefTimer); this.finishNavMenu(-1); this.finishCardDeletion(); this.enhancementDialog?.close();this.enhancementOpen=false; if(this.foregroundRefreshTimer>=0)clearTimeout(this.foregroundRefreshTimer); this.capabilityPickerOpen=false;this.scheduleGeneration++;if(this.scheduleTimer>=0)clearTimeout(this.scheduleTimer); this.batteryObserver.stop(); if(this.widgetRouteTimer>=0)clearTimeout(this.widgetRouteTimer); if (this.previewTimer >= 0 || this.gestureGroup.length > 0) this.flushPreview(); this.alive = false; if(this.readingTintTimer>=0)clearTimeout(this.readingTintTimer); if(this.incomingTimer>=0)clearTimeout(this.incomingTimer); this.backgroundGeneration += 1; if (this.backgroundTimer >= 0) clearTimeout(this.backgroundTimer); if (this.maintenanceTimer >= 0) clearTimeout(this.maintenanceTimer); if (this.transitionTimer >= 0) clearTimeout(this.transitionTimer); this.activeBoardId = ''; this.persist(true); this.minutePulse.stop(); }
+  aboutToDisappear(): void { this.stopLayerScroll();this.cancelGalleryWarm();this.cancelGalleryTransition();this.canvasFlightGeneration++;this.canvasFlightY=0;this.canvasFlightX=0;this.canvasFlightAngle=0;this.canvasChanging=false; this.reliefGeneration++;if(this.reliefTimer>=0)clearTimeout(this.reliefTimer); this.finishNavMenu(-1); this.finishCardDeletion(); this.enhancementDialog?.close();this.enhancementOpen=false; if(this.foregroundRefreshTimer>=0)clearTimeout(this.foregroundRefreshTimer); this.capabilityPickerOpen=false;this.scheduleGeneration++;if(this.scheduleTimer>=0)clearTimeout(this.scheduleTimer); this.batteryObserver.stop(); if(this.widgetRouteTimer>=0)clearTimeout(this.widgetRouteTimer); if (this.previewTimer >= 0 || this.gestureGroup.length > 0) this.flushPreview(); this.alive = false; if(this.readingTintTimer>=0)clearTimeout(this.readingTintTimer); if(this.incomingTimer>=0)clearTimeout(this.incomingTimer); this.backgroundGeneration += 1; if (this.backgroundTimer >= 0) clearTimeout(this.backgroundTimer); if (this.maintenanceTimer >= 0) clearTimeout(this.maintenanceTimer); if (this.transitionTimer >= 0) clearTimeout(this.transitionTimer); this.activeBoardId = ''; this.persist(true); this.minutePulse.stop(); }
   onBackPress(): boolean {
+    if(this.spaceObjectOpen){this.spaceObjectOpen=false;return true;}
+    if(this.customizerEntranceRunning||this.customizerExitRunning)return true;
+    if(this.customizerOpen||this.materialLibraryOpen){this.customizerExitRequest++;return true;}
     if(this.photoEditorOpen){this.finishPhotoEditor(null);return true;}
     if(this.galleryTransitioning)return true;
     if(this.galleryVisible&&this.galleryController.dismiss())return true;
@@ -1044,18 +1132,21 @@ struct Index {
   private widgetFrameChanged(): void {
     if(this.ready){this.syncHostCanvasGeometry();this.layoutBoard();}
   }
+  private workspaceGeometry() {
+    return this.floatingHome()&&(this.homeToolsOpen||this.scheduleOpen||this.backgroundOpen)
+      ?canvasToolsLayout(this.screenWidth,this.screenHeight,this.safeTop+72,this.safeBottom,this.canvasAspect,this.homeToolsHeight())
+      :workspaceLayout(this.screenWidth,this.screenHeight,this.safeTop+56,this.safeBottom,this.canvasAspect);
+  }
   private homeToolsChanged():void {
     if(!this.ready||this.editing||this.heroActive){this.homeToolsMotionGeneration++;this.homeToolsMoving=false;return;}
-    const layout=workspaceLayout(this.screenWidth,this.screenHeight,this.safeTop+56,this.safeBottom,this.canvasAspect);
-    const target=layout.floating&&(this.homeToolsOpen||this.scheduleOpen||this.backgroundOpen)?layout.expandedBoardY:layout.boardY;
     const generation=++this.homeToolsMotionGeneration;this.homeToolsMoving=true;
     const motion=canvasToolsMotion(this.homeToolsOpen||this.scheduleOpen||this.backgroundOpen);
     motion.onFinish=()=>{if(this.alive&&generation===this.homeToolsMotionGeneration)this.homeToolsMoving=false;};
-    this.getUIContext().animateTo(motion,()=>{this.boardTop=target;this.timingHeaderActive=this.scheduleOpen;this.backgroundHeaderActive=this.backgroundOpen&&!this.floatingHome();});
+    this.getUIContext().animateTo(motion,()=>{this.layoutBoard();this.timingHeaderActive=this.scheduleOpen;this.backgroundHeaderActive=this.backgroundOpen&&!this.floatingHome();});
   }
   private layoutBoard(): void {
-    const layout=workspaceLayout(this.screenWidth,this.screenHeight,this.safeTop+56,this.safeBottom,this.canvasAspect);
-    this.boardScale=layout.boardW/BOARD_W;this.boardHeight=layout.boardH;this.boardLeft=layout.boardX;this.boardTop=layout.floating&&(this.homeToolsOpen||this.scheduleOpen||this.backgroundOpen)?layout.expandedBoardY:layout.boardY;
+    const layout=this.workspaceGeometry();
+    this.boardScale=layout.boardW/BOARD_W;this.boardHeight=layout.boardH;this.boardLeft=layout.boardX;this.boardTop=layout.boardY;
     this.panelLeft=layout.panelX;this.panelTop=layout.panelY;this.panelWidth=layout.panelW;this.panelHeight=layout.panelH;
   }
   private scatterOffset(id: string, horizontal: boolean): number {
@@ -1108,13 +1199,89 @@ struct Index {
     const rect = sceneRect(this.preview, this.boardScale * BOARD_W, this.boardHeight);
     rect.x += this.boardLeft; rect.y += this.boardTop; return rect;
   }
+  @State customizerOpen:boolean=false;
+  @State customizerEntranceOrigin:SceneRect=new SceneRect();
+  @State customizerEntranceRunning:boolean=false;
+  @State customizerReturnOrigin:SceneRect=new SceneRect();
+  @State customizerExitRequest:number=0;
+  @State customizerExitRunning:boolean=false;
+  @State customizerSurfaceTaken:boolean=false;
+  @State materialLibraryOpen:boolean=false;
+  private customizationCanvas:string='';
+  private customizationCard:string='';
+  private materialElement:string='';
+  @State materialPurpose:string='image';
+  private materialCapabilityIndex:number=-1;
+  private customizerFromCanvas:boolean=false;
+  private openCustomizer(fromCanvas:boolean=false,created:boolean=false):void{
+    if((this.busy&&!created)||this.heroActive||!this.current())return;
+    this.customizerFromCanvas=fromCanvas;
+    this.customizerEntranceOrigin=this.boardRect();
+    this.customizerReturnOrigin=this.boardRect();this.customizerExitRunning=false;
+    if(created){const rect=new SceneRect();rect.w=28;rect.h=28*this.preview.h/this.preview.w;rect.x=this.panelLeft+this.panelWidth-38;rect.y=this.panelTop+22-rect.h/2;this.customizerEntranceOrigin=rect;}
+    this.customizerEntranceRunning=fromCanvas;this.customizerSurfaceTaken=false;
+    this.customizationCanvas=this.store.state.canvasId;this.customizationCard=this.selectedId;
+    this.editorSheetOpen=false;this.customizerOpen=true;
+  }
+  private customizerEntranceStart():void{
+    if(!this.customizerOpen||!this.customizerFromCanvas)return;
+    this.customizerSurfaceTaken=true;
+    this.getUIContext().animateTo({duration:CUSTOMIZER_ENTER_DURATION,curve:Curve.Friction,expectedFrameRateRange:this.frameRate},()=>{this.boardOpacity=0;this.scatter=1;});
+  }
+  private customizerExitStart():void{
+    if(!this.customizerOpen||!this.customizerFromCanvas)return;
+    this.customizerExitRunning=true;
+    this.getUIContext().animateTo({duration:CUSTOMIZER_EXIT_DURATION,curve:Curve.Friction,expectedFrameRateRange:this.frameRate},()=>{this.boardOpacity=1;this.scatter=0;});
+  }
+  private closeLocalPanel():void{
+    this.customizerExitRunning=false;
+    this.customizerEntranceRunning=false;this.customizerSurfaceTaken=false;this.boardOpacity=1;this.scatter=0;
+    this.customizerOpen=false;this.materialLibraryOpen=false;this.customizerFromCanvas=false;
+    if(this.editing&&!this.editorLandscape())this.editorSheetOpen=true;
+  }
+  private finishCustomizer(next:FridgeCard):void{
+    const old=this.store.findCard(this.customizationCard);
+    if(old&&this.store.state.canvasId===this.customizationCanvas&&next.id===old.id){
+      const i=this.store.state.cards.findIndex(c=>c.id===old.id);
+      next.x=old.x;next.y=old.y;next.w=old.w;next.h=old.h;next.rot=old.rot;next.z=old.z;next.groupId=old.groupId;next.hidden=old.hidden;next.inDoor=old.inDoor;
+      this.store.state.cards[i]=cardViewSnapshot(next);this.templateCanvasBackground(false);
+      if(this.customizerFromCanvas){this.history.record(next,'local-customization-'+Date.now(),compositionPaletteState(next,this.store.state.cards),this.canvasBackground,templateFillState(this.store.state.cards));this.undoAvailable=this.history.canUndo();this.redoAvailable=this.history.canRedo();}
+      this.change('local-customization-'+Date.now());this.syncFields();
+    }
+    this.closeLocalPanel();
+  }
+  private openMaterialLibrary(replace:boolean=false,album:boolean=false):void{
+    if(this.busy||this.scheduledName||this.scheduleTransition)return;
+    this.customizationCanvas=this.store.state.canvasId;this.customizationCard=replace||album?this.selectedId:'';this.materialElement=replace?this.layerId:'';
+    this.materialPurpose=album?'album':replace?'image':'all';this.materialCapabilityIndex=album?this.templateDataIndex:-1;
+    this.addCardOpen=false;this.homeToolsOpen=false;this.editorSheetOpen=false;this.materialLibraryOpen=true;
+  }
+  private useLibraryAsset(asset:MaterialAsset,subject:boolean):void{
+    if(this.store.state.canvasId!==this.customizationCanvas){this.closeLocalPanel();return;}
+    let card=this.customizationCard?this.store.findCard(this.customizationCard):null;
+    if(this.customizationCard&&!card){this.closeLocalPanel();return;}
+    if(this.materialPurpose==='album'&&card){if(!bindMaterialAlbum(card,this.materialCapabilityIndex,asset)){this.getUIContext().getPromptAction().showToast({message:'封面库最多保留 12 张'});return;}this.change('album-material-'+Date.now());this.syncFields();this.closeLocalPanel();return;}
+    if(!this.editing)this.beginCanvasEdit();
+    const replacing=card!==null;
+    if(!card){if(!this.canAddCards(1))return;card=new FridgeCard();card.id=this.store.newId();card.w=210;card.h=Math.min(280,210/Math.max(.1,asset.aspect));card.x=(BOARD_W-card.w)/2;card.y=40;}
+    let element=replacing?card.elements.find(e=>e.id===this.materialElement):undefined;
+    if(replacing&&!element){this.closeLocalPanel();return;}
+    if(!element){element=new CanvasElement();element.id=this.store.newId();element.kind='image';element.x=0;element.y=0;element.w=1;element.h=1;card.elements.push(element);}
+    element.src=subject&&asset.subject?asset.subject:asset.original;element.animated=false;element.depthEnabled=false;element.depthForeground='';element.depthSourceAspect=subject?asset.aspect*asset.crop.w/Math.max(.001,asset.crop.h):asset.aspect;
+    if(!replacing){this.clamp(card);this.store.addCard(card);this.select(card.id);}
+    this.change('material-reuse-'+Date.now());this.syncFields();this.closeLocalPanel();
+  }
   private openEditor(id: string, created: boolean = false): void {
     if(this.scheduledName||this.scheduleTransition){this.getUIContext().getPromptAction().showToast({message:'请先恢复原始画布再编辑'});return;}
     if (this.heroActive || this.arriving) return;
-    this.galleryVisible=false;
+    this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;
+    this.beginCanvasEdit();this.galleryVisible=false;
+    if(this.store.findCard(id)?.template){
+      this.select(id,true);this.homeToolsOpen=false;this.openCustomizer(true,created);return;
+    }
     this.templateDataIndex=0;this.editorExpanded=false;this.editorSheetHeightVp=0;this.editorBackPending=false;
     this.editorContentStage=0;this.editorMountGeneration++;
-    this.heroHideContent = false; this.select(id, true);if(this.current()?.template?.fill){this.templateCanvasBackground(false);this.history.reset(this.current()!,[],this.canvasBackground);} this.scatter = 0; this.showEditorContent = false; this.showBackgroundOptions = false; this.showLayerOptions = false;this.editorSection=0;this.editorSheetTab=0;this.settingsTab=this.preview.capability!==null?1:0;
+    this.heroHideContent = false; this.select(id, true);if(this.current())this.history.reset(this.current()!,compositionPaletteState(this.current()!,this.store.state.cards),this.canvasBackground,templateFillState(this.store.state.cards)); this.scatter = 0; this.showEditorContent = false; this.showBackgroundOptions = false; this.showLayerOptions = false;this.editorSection=0;this.editorSheetTab=0;this.settingsTab=this.preview.capability!==null?1:0;
     this.heroRect = this.boardRect();
     if (created) {
       const rect = new SceneRect(); rect.w = 28; rect.h = 28 * this.preview.h / this.preview.w;
@@ -1122,7 +1289,7 @@ struct Index {
     }
     this.layerId=this.preview.capability!==null?'capability':(this.preview.elements.find((el:CanvasElement)=>el.behindCapability)?.id??'');this.syncFields();
     this.creatingTransition = created; this.heroBase = this.editorRect(); this.setHeroPose(this.heroRect); this.setTransitionClip(true);
-    this.editorMounted = true; this.editorReady = true; this.scroller.scrollTo({ xOffset: 0, yOffset: 0 }); this.editorOpacity = 0; this.boardOpacity = 1; this.heroActive = true; this.editing = true;this.editorSheetOpen=false;this.homeToolsOpen=false;
+    this.editorMounted = true; this.editorReady = true; this.scroller.scrollTo({ xOffset: 0, yOffset: 0 }); this.editorOpacity = 0; this.boardOpacity = 1; this.heroActive = true; this.editing = true;this.syncHistoryAvailability();this.editorSheetOpen=false;this.homeToolsOpen=false;
     this.prepareEditorMotion(() => {
       if (!this.alive || !this.editing || !this.heroActive) return;
       this.getUIContext().animateTo({ duration: 380, curve: Curve.Friction, expectedFrameRateRange: this.frameRate, onFinish: () => { if (this.alive) { this.heroActive = false; this.creatingTransition = false; this.layoutBoard();if(this.editorBackPending){this.editorBackPending=false;this.closeEditor();}else{this.editorSheetOpen=!this.editorLandscape();this.mountEditorSection(this.editorMountGeneration,1);} } } }, () => {
@@ -1174,33 +1341,25 @@ struct Index {
     this.creatingTransition = false; this.heroHideContent = this.settingsTab === 0;
     this.heroBase = origin; this.setHeroPose(this.heroBase); this.setTransitionClip(false); this.heroActive = true;
     // Publish the edited card to the board once, before it fades back in.
-    this.renderBoard();
+    this.renderBoard();this.finishCanvasEdit();
     this.prepareEditorMotion(() => { this.getUIContext().animateTo({ duration: 340, curve: Curve.Friction, expectedFrameRateRange: this.frameRate, onFinish: () => {
-      if (this.alive) { this.editing = false; this.editorReady = false; this.heroActive = false; this.editorBackPending=false;  this.selectedId = ''; this.persist(true); this.scheduleBackground(); this.incomingTemplateChanged(); }
+      if (this.alive) { this.editing = false; this.editorReady = false; this.heroActive = false; this.editorBackPending=false;  this.selectedId = '';this.syncHistoryAvailability(); this.persist(true); this.scheduleBackground(); this.incomingTemplateChanged(); }
     } }, () => { this.setHeroPose(this.boardRect()); this.setTransitionClip(true); this.editorOpacity = 0; this.boardOpacity = 1; this.scatter = 0; }); });
   }
-  private orderedCards(): FridgeCard[] { return this.cards.slice().sort((a: FridgeCard, b: FridgeCard) => b.z - a.z); }
-  private raiseBoardStack(id:string):boolean {
-    if(this.editing||this.viewing||this.groupSelecting||this.scheduledName||this.scheduleTransition)return false;
-    const card=this.store.findCard(id);if(card===null||card.hidden)return false;
-    const members=groupMembers(this.store.state.cards,card).slice().sort((a:FridgeCard,b:FridgeCard)=>a.z-b.z);
-    const ids=members.map((member:FridgeCard)=>member.id);
-    const others=this.store.state.cards.filter((item:FridgeCard)=>!ids.includes(item.id));
-    if(others.every((item:FridgeCard)=>item.z<members[0].z))return false;
-    members.forEach((member:FridgeCard)=>this.store.bringToFront(member));return true;
-  }
+  private orderedCards(): FridgeCard[] { return this.cards.slice().sort((a: FridgeCard, b: FridgeCard) => Number(!!a.template?.fill)-Number(!!b.template?.fill)||b.z - a.z); }
   private holdBoardCard(id:string):void {
     if(this.editing||this.viewing||this.groupSelecting||this.scheduledName||this.scheduleTransition)return;
-    this.selectedId=id;
-    if(this.raiseBoardStack(id)){this.renderBoard();this.persist(true);}
+    this.select(id);
   }
   private moveCardLayer(id: string, upward: boolean): void {
-    const sorted = this.store.state.cards.slice().sort((a: FridgeCard, b: FridgeCard) => a.z - b.z);
+    if(this.current()?.template?.fill)return;
+    const sorted = this.store.state.cards.filter(c=>!c.template?.fill).sort((a: FridgeCard, b: FridgeCard) => a.z - b.z);
     const index = sorted.findIndex((card: FridgeCard) => card.id === id), other = index + (upward ? 1 : -1);
     if (index < 0 || other < 0 || other >= sorted.length) return;
+    this.beginCanvasEdit();
     const card = sorted[index]; sorted[index] = sorted[other]; sorted[other] = card;
     sorted.forEach((item: FridgeCard, i: number) => { item.z = i + 1; }); this.store.state.maxZ = sorted.length;
-    this.render(); this.persist();
+    this.finishCanvasEdit();this.render(); this.persist();
   }
   private routeChanged(): void {
     if (!this.ready || this.routedId.length === 0) return;
@@ -1318,8 +1477,8 @@ struct Index {
   private select(id: string, refresh: boolean = false): void {
     if (!refresh && !this.editing && !this.viewing && this.selectedId === id) return;
     const selected = this.store.findCard(id);
-    if (selected !== null && this.selectedId !== id) { this.history.reset(selected,compositionPaletteState(selected,this.store.state.cards),selected.template?this.canvasBackground:undefined); this.undoAvailable = false; this.redoAvailable = false; }
-    this.selectedId = id; this.layerId = ''; this.syncFields();
+    if (selected !== null && this.selectedId !== id) { this.history.reset(selected,compositionPaletteState(selected,this.store.state.cards),selected.template?this.canvasBackground:undefined,templateFillState(this.store.state.cards)); this.syncHistoryAvailability(); }
+    this.selectedId = id; this.layerId = ''; this.syncFields();this.syncHistoryAvailability();
     const card = this.current(); if (card !== null) this.preview = cardRenderSnapshot(card);
   }
   private syncPreviewFields(): void {
@@ -1344,19 +1503,37 @@ struct Index {
       }
       if (card.capability !== null&&!card.template) card.capBox = capabilityPlacement(card);
       this.clamp(card);
-      if (this.editing) { this.history.record(card, group,compositionPaletteState(card,this.store.state.cards),card.template?this.canvasBackground:undefined); this.undoAvailable = this.history.canUndo(); this.redoAvailable = this.history.canRedo(); }
+      if (this.editing) { this.history.record(card, group,compositionPaletteState(card,this.store.state.cards),card.template?this.canvasBackground:undefined,templateFillState(this.store.state.cards)); this.undoAvailable = this.history.canUndo(); this.redoAvailable = this.history.canRedo(); }
     }
+    if(!this.editing)this.finishCanvasEdit();
     this.render();
     if (this.saveTimer >= 0) clearTimeout(this.saveTimer);
     this.scheduleBackground(); this.saveTimer = setTimeout(() => this.persist(true), 120);
   }
+  private beginCanvasEdit():void {if(!this.editing)this.canvasEditBefore=canvasEditSnapshot(this.store.state);}
+  private finishCanvasEdit():void {
+    if(this.canvasEditBefore){this.canvasHistory.record(this.canvasEditBefore,this.store.state);this.canvasEditBefore=null;}
+    this.syncHistoryAvailability();
+  }
+  private syncHistoryAvailability():void {
+    this.undoAvailable=this.editing?this.history.canUndo():this.canvasHistory.canUndo(this.store.state.canvasId);
+    this.redoAvailable=this.editing?this.history.canRedo():this.canvasHistory.canRedo(this.store.state.canvasId);
+  }
+  private canvasHistoryEnabled():boolean{return !this.busy&&!this.activeBoardId&&!this.heroActive&&!this.deletionId&&!this.canvasChanging&&!this.scheduledName&&!this.scheduleTransition&&!this.layerDragId;}
   private restoreHistory(redo: boolean): void {
+    if(!this.editing){
+      if(!this.canvasHistoryEnabled()||!this.canvasHistory.restore(this.store.state,redo))return;
+      this.canvasEditBefore=null;this.canvasBackground=this.store.state.background;
+      if(!this.store.findCard(this.selectedId))this.selectedId='';
+      this.cancelGroupTransform();this.render();this.syncFields();this.syncHistoryAvailability();this.persist(true);return;
+    }
     if (this.layerDrag.length > 0 || this.gestureGroup.length > 0 || this.heroActive || this.busy) return;
     if (this.previewTimer >= 0) this.flushPreview();
     const restored = redo ? this.history.redo() : this.history.undo(); if (restored === null) return;
     const index = this.store.state.cards.findIndex((card: FridgeCard) => card.id === restored.id);
     if (index < 0) return;
     this.store.state.cards[index] = restored;
+    restoreTemplateFillState(this.history.fillState(),this.store.state.cards,this.canvasAspect);
     restoreCompositionPalette(this.history.paletteState(),this.store.state.cards);
     const background=this.history.backgroundState();if(restored.template&&background)this.applyBackground(background);
     if (this.layerId !== 'capability' && !restored.elements.some((el: CanvasElement) => el.id === this.layerId)) this.layerId = '';
@@ -1489,7 +1666,7 @@ struct Index {
     this.addCardOpen=true;
   }
   @Builder
-  addCardSheet(){CardTemplatePicker({appDark:this.appDark,onChoose:(id:string)=>{this.addCardOpen=false;this.createTemplate(id);},onCreative:()=>{this.addCardOpen=false;this.addCreativeCard();}})}
+  addCardSheet(){CardTemplatePicker({appDark:this.appDark,onMaterials:()=>this.openMaterialLibrary(),onChoose:(id:string)=>{this.addCardOpen=false;this.createTemplate(id);},onCreative:()=>{this.addCardOpen=false;this.addCreativeCard();}})}
   private async createTemplate(id:string):Promise<void>{
     const canvas=this.store.state.canvasId,cards=makeTemplateCards(id,this.canvasAspect,()=>this.store.newId());
     if(!cards.length||this.busy||!this.canAddCards(cards.length))return;
@@ -1499,7 +1676,7 @@ struct Index {
         const saved=await this.store.savedTimetable();if(!this.alive||canvas!==this.store.state.canvasId)return;
         for(const card of cards)for(const cap of cardCapabilities(card))if(cap.k==='timetable'){if(saved)replaceCardCapability(card,cap,useSavedTimetable(cap,saved));else{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7));cap.semester=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);cap.courses=[];}}
       }
-      cards.forEach(card=>this.clamp(card));this.store.addCards(cards);this.select(cards[0].id);this.change();this.openEditor(cards[0].id,true);this.scheduleForegroundRefresh();
+      this.beginCanvasEdit();cards.forEach(card=>this.clamp(card));this.store.addCards(cards);this.select(cards[0].id);this.change();this.openEditor(cards[0].id,true);this.scheduleForegroundRefresh();
     }catch(e){this.getUIContext().getPromptAction().showToast({message:(e as Error).message});}finally{this.busy=false;}
   }
   private dataCapability(card:FridgeCard|null=this.current()):CapBlock|null{return card?cardCapabilities(card)[this.templateDataIndex]??card.capability:null;}
@@ -1537,15 +1714,14 @@ struct Index {
     const card=this.current(),t=card?.template;if(!card||!t)return;
     if(key==='id'){const next=templateDefinition(String(value));if(next?.kind!==card.capability?.k)return;t.id=String(value);this.templateCanvasBackground();}
     else if(key==='palette'){setCompositionPalette(card,this.store.state.cards,String(value));t.clockInk='';this.templateCanvasBackground();}else if(key==='background'){t.background=String(value);this.templateCanvasBackground();}else if(key==='photoMode'){t.photoMode=String(value);t.zoom=1;t.offsetX=0;t.offsetY=0;}else if(key==='reset'){t.zoom=1;t.offsetX=0;t.offsetY=0;}else if(key==='depth')t.depth=value===true;
-    else if(key==='fill'){t.fill=value===true;if(t.fill)this.templateCanvasBackground();if(!t.fill){card.w=Math.min(260,BOARD_W/this.canvasAspect-24);card.h=compositionDefinition(t.id)&&this.canvasAspect>=1.5?card.w/2:card.w;card.x=(BOARD_W-card.w)/2;card.y=12;}this.clamp(card);}
+    else if(key==='fill'){if(t.fill!==(value===true))this.toggleCanvasFill();return;}
     else if(key==='zoom')t.zoom=Number(value);else if(key==='offsetX')t.offsetX=Number(value);else if(key==='offsetY')t.offsetY=Number(value);
     if(mode===undefined)this.change();else this.continuousChange(mode);
   }
-  @Builder
-  templateAppearance(){TemplateSettings({card:this.preview,processing:this.busy,appDark:this.appDark,onPhotoEdit:()=>this.openPhotoEditor(),onBackground:(mode:string)=>this.templateSetting('background',mode),onDesign:(id:string)=>this.templateSetting('id',id),onPalette:(value:string)=>this.templateSetting('palette',value),onFill:(value:boolean)=>this.templateSetting('fill',value),onPhoto:()=>{this.templatePhotoPick();},onCutout:()=>{this.templateCutout();}})}
   private addCreativeCard(): void {
     if(this.scheduledName){this.getUIContext().getPromptAction().showToast({message:'请先恢复原始画布再添加卡片'});return;}
     if (this.busy || this.canvasChanging || !this.canAddCards(1)) return;
+    this.beginCanvasEdit();
     const card = new FridgeCard(); card.id = this.store.newId();
     const offset = (this.cards.length % 6) * 20; card.x += offset; card.y += offset;
     this.clamp(card); this.store.addCard(card); this.select(card.id); this.change(); this.openEditor(card.id, true);
@@ -1616,6 +1792,7 @@ struct Index {
   private duplicate(): void {
     if (this.busy || this.canvasChanging || !this.canAddCards(1)) return;
     const card = this.current(); if (card === null) return;
+    this.beginCanvasEdit();
     const copy = JSON.parse(JSON.stringify(card)) as FridgeCard; copy.id = this.store.newId(); copy.groupId = ''; copy.x += 16; copy.y += 16;
     copy.elements.forEach((e: CanvasElement) => {const old=e.id;e.id = this.store.newId();if(copy.html?.previewElementId===old)copy.html.previewElementId=e.id;});
     this.clamp(copy); this.store.addCard(copy); this.select(copy.id); this.change();
@@ -1654,22 +1831,24 @@ struct Index {
     const id=this.deletionId;if(!id)return;
     this.deletionId='';const bitmap=this.deletionBitmap;this.deletionBitmap=undefined;
     const wasEditing=this.editing;
+    this.beginCanvasEdit();if(this.store.findCard(id)?.template?.fill)this.restoreFillBackground();
     this.store.removeCard(id);cleanGroups(this.store.state.cards);this.selectedId='';
     if(this.groupSelection.includes(id))this.groupSelection=this.groupSelection.filter(value=>value!==id);
     this.editing=false;this.editorMounted=false;this.editorReady=false;this.heroActive=false;this.boardOpacity=1;this.scatter=0;
     // Deletion has no editor values to validate or clone. Publish only the board.
-    this.renderBoard();if(wasEditing)this.layoutBoard();
+    this.finishCanvasEdit();this.renderBoard();if(wasEditing)this.layoutBoard();
     if(this.saveTimer>=0)clearTimeout(this.saveTimer);
     this.scheduleBackground();this.saveTimer=setTimeout(()=>this.persist(true),120);
     // Let the Image detach before releasing its native storage.
     if(bitmap)setTimeout(()=>bitmap.release(),80);
   }
   private boardInteraction(id: string, active: boolean): void {
-    if (active) { this.scheduleGeneration++;this.selectedId=id; const card = this.store.findCard(id); this.movingGroupIds = card === null ? [] : groupMembers(this.store.state.cards, card).filter((c: FridgeCard) => c.id !== id).map((c: FridgeCard) => c.id); const foregrounds=this.depthSceneIds.filter(key=>this.depthSceneMap[key].depthPass==='foreground'&&[id,...this.movingGroupIds].includes(depthOwner(this.depthSceneMap[key])));this.boardMotion.ids = this.movingGroupIds.length>0||foregrounds.length>0?[id,...this.movingGroupIds,...foregrounds]:[]; }
+    if (active) { this.scheduleGeneration++;this.beginCanvasEdit();this.select(id); const card = this.store.findCard(id); this.movingGroupIds = card === null ? [] : groupMembers(this.store.state.cards, card).filter((c: FridgeCard) => c.id !== id).map((c: FridgeCard) => c.id); const foregrounds=this.depthSceneIds.filter(key=>this.depthSceneMap[key].depthPass==='foreground'&&[id,...this.movingGroupIds].includes(depthOwner(this.depthSceneMap[key])));this.boardMotion.ids = this.movingGroupIds.length>0||foregrounds.length>0?[id,...this.movingGroupIds,...foregrounds]:[]; }
     else {this.boardMotion.guideVertical=false;this.boardMotion.guideHorizontal=false; this.boardMotion.offset = { x: 0, y: 0 }; this.boardMotion.ids = []; this.movingGroupIds = []; }
     this.activeBoardId = active ? id : '';
     if (this.saveTimer >= 0) clearTimeout(this.saveTimer); this.saveTimer = -1;
     if (!active) {
+      this.finishCanvasEdit();this.select(id,true);
       this.scheduleBackground();
       // Commit and interaction-end belong to the same gesture. Publish once,
       // after the geometry handoff; backgrounding still flushes immediately.
@@ -1677,14 +1856,14 @@ struct Index {
     }
   }
   private commitGeometry(updated: FridgeCard): void {
-    const card = this.store.findCard(updated.id); if (card === null) return;
+    const card = this.store.findCard(updated.id); if (card === null||card.template?.fill) return;
     const dx = updated.x - card.x, dy = updated.y - card.y;
     const translating=updated.w === card.w && updated.h === card.h && updated.rot === card.rot;
-    if (translating) { for (const peer of groupMembers(this.store.state.cards, card)) if (peer.id !== card.id) { peer.x += dx; peer.y += dy; } }
+    if (translating) { for (const peer of groupMembers(this.store.state.cards, card)) if (peer.id !== card.id&&!peer.template?.fill) { peer.x += dx; peer.y += dy; } }
     this.boardMotion.offset = { x: 0, y: 0 };
     card.x = updated.x; card.y = updated.y; card.w = updated.w; card.h = updated.h; card.rot = updated.rot;
     if(!translating)this.clamp(card);
-    else if(dx!==0||dy!==0)this.raiseBoardStack(card.id);
+
     // Geometry handoff only updates the visible board; hydrate inspector on entry.
     if (this.editing || this.viewing) this.render(); else this.renderBoard();
     if (this.saveTimer >= 0) clearTimeout(this.saveTimer);
@@ -1852,8 +2031,8 @@ struct Index {
           this.canvasNavigation()
         }.id('canvasWorkspace').width('100%').height('100%')
           .visibility(!this.galleryVisible||this.galleryTransitioning?Visibility.Visible:Visibility.Hidden)
-          .hitTestBehavior(this.galleryVisible?HitTestMode.None:HitTestMode.Transparent)
-          .accessibilityLevel(this.galleryVisible?'no-hide-descendants':'auto')
+          .hitTestBehavior(this.galleryVisible||this.customizerOpen||this.materialLibraryOpen?HitTestMode.None:HitTestMode.Transparent)
+          .accessibilityLevel(this.galleryVisible||this.customizerOpen||this.materialLibraryOpen?'no-hide-descendants':'auto')
         }
         if(this.galleryMounted){
           CanvasGallery({ entries: this.canvasEntries, appDark: this.appDark, viewportWidth: this.screenWidth, viewportHeight:this.screenHeight, safeTop: this.safeTop, safeBottom: this.safeBottom,
@@ -1863,13 +2042,14 @@ struct Index {
             onRename: (id: string, name: string) => this.renameGalleryCanvas(id, name),
             onDuplicate: (id: string) => this.duplicateGalleryCanvas(id), onShare: (id: string) => this.shareCanvasById(id),
             onDelete: (id: string) => this.deleteCanvas(id), onImport: () => this.pickTemplate(),
-            onSkill: (url: string) => this.openSkillRepository(url) })
+            onSpace:()=>this.openSpace(), onSkill: (url: string) => this.openSkillRepository(url) })
             .visibility(this.galleryVisible||this.galleryTransitioning?Visibility.Visible:Visibility.Hidden)
             .hitTestBehavior(this.galleryVisible?HitTestMode.Transparent:HitTestMode.None)
             .accessibilityLevel(this.galleryVisible?'auto':'no-hide-descendants')
         }
         Column().width(1).height(1).position({x:this.navMenuX,y:this.navMenuY}).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
           .bindMenu(this.navMenuOpen,this.navMenuItems,{placement:Placement.BottomRight,systemMaterial:chromeMaterial(this.appDark),backgroundColor:AppDesign.popup(this.appDark),onDisappear:()=>this.finishNavMenu(this.navMenuResult)})
+        if(this.customizerOpen||this.materialLibraryOpen){CardCustomizer({animateEntrance:this.customizerFromCanvas&&!this.materialLibraryOpen,entranceOrigin:this.customizerEntranceOrigin,returnOrigin:this.customizerReturnOrigin,exitRequest:this.customizerExitRequest,onExitStart:()=>this.customizerExitStart(),onEntranceStart:()=>this.customizerEntranceStart(),onEntranceEnd:()=>{this.customizerEntranceRunning=false;},initialCard:this.preview,initialDocument:this.store.state,libraryMode:this.materialLibraryOpen,libraryPurpose:this.materialPurpose,viewportW:this.screenWidth,viewportH:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,onDone:(card:FridgeCard)=>this.finishCustomizer(card),onCancel:()=>this.closeLocalPanel(),onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)}).width('100%').height('100%').zIndex(220000)}
         if(this.photoEditorOpen){TemplatePhotoEditor({card:this.preview,sceneBackground:this.canvasBackground,appDark:this.appDark,viewportWidth:this.screenWidth,viewportHeight:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,tick:this.tick,onDone:(template:CardTemplate)=>this.finishPhotoEditor(template),onCancel:()=>this.finishPhotoEditor(null)}).width('100%').height('100%').zIndex(210000)}
         if(this.galleryHeroSource){
           Image(this.galleryHeroSource).id('galleryTransitionArtwork').syncLoad(true).objectFit(ImageFit.Fill)
@@ -1885,13 +2065,14 @@ struct Index {
     }.width('100%').height('100%').backgroundColor(this.appBackground())
 
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .bindSheet($$this.spaceObjectOpen,this.spaceObjectSheet,{height:SheetSize.FIT_CONTENT,showClose:false,dragBar:false,backgroundColor:AppDesign.background(this.appDark),preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(this.screenWidth,480),onDisappear:()=>{this.spaceObjectOpen=false;const id=this.spaceEditPending;this.spaceEditPending='';if(id&&this.spaceObjectCanvas===this.store.state.canvasId)this.openEditor(id);}})
       .onAreaChange((_: Area, area: Area) => {
         const width = Number(area.width), height = Number(area.height);
-        if (width > 0 && height > 0 && (width!==this.screenWidth || height!==this.screenHeight)) { if(this.galleryTransitioning||this.galleryReturnAnimating)this.cancelGalleryTransition();this.screenWidth = width; this.screenHeight = height; AppStorage.setOrCreate('workspaceHeight',height);AppStorage.setOrCreate('workspaceWidth',width);if(this.editing&&!this.heroActive)this.editorSheetOpen=!this.photoEditorOpen&&!this.editorLandscape(); this.layoutBoard(); }
+        if (width > 0 && height > 0 && (width!==this.screenWidth || height!==this.screenHeight)) { if(this.galleryTransitioning||this.galleryReturnAnimating)this.cancelGalleryTransition();this.screenWidth = width; this.screenHeight = height; AppStorage.setOrCreate('workspaceHeight',height);AppStorage.setOrCreate('workspaceWidth',width);if(this.editing&&!this.heroActive)this.editorSheetOpen=!this.photoEditorOpen&&!this.customizerOpen&&!this.materialLibraryOpen&&!this.editorLandscape(); this.layoutBoard();if(this.customizerOpen)this.customizerReturnOrigin=this.boardRect(); }
       })
   }
   private showCardActions(): boolean {
-    return !this.galleryVisible && !this.galleryTransitioning && !this.canvasChanging && !this.editing && !this.viewing && !this.arriving &&
+    return !this.spaceObjectOpen&&!this.homeToolsOpen&&!this.backgroundOpen&&!this.scheduleOpen&&!this.navMenuOpen&&!this.addCardOpen && !this.customizerOpen && !this.materialLibraryOpen && !this.galleryVisible && !this.galleryTransitioning && !this.canvasChanging && !this.editing && !this.viewing && !this.arriving &&
       !this.heroActive && !this.activeBoardId && !this.groupSelecting && this.selectedGroup().length < 2 &&
       !this.scheduledName && !this.scheduleTransition && !this.deletionId &&
       !!this.cardMap[this.selectedId] && !this.cardMap[this.selectedId].hidden;
@@ -1900,22 +2081,43 @@ struct Index {
     const card = this.cardMap[this.selectedId]; if (!card) return new CardActionAnchor();
     const fringe = compositionOverflow(card, this.boardScale);
     return cardActionAnchor(card, this.boardScale, this.boardHeight / BOARD_H, this.boardLeft, this.boardTop, this.boardHeight,
-      this.screenWidth, this.screenHeight, this.safeTop, this.safeBottom, [fringe.left, fringe.top, fringe.right, fringe.bottom]);
+      this.screenWidth, this.screenHeight, this.safeTop, this.safeBottom, [fringe.left, fringe.top, fringe.right, fringe.bottom],card.template?260:176);
+  }
+  private restoreFillBackground():void {
+    const background=this.store.state.fillBackground;if(!background)return;
+    this.store.state.fillBackground=undefined;this.canvasBackground=normalizeBackground(background);this.store.state.background=this.canvasBackground;
+  }
+  private toggleCanvasFill():void{
+    const card=this.current();if(!card?.template||this.busy||this.heroActive||this.customizerOpen||this.scheduledName)return;
+    this.beginCanvasEdit();
+    if(!card.template.fill&&!this.store.state.fillBackground)this.store.state.fillBackground=normalizeBackground(this.canvasBackground);
+    if(!toggleTemplateCanvasFill(card,this.canvasAspect))return;
+    const released=enforceSingleTemplateFill(this.store.state.cards,this.canvasAspect,card.id),group='canvas-fill-'+Date.now();
+    if(card.template.fill)this.templateCanvasBackground();else this.restoreFillBackground();
+    this.change(group);
+    if(this.editing)this.history.record(card,group,compositionPaletteState(card,this.store.state.cards),this.canvasBackground,templateFillState(this.store.state.cards));
+    if(released.length)this.getUIContext().getPromptAction().showToast({message:'已铺满，原全屏组件已缩回'});
+    this.syncHistoryAvailability();this.syncFields();
   }
   @Builder
   cardActions() {
     Row() {
       Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL, role: ButtonRole.ERROR }) {
-        SymbolGlyph($r('sys.symbol.trash')).fontSize(22).fontColor(['#D3423C']).hitTestBehavior(HitTestMode.None)
-      }.width(48).height(44).backgroundColor(Color.Transparent).accessibilityText('删除卡片').onClick(() => this.deleteCard(this.selectedId))
+        SymbolGlyph(this.isSpace()?$r('sys.symbol.eye'):$r('sys.symbol.trash')).fontSize(22).fontColor([this.isSpace()?this.appText():'#D3423C']).hitTestBehavior(HitTestMode.None)
+      }.width(48).height(44).backgroundColor(Color.Transparent).accessibilityText(this.isSpace()?'拿起来看':'删除卡片').onClick(() => {if(this.isSpace())this.inspectSpaceObject();else this.deleteCard(this.selectedId);})
       Divider().vertical(true).width(1).height(24).color(AppDesign.border(this.appDark)).margin({ left: 6, right: 6 })
+      if(this.cardMap[this.selectedId]?.template){
+        Button({type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}){
+          Row({space:5}){SymbolGlyph(this.cardMap[this.selectedId]?.template?.fill?$r('sys.symbol.square_and_square'):$r('sys.symbol.fullscreen')).fontSize(19).fontColor([this.appText()]).hitTestBehavior(HitTestMode.None);Text(this.cardMap[this.selectedId]?.template?.fill?'缩回':'铺满').fontSize(14).fontColor(this.appText()).hitTestBehavior(HitTestMode.None)}
+        }.width(84).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText(this.cardMap[this.selectedId]?.template?.fill?'缩回原来布局':'模板铺满画布').onClick(()=>this.toggleCanvasFill())
+      }
       Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(22).fontColor([this.appText()]).hitTestBehavior(HitTestMode.None)
           Text('编辑').fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.appText()).hitTestBehavior(HitTestMode.None)
         }
       }.width(107).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('编辑卡片内容').onClick(() => this.openEditor(this.selectedId))
-    }.width(176).height(52).padding(4)
+    }.width(this.cardMap[this.selectedId]?.template?260:176).height(52).padding(4)
   }
   private sceneCard(id: string): FridgeCard { return this.editing && id === this.selectedId ? this.preview : this.depthSceneMap[id]??this.cardMap[id]; }
   private sceneScale(id: string): number { return this.editing && id === this.selectedId ? this.surfaceScale() : 1; }
@@ -1953,7 +2155,7 @@ struct Index {
             .height(this.creationClip(id) ? this.transitionClipH : this.screenHeight)
             .position({ x: this.creationClipX(id), y: this.creationClipY(id) })
             .borderRadius(this.creationClip(id) ? this.transitionClipRadius : 0).clip(this.creationClip(id))
-            .opacity(this.deletionBitmap!==undefined&&this.deletionId===id?0:this.editing && id === this.selectedId ? 1 : this.boardOpacity)
+            .opacity(this.customizerSurfaceTaken&&id===this.customizationCard?0:this.deletionBitmap!==undefined&&this.deletionId===id?0:this.editing && id === this.selectedId ? 1 : this.boardOpacity)
             .zIndex(this.activeBoardId === id || this.boardMotion.ids.includes(id) ? 100000 + this.sceneCard(renderId).z / (1 + this.sceneCard(renderId).z) : this.sceneCard(renderId).z)
             .hitTestBehavior(renderId!==id || this.editing || this.arriving || this.homeToolsMoving || this.scheduledName.length>0 || this.scheduleTransition ? HitTestMode.None : HitTestMode.Transparent)
   }
@@ -2056,8 +2258,9 @@ struct Index {
         }.width('100%').hitTestBehavior(HitTestMode.None)
       }.height(48).layoutWeight(1).padding({left:12,right:12}).attributeModifier(opaqueChrome(this.appDark))
         .accessibilityText('展开图层工具 '+this.canvasName).onClick(()=>{this.refreshCanvasList();this.scheduleOpen=false;this.backgroundOpen=false;this.homeToolsOpen=!this.homeToolsOpen;})
-        .bindPopup(this.homeToolsOpen,{builder:this.phoneTools,placement:Placement.Top,width:this.screenWidth-32,radius:24,transition:canvasToolsTransition(),systemMaterial:popupMaterial(this.appDark),popupColor:AppDesign.popup(this.appDark),backgroundBlurStyle:BlurStyle.COMPONENT_THICK,enableArrow:false,autoCancel:true,focusable:true,mask:{color:Color.Transparent},onStateChange:(event)=>{if(!event.isVisible)this.homeToolsOpen=false;}})
-      this.timingButton(48)
+      if(this.isSpace()){
+        Button('素材库',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(48).padding({left:16,right:16}).fontSize(14).fontColor(this.appText()).attributeModifier(opaqueChrome(this.appDark)).onClick(()=>this.openMaterialLibrary())
+      }else{this.timingButton(48)}
       this.homeBackgroundButton(48)
       Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}) {
         SymbolGlyph($r('sys.symbol.plus')).fontSize(22).fontColor([this.appText()]).hitTestBehavior(HitTestMode.None)
@@ -2066,7 +2269,8 @@ struct Index {
   }
   private selectLayerCard(id: string): void {
     if(this.scheduledName||this.scheduleTransition){this.getUIContext().getPromptAction().showToast({message:'请先恢复原始画布再编辑'});return;}
-    if (!this.groupSelecting) { if(this.selectedId===id)this.selectedId='';else this.select(id); return; }
+    if (!this.groupSelecting) { this.select(id); return; }
+    if(this.cardMap[id]?.template?.fill)return;
     this.groupSelection = this.groupSelection.includes(id) ? this.groupSelection.filter((value: string) => value !== id) : this.groupSelection.concat([id]);
   }
   private async preparePhotoDepth(card:FridgeCard,element:CanvasElement,canApply:()=>boolean=()=>true):Promise<boolean>{
@@ -2089,7 +2293,7 @@ struct Index {
   private existingDepthMenu(id:string):MenuElement[]{
     const card=this.store.findCard(id);if(!card)return [];
     const members=groupMembers(this.store.state.cards,card);
-    const result:MenuElement[]=[{value:'普通组合',action:()=>{members.forEach(c=>c.depthGroup=false);this.renderBoard();this.persist(true);}}];
+    const result:MenuElement[]=[{value:'普通组合',action:()=>{this.beginCanvasEdit();members.forEach(c=>c.depthGroup=false);this.finishCanvasEdit();this.renderBoard();this.persist(true);}}];
     for(const source of members.filter(c=>!c.template&&(hasDepthSubject(c)||c.elements.some(el=>el.kind==='image'&&!el.animated&&el.src.length>0))))result.push({value:'主体：'+layerLabel(source),action:()=>{this.groupSelection=members.map(c=>c.id);this.confirmDepthGroup(source.id);}});
     return result;
   }
@@ -2101,20 +2305,20 @@ struct Index {
   private async confirmDepthGroup(id:string):Promise<void>{
     if(this.busy||this.groupSelection.length<2)return;
     const card=this.store.findCard(id),ids=this.groupSelection.slice(),canvas=this.store.state.canvasId;if(!card)return;
-    this.busy=true;
+    this.beginCanvasEdit();this.busy=true;
     try{
       if(!hasDepthSubject(card)){const photo=card.elements.find(el=>el.kind==='image'&&!el.animated&&el.src.length>0);if(!photo||!await this.preparePhotoDepth(card,photo,()=>ids.length===this.groupSelection.length&&ids.every(key=>this.groupSelection.includes(key))))return;}
       if(this.store.state.canvasId!==canvas||this.store.findCard(id)!==card)return;
       combineCards(this.store.state.cards,ids,this.store.newId());card.depthGroup=true;
-      this.groupSelecting=false;this.groupSelection=[];this.selectedId=card.id;this.renderBoard();this.persist(true);
+      this.groupSelecting=false;this.groupSelection=[];this.select(card.id);this.finishCanvasEdit();this.renderBoard();this.persist(true);
     }catch(e){this.getUIContext().getPromptAction().showToast({message:(e as Error).message});}finally{this.busy=false;}
   }
   private confirmGroup(): void {
     if (this.groupSelection.length < 2) return;
-    combineCards(this.store.state.cards, this.groupSelection, this.store.newId()); this.groupSelecting = false; this.groupSelection = []; this.renderBoard(); this.persist(true);
+    this.beginCanvasEdit();combineCards(this.store.state.cards, this.groupSelection, this.store.newId()); this.groupSelecting = false; this.groupSelection = [];this.finishCanvasEdit(); this.renderBoard(); this.persist(true);
   }
   private selectedGroup():FridgeCard[] {
-    const card=this.cardMap[this.selectedId];return card&&!card.hidden&&card.groupId?this.cards.filter((c:FridgeCard)=>c.groupId===card.groupId&&!c.hidden):[];
+    const card=this.cardMap[this.selectedId];return card&&!card.template?.fill&&!card.hidden&&card.groupId?this.cards.filter((c:FridgeCard)=>c.groupId===card.groupId&&!c.hidden&&!c.template?.fill):[];
   }
   private selectedGroupBox():GroupBox {
     const logical=groupBox(this.selectedGroup(),this.boardHeight/this.boardScale),box=new GroupBox();
@@ -2126,7 +2330,7 @@ struct Index {
   private groupMaximumScale():number {let max=4;for(const c of this.selectedGroup())max=Math.min(max,320/c.w,420/c.h);return Math.max(groupMinimumScale(this.selectedGroup()),max);}
   private beginGroupTransform():void {
     if(this.saveTimer>=0)clearTimeout(this.saveTimer);this.saveTimer=-1;
-    const b=this.selectedGroupBox();this.boardMotion.pivot={x:this.boardLeft+b.x+b.w/2,y:this.boardTop+b.y+b.h/2};
+    this.beginCanvasEdit();const b=this.selectedGroupBox();this.boardMotion.pivot={x:this.boardLeft+b.x+b.w/2,y:this.boardTop+b.y+b.h/2};
     this.boardMotion.pose=new GroupPose();this.boardMotion.transformIds=this.selectedGroup().map((c:FridgeCard)=>c.id);
   }
   private cancelGroupTransform():void {this.boardMotion.pose=new GroupPose();this.boardMotion.transformIds=[];}
@@ -2134,21 +2338,62 @@ struct Index {
     const card=this.current();if(card===null){this.cancelGroupTransform();return;}
     const members=groupMembers(this.store.state.cards,card),height=this.boardHeight/this.boardScale;
     transformGroup(members,groupBox(members,height),height,scale,angle);
-    this.cancelGroupTransform();this.renderBoard();this.scheduleBackground();this.persist(true);
+    this.cancelGroupTransform();this.finishCanvasEdit();this.renderBoard();this.scheduleBackground();this.persist(true);
   }
   private toggleCardVisibility(id:string):void {
     const card=this.store.findCard(id);if(card===null||this.scheduledName||this.scheduleTransition)return;
-    card.hidden=!card.hidden;
-    this.cancelGroupTransform();this.renderBoard();this.scheduleBackground();this.persist(true);
+    this.beginCanvasEdit();card.hidden=!card.hidden;
+    this.cancelGroupTransform();this.finishCanvasEdit();this.renderBoard();this.scheduleBackground();this.persist(true);
   }
   private releaseGroup(): void {
-    const card = this.store.findCard(this.selectedId); if (card === null) return; this.cancelGroupTransform(); ungroupCards(this.store.state.cards, card.groupId); this.renderBoard(); this.persist(true);
+    const card = this.store.findCard(this.selectedId); if (card === null) return; this.beginCanvasEdit();this.cancelGroupTransform(); ungroupCards(this.store.state.cards, card.groupId);this.finishCanvasEdit(); this.renderBoard(); this.persist(true);
+  }
+  private beginLayerDrag(id:string):void {
+    if(this.cardMap[id]?.template?.fill||this.scheduledName)return;
+    this.beginCanvasEdit();this.select(id);this.layerDragId=id;this.layerDropId=id;
+    this.layerScrollStart=this.layersScroller.currentOffset().yOffset;this.layerDragOffset=0;
+    this.layerDragStart=this.orderedCards().filter(c=>!c.template?.fill).findIndex(c=>c.id===id);
+  }
+  private updateLayerDrop():void {
+    const cards=this.orderedCards().filter(c=>!c.template?.fill),offset=this.layerDragOffset+this.layersScroller.currentOffset().yOffset-this.layerScrollStart;
+    const index=Math.max(0,Math.min(cards.length-1,this.layerDragStart+Math.round(offset/76)));
+    this.layerDropId=cards[index]?.id??this.layerDragId;
+  }
+  private scrollLayerDrag():void {
+    if(!this.alive||!this.layerDragId||(this.floatingHome()&&!this.homeToolsOpen)||!this.layerScrollDirection){this.stopLayerScroll();return;}
+    this.layersScroller.scrollBy(0,this.layerScrollDirection*10);this.updateLayerDrop();
+    this.layerScrollTimer=setTimeout(()=>this.scrollLayerDrag(),40);
+  }
+  private stopLayerScroll():void {if(this.layerScrollTimer>=0)clearTimeout(this.layerScrollTimer);this.layerScrollTimer=-1;this.layerScrollDirection=0;}
+  private updateLayerDrag(event:GestureEvent):void {
+    if(!this.layerDragId)return;this.layerDragOffset=event.offsetY;this.updateLayerDrop();
+    const y=event.fingerList[0]?.globalY??this.layerListY+this.layerListHeight/2;
+    this.layerScrollDirection=y<this.layerListY+44?-1:y>this.layerListY+this.layerListHeight-44?1:0;
+    if(this.layerScrollDirection&&this.layerScrollTimer<0)this.scrollLayerDrag();else if(!this.layerScrollDirection)this.stopLayerScroll();
+  }
+  private finishLayerReorder():void {
+    this.stopLayerScroll();
+    const cards=this.store.state.cards.filter(c=>!c.template?.fill).sort((a,b)=>b.z-a.z),from=cards.findIndex(c=>c.id===this.layerDragId),to=cards.findIndex(c=>c.id===this.layerDropId);
+    if(from>=0&&to>=0&&from!==to){const moved=cards.splice(from,1)[0];cards.splice(to,0,moved);cards.forEach((c,index)=>c.z=cards.length-index);this.store.state.maxZ=Math.max(this.store.state.maxZ,cards.length);}
+    this.layerDragId='';this.layerDropId='';this.finishCanvasEdit();this.render();this.persist(true);
+  }
+  private layerActions():MenuElement[] {
+    const card=this.current();if(!card)return [];
+    const items:MenuElement[]=[];
+    if(!card.template?.fill){const ordered=this.orderedCards().filter(c=>!c.template?.fill),at=ordered.findIndex(c=>c.id===card.id);
+      if(at>0)items.push({value:'上移一层',action:()=>this.moveCardLayer(card.id,true)});
+      if(at<ordered.length-1)items.push({value:'下移一层',action:()=>this.moveCardLayer(card.id,false)});
+    }
+    items.push({value:'背面与素材收藏',action:()=>this.inspectSpaceObject()});
+    items.push({value:'复制',action:()=>this.duplicate()},{value:'复制到别的场景',action:()=>this.copyTargetOpen=true});
+    if(card.groupId){items.push({value:'取消组合',action:()=>this.releaseGroup()});items.push(...this.existingDepthMenu(card.id));}
+    items.push({value:'删除卡片',action:()=>this.deleteCard(card.id)});return items;
   }
   @Builder
   homeLayerRow(id: string) {
-              Row({ space: this.panelWidth<360?4:12 }) {
+              Row({ space: 8 }) {
                 if (this.groupSelecting) {
-                  Checkbox().select(this.groupSelection.includes(id)).shape(CheckBoxShape.CIRCLE).width(24).height(24).margin(10)
+                  Checkbox().select(this.groupSelection.includes(id)).enabled(!this.cardMap[id].template?.fill).shape(CheckBoxShape.CIRCLE).width(24).height(24).margin(10)
                     .responseRegion({x:-10,y:-10,width:44,height:44}).selectedColor(AppDesign.selected(this.appDark))
                     .unselectedColor(this.appMuted()).mark({strokeColor:AppDesign.onSelected(this.appDark)})
                     .accessibilityText('选择 '+layerLabel(this.cardMap[id]))
@@ -2166,21 +2411,25 @@ struct Index {
                     }.width(44).height(44).hitTestBehavior(HitTestMode.None)
                     Column({space:4}) {
                       Text(layerLabel(this.cardMap[id])).fontSize(14).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).fontColor(this.appText()).width('100%')
-                      Text((this.cardMap[id].hidden?'已隐藏 · ':this.orderedCards()[0]?.id===id?'最上层 · ':'')+(this.cardMap[id].capability!==null?typeLabel(this.cardMap[id].capability?.k??''):'自定义')).fontSize(11).fontColor(this.appMuted()).width('100%')
+                      Text(this.cardMap[id].template?.fill?'画布底层 · 位置固定':this.cardMap[id].hidden?'已隐藏':this.cardMap[id].groupId?(this.cardMap[id].depthGroup?'景深组合':'组合'):this.cardMap[id].capability!==null?typeLabel(this.cardMap[id].capability?.k??''):'自由创作').fontSize(11).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).fontColor(this.appMuted()).width('100%')
                     }.layoutWeight(1).hitTestBehavior(HitTestMode.None)
                   }.width('100%')
                 }.layoutWeight(1).height(48).padding(0).backgroundColor(Color.Transparent)
                   .accessibilityText('选择卡片 '+layerLabel(this.cardMap[id])).onClick(()=>this.selectLayerCard(id))
                 if (!this.groupSelecting) {
+                  if(!this.cardMap[id].template?.fill) {
+                    Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}) {SymbolGlyph($r('sys.symbol.line_3_horizontal')).fontSize(18).fontColor([this.appMuted()]).hitTestBehavior(HitTestMode.None)}
+                      .width(36).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('拖动排序 '+layerLabel(this.cardMap[id]))
+                      .enabled(!this.scheduledName&&!this.scheduleTransition)
+                      .gesture(PanGesture({direction:PanDirection.Vertical,distance:4}).onActionStart(()=>this.beginLayerDrag(id))
+                        .onActionUpdate((event:GestureEvent)=>this.updateLayerDrag(event)).onActionEnd(()=>this.finishLayerReorder()).onActionCancel(()=>{this.stopLayerScroll();this.layerDragId='';this.layerDropId='';this.canvasEditBefore=null;}))
+                  }
                   Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}) {
                     SymbolGlyph(this.cardMap[id].hidden?$r('sys.symbol.eye_slash'):$r('sys.symbol.eye')).fontSize(18).fontColor([this.appText()]).hitTestBehavior(HitTestMode.None)
                   }.width(44).height(44).padding(0).backgroundColor(this.appControl()).accessibilityText(this.cardMap[id].hidden?'显示卡片':'隐藏卡片').enabled(!this.scheduledName&&!this.scheduleTransition).onClick(()=>this.toggleCardVisibility(id))
-                  if(this.panelWidth<360) {Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}) {SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(18).fontColor([this.appText()]).hitTestBehavior(HitTestMode.None)}.width(44).height(44).backgroundColor(this.appControl()).accessibilityText('编辑 '+layerLabel(this.cardMap[id])).enabled(!this.groupSelecting&&!this.scheduledName).onClick(()=>this.openEditor(id))} else {Button('编辑',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(AppDesign.controlHeight).fontSize(13).backgroundColor(this.appControl()).fontColor(this.appText()).enabled(!this.groupSelecting&&!this.scheduledName).onClick(()=>this.openEditor(id))}
-                  Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL,role:ButtonRole.ERROR}) {
-                    SymbolGlyph($r('sys.symbol.trash')).fontSize(18).fontColor(['#C43A35']).hitTestBehavior(HitTestMode.None)
-                  }.width(44).height(44).backgroundColor(this.appControl()).enabled(!this.groupSelecting&&!this.scheduledName).accessibilityText('删除 '+layerLabel(this.cardMap[id])).onClick(()=>this.deleteCard(id))
+
                 }
-              }.width('100%').padding(8).borderRadius(12).backgroundColor(this.appSurface()).border({width:!this.groupSelecting&&this.selectedId===id?1.5:0,color:this.appMuted()})
+              }.width('100%').height(68).padding(8).borderRadius(12).backgroundColor(this.layerDropId===id?'#224485EB':this.appSurface()).border({width:!this.groupSelecting&&this.selectedId===id?1.5:0,color:'#4485EB'})
   }
   private homePanelTransition(timing:boolean):TransitionEffect {
     return TransitionEffect.OPACITY.combine(TransitionEffect.scale({x:.92,y:.88,centerX:timing?'65%':'20%',centerY:0}))
@@ -2205,9 +2454,9 @@ struct Index {
   @Builder
   homeLayers(floating:boolean=false) {
       Stack({alignContent:Alignment.TopStart}) {
-        Stack({ alignContent: Alignment.Bottom }) {
-        Stack({alignContent:Alignment.Bottom}){
-        List({space:8}) {
+        Column() {
+          Blank().height(56)
+        List({space:8,scroller:this.layersScroller}) {
         if (this.cards.length >= CANVAS_CARD_TARGET) {
           ListItem() {Row({space:8}) {
             Text(this.cards.length + ' / ' + CANVAS_CARD_LIMIT).fontSize(12).fontColor(this.appMuted())
@@ -2216,17 +2465,10 @@ struct Index {
           }.width('100%').padding({bottom:12})}
         }
 
-          ForEach(layerSections(this.orderedCards()), (section: LayerSection) => {
-            ForEach(section.ids,(id:string,index:number)=>{
-              ListItem() {
-                Column({space:4}) {
-                  if(index===0&&section.title.length>0) {Row(){Text(section.title).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.appMuted());Blank();Button('景深',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(32).padding({left:12,right:12}).fontSize(12).fontColor(this.appText()).backgroundColor(this.appControl()).enabled(!this.busy&&!this.scheduledName).bindMenu(this.existingDepthMenu(id),{systemMaterial:chromeMaterial(this.appDark),backgroundColor:AppDesign.popup(this.appDark)})}.width('100%').padding({left:8,top:8,bottom:4}) }
-                  this.homeLayerRow(id)
-                }.width('100%')
-              }
-            },(id:string)=>id)
-          }, (section:LayerSection)=>section.id+':'+section.title+':'+section.ids.join(','))
-        }.width('100%').height('100%').contentStartOffset(56).contentEndOffset(this.homeActionHeight()+8).cachedCount(1).scrollBar(BarState.Off)
+          ForEach(this.orderedCards(), (card:FridgeCard) => {
+            ListItem(){this.homeLayerRow(card.id)}
+          }, (card:FridgeCard)=>card.id)
+        }.width('100%').layoutWeight(1).contentEndOffset(8).cachedCount(1).scrollBar(BarState.Off).clip(true).onAreaChange((_:Area,area:Area)=>{this.layerListY=Number(area.globalPosition.y);this.layerListHeight=Number(area.height);})
         if (this.homeActionHeight() > 0) {
         Column({ space: 12 }) {
         if (this.groupSelecting) {
@@ -2239,12 +2481,13 @@ struct Index {
         }
         if (!this.groupSelecting && this.selectedId.length > 0) {
           Row({space:8}) {
-            Button('上移一层', { type: ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL }).layoutWeight(1).padding({left:6,right:6}).height(AppDesign.controlHeight).fontSize(12).backgroundColor(this.appControl()).fontColor(this.appText()).attributeModifier(opaqueChrome(this.appDark)).onClick(() => this.moveCardLayer(this.selectedId, true))
-            Button('下移一层', { type: ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL }).layoutWeight(1).padding({left:6,right:6}).height(AppDesign.controlHeight).fontSize(12).backgroundColor(this.appControl()).fontColor(this.appText()).attributeModifier(opaqueChrome(this.appDark)).onClick(() => this.moveCardLayer(this.selectedId, false))
-            Button('复制',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
-              .layoutWeight(1).padding({left:6,right:6}).height(44).fontSize(12).fontColor(this.appText()).backgroundColor(this.appControl()).attributeModifier(opaqueChrome(this.appDark)).accessibilityText('复制卡片').bindMenu([{value:'复制',action:()=>this.duplicate()},{value:'复制到别的场景',action:()=>this.copyTargetOpen=true}],{systemMaterial:chromeMaterial(this.appDark),backgroundColor:AppDesign.popup(this.appDark)})
+            Button('编辑',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.EMPHASIZED}).layoutWeight(1).height(44).fontSize(14)
+              .fontColor(AppDesign.onSelected(this.appDark)).backgroundColor(AppDesign.selected(this.appDark)).onClick(()=>this.openEditor(this.selectedId))
+            if(this.cardMap[this.selectedId]?.template) {Button(this.cardMap[this.selectedId].template?.fill?'缩回':'铺满',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
+              .layoutWeight(1).height(44).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl()).onClick(()=>this.toggleCanvasFill())}
+            Button('更多',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).layoutWeight(1).height(44).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl())
+              .accessibilityText('图层更多操作').bindMenu(this.layerActions(),{systemMaterial:chromeMaterial(this.appDark),backgroundColor:AppDesign.popup(this.appDark)})
               .bindSheet($$this.copyTargetOpen,this.copyTargets,{height:this.taskSheetHeight(),showClose:true,backgroundColor:this.appBackground()})
-            if((this.cardMap[this.selectedId]?.groupId??'').length>0) { Button('取消组合',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).layoutWeight(1).padding({left:6,right:6}).height(44).fontSize(12).backgroundColor(this.appControl()).fontColor(this.appText()).attributeModifier(opaqueChrome(this.appDark)).onClick(()=>this.releaseGroup()) }
           }.width('100%')
         }
         }.width('100%').padding({top:8,bottom:8})
@@ -2260,7 +2503,6 @@ struct Index {
         } else if(!floating&&this.backgroundOpen) {
           Column(){this.backgroundEditor()}.width('100%').height('100%').padding({top:56}).transition(this.homePanelTransition(true))
         }
-        }.width('100%').height('100%')
         this.homeToolIslands(floating)
       }.width(floating?this.screenWidth-32:this.panelWidth).height(floating?this.homeToolsHeight():this.cards.length===0&&!this.scheduleOpen&&!this.backgroundOpen?AppDesign.controlHeight+24:this.panelHeight).padding(12).backgroundColor(this.appSurface()).borderRadius(AppDesign.sectionRadius).clip(true)
         .position({x:floating?0:this.panelLeft,y:floating?0:this.panelTop})
@@ -2270,8 +2512,9 @@ struct Index {
     return this.canvasBackground.mode === 'transparent' ? '桌面透明' : this.canvasBackground.mode === 'smart' ? '智能取色' : this.canvasBackground.mode === 'blend' ? '智能多色' : this.canvasBackground.mode === 'photo' ? '本地照片' : this.canvasBackground.mode === 'preset' ? '柔色预设' : '纯色';
   }
   private applyBackground(bg: CanvasBackground): void {
+    const ownEdit=!this.editing&&!this.canvasEditBefore;if(ownEdit)this.beginCanvasEdit();
     this.backgroundGeneration += 1; this.backgroundBusy = false; this.canvasBackground = bg; this.store.state.background = bg;
-    this.persist(true);
+    if(ownEdit)this.finishCanvasEdit();this.persist(true);
   }
   private scheduleBackground(): void {
     if (!this.artworkPageActive()||this.timedScene||!['smart','blend'].includes(this.canvasBackground.mode) || !this.ready) return;
@@ -2542,7 +2785,7 @@ struct Index {
         const id=this.store.createCanvas('导入的画布',state); this.busy=false; await this.chooseCanvas(id); return;
       }
       if(kind==='card'&&cards.length===1){cards[0].x=Math.max(0,(BOARD_W-cards[0].w)/2);cards[0].y=Math.max(0,(BOARD_H-cards[0].h)/2);}
-      cards.forEach((c:FridgeCard)=>this.clamp(c));this.store.addCards(cards.slice().sort((a:FridgeCard,b:FridgeCard)=>a.z-b.z));this.render();this.persist(true);this.scheduleBackground();this.refreshCapabilities();
+      this.beginCanvasEdit();cards.forEach((c:FridgeCard)=>this.clamp(c));this.store.addCards(cards.slice().sort((a:FridgeCard,b:FridgeCard)=>a.z-b.z));this.finishCanvasEdit();this.render();this.persist(true);this.scheduleBackground();this.refreshCapabilities();
       if(cards.length>0){this.boardOpacity=1;this.startupCardCount=-1;this.setGalleryPage(false);this.select(cards[0].id);}
     }catch(e){this.templateError('导入未完成',e as Error);}finally{this.busy=false;}
   }
@@ -2726,7 +2969,7 @@ struct Index {
       if(this.editorContentStage>=1&&this.sectionTabs().length>0 && (this.preview.template&&this.editorSection===1 || this.preview.capability?.k==='album'&&this.editorSection===1 || this.layerId==='capability'&&this.editorSection===3)) {SettingsSegmented({labels:this.sectionTabs(),selectedIndex:this.editorSheetTab,appDark:this.appDark,onSelect:(i:number)=>{this.editorSheetTab=i;this.scroller.scrollTo({xOffset:0,yOffset:0});}})}
       Scroll(this.scroller) {
         Stack({alignContent:Alignment.TopStart}) {if(this.editorContentStage>=2){ForEach([this.layerId+':'+this.editorSection+':'+this.editorSheetTab+':'+this.templateDataIndex],(sectionKey:string)=>{Column({space:16}) {
-          if(this.preview.template){if(this.editorSection===0){this.templateAppearance()}else{Column(){this.capabilityDataPanel()}.width('100%').padding(16).backgroundColor(this.appSurface()).borderRadius(20)}} else if(this.preview.capability?.k==='album') {
+          if(this.preview.capability?.k==='album') {
             if(this.editorSection===0) {this.albumStyleChoices()}
             else {Column() {this.capabilityDataPanel()}.width('100%').padding(16).backgroundColor(this.appSurface()).borderRadius(20)}
           } else if(this.layerId==='capability'&&this.preview.capability!==null) {
@@ -3037,6 +3280,7 @@ struct Index {
               .onChange((v: boolean) => { const el = this.currentElement(); if (el !== null) { el.bold = v; this.change(); } })
           }.width('100%').height(AppDesign.controlHeight)
         } else if (this.elementPreview.kind === 'image') {
+          Button('从素材库选择',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(AppDesign.controlHeight).width('100%').fontColor(this.appText()).backgroundColor(this.appControl()).onClick(()=>this.openMaterialLibrary(true))
           Button(this.busy ? '正在读取' : '选择图片或 GIF', { type: ButtonType.ROUNDED_RECTANGLE, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL }).height(AppDesign.controlHeight).fontSize(14).backgroundColor(this.appControl()).fontColor(this.appText()).enabled(!this.busy).onClick(() => this.pickImage())
           if(!this.elementPreview.animated&&this.elementPreview.src.length>0){
             Row(){Text('主体景深').fontSize(14).fontColor(this.appText());Blank();Toggle({type:ToggleType.Switch,isOn:this.elementPreview.depthEnabled}).enabled(!this.busy).onChange((v:boolean)=>this.setElementDepth(v))}.width('100%').height(44)
@@ -3131,7 +3375,7 @@ struct Index {
       }
 
       if(this.dataPreview()!==null && ['album','battery','agenda','timetable'].includes(this.dataPreview()!.k)) {
-        CapabilitySettings({section:this.dataPreview()?.k==='timetable'?['display','courses','calendar'][this.editorSheetTab]:this.dataPreview()?.k==='album'?['library','metadata','rotation'][this.editorSheetTab]:'all',tick:this.tick,cap:this.dataPreview()!,cardId:this.preview.id,appDark:this.appDark,onReuseTimetable:(id:string)=>this.reuseTimetable(id),onUpdate:(id:string,next:CapBlock)=>this.updateExtraCapability(id,next)})
+        CapabilitySettings({useMaterialLibrary:true,onChooseAlbum:()=>this.openMaterialLibrary(false,true),section:this.dataPreview()?.k==='timetable'?['display','courses','calendar'][this.editorSheetTab]:this.dataPreview()?.k==='album'?['library','metadata','rotation'][this.editorSheetTab]:'all',tick:this.tick,cap:this.dataPreview()!,cardId:this.preview.id,appDark:this.appDark,onReuseTimetable:(id:string)=>this.reuseTimetable(id),onUpdate:(id:string,next:CapBlock)=>this.updateExtraCapability(id,next)})
       }
     }.width('100%')
   }

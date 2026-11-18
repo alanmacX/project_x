@@ -8,6 +8,7 @@ export function cardViewSnapshot(source: FridgeCard): FridgeCard { return snapsh
 export function cardStorageShell(source: FridgeCard): FridgeCard { return snapshotCard(source,false); }
 function snapshotCard(source: FridgeCard, detached: boolean): FridgeCard {
   const copy = new FridgeCard();
+  if(source.memento!==undefined)copy.memento=source.memento;
   copy.reliefSrc=detached?source.reliefSrc:'';
   copy.subjectDepth=source.subjectDepth;copy.depthCapabilityFront=source.depthCapabilityFront;copy.depthGroup=source.depthGroup;copy.depthPass=detached?source.depthPass:'';copy.depthOwnerId=detached?source.depthOwnerId:'';
   if(source.template!==undefined)copy.template=copyCardTemplate(source.template);

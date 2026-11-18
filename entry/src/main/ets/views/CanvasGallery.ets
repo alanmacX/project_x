@@ -55,6 +55,7 @@ export struct CanvasGallery {
   onShare: (id: string) => void = () => {};
   onDelete: (id: string) => void = () => {};
   onImport: () => void = () => {};
+  onSpace:()=>void=()=>{};
   onSkill: (url: string) => void = () => {};
   @State items: GalleryItem[] = [];
   @State widgetRects:Record<string,number[]>={};
@@ -468,6 +469,7 @@ export struct CanvasGallery {
       HdsNavigation() {
       Scroll(this.scroller) {
         Column({ space: 20 }) {
+          Button('新建冰箱门空间  ›',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(44).fontSize(15).fontColor(AppDesign.text(this.appDark)).backgroundColor(AppDesign.control(this.appDark)).enabled(!this.busy).onClick(()=>this.onSpace())
           Scroll() {
             Row({ space: 8 }) {
               ForEach(['', '4*4', '2*4', '2*2'], (dimension: string) => {

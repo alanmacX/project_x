@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const ts=require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript');
+const ts=require('./helpers/typescript.cjs');
 function execute(source,globals={}){const env={exports:{},...globals};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,env);return env.exports;}
-const cache=new Map();function load(name){if(cache.has(name))return cache.get(name);const api=execute(fs.readFileSync('entry/src/main/ets/model/'+name+'.ets','utf8'),{require:id=>load(id.replace('./',''))});cache.set(name,api);return api;}
+const cache=new Map();function load(name){if(cache.has(name))return cache.get(name);const env={exports:{},require:id=>load(id.replace('./',''))};cache.set(name,env.exports);vm.runInNewContext(ts.transpileModule(fs.readFileSync('entry/src/main/ets/model/'+name+'.ets','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,env);return env.exports;}
 const resolve=load('WakeUpImport'),school=load('SchoolImport');
 const source=fs.readFileSync('entry/src/main/ets/views/TimetableImportSheet.ets','utf8');
 const methods=source.slice(source.indexOf('  private accept('),source.indexOf('  build(){'));

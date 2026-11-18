@@ -20,6 +20,7 @@ build-profile.json5.bak
 
 # Local IDE state and non-app working notes
 .hvigor/
+.cache/
 .DS_Store
 .idea/
 /docs/
