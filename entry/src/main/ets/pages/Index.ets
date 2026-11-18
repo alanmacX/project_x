@@ -61,7 +61,8 @@ import { startupMark } from '../model/StartupTrace';
 import { image } from '@kit.ImageKit';
 import { assertCanvasCapacity, CANVAS_CARD_TARGET, CANVAS_CARD_LIMIT, canvasCapacityHint } from '../model/CanvasCapacity';
 import { SymbolGlyphModifier, FrameCallback, LengthMetrics } from '@kit.ArkUI';
-import { chromeMaterial, popupMaterial, immersiveChrome, opaqueChrome, prepareChromeMaterial } from '../model/ChromeMaterial';
+import { chromeMaterial, popupMaterial, sheetMaterial, sheetBackground, menuMaterial, menuBackground, immersiveChrome, opaqueChrome, prepareChromeMaterial } from '../model/ChromeMaterial';
+import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
 import lazy { TimeCapabilitySettings } from '../views/TimeCapabilitySettings';
 import lazy { SettingsSelect } from '../views/SettingsSelect';
 import lazy { BackgroundFrameSettings } from '../views/BackgroundFrameSettings';
@@ -229,6 +230,7 @@ struct Index {
   @State recoveryFilterIndex:number=0;
   @State startupCandidates:StartupRecoveryCandidate[]=[];
   @State startupRecovering:boolean=false;
+  @State dockPlusPressed:boolean=false;
   private frameRate: ExpectedFrameRateRange = motionFrameRate();
   private maintenanceTimer: number = -1;
   @State arriving: boolean = false;
@@ -698,14 +700,15 @@ struct Index {
         }
           // The embedded sheet belongs to the stable window root, not a rebuilding navigation body.
           Column().width(1).height(1).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-            .bindSheet($$this.addCardOpen,this.addCardSheet,{height:'85%',showClose:true,dragBar:true,backgroundColor:this.appBackground()})
+            .bindSheet($$this.addCardOpen,this.addCardSheet,{height:'85%',showClose:false,dragBar:true,backgroundColor:sheetBackground(this.appDark),systemMaterial:sheetMaterial(this.appDark)})
           Column().width(1).height(1).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
             .bindSheet($$this.editorSheetOpen,this.editorSectionSheet,{
               mode:SheetMode.EMBEDDED,preferType:SheetType.BOTTOM,
               detents:[this.editorWorkspace().body*.40+this.safeBottom,this.editorWorkspace().body*.78+this.safeBottom],
               detentSelection:this.editorControlHeight()+this.safeBottom,
               showClose:false,dragBar:true,enableOutsideInteractive:true,maskColor:Color.Transparent,
-              backgroundColor:this.appSurface(),blurStyle:BlurStyle.NONE,scrollSizeMode:ScrollSizeMode.CONTINUOUS,
+              backgroundColor:sheetMaterial(this.appDark)!==undefined?Color.Transparent:this.appSurface(),
+              systemMaterial:sheetMaterial(this.appDark),blurStyle:BlurStyle.NONE,scrollSizeMode:ScrollSizeMode.CONTINUOUS,
               onHeightDidChange:(height:number)=>this.editorSheetHeightChanged(height),
               onDetentsDidChange:(height:number)=>{const expanded=this.getUIContext().px2vp(height)>this.editorWorkspace().body*.60;this.editorExpanded=expanded;},
               onWillDismiss:(action:DismissSheetAction)=>this.dismissEditorSheet(action),onWillSpringBackWhenDismiss:(action:SpringBackAction)=>action.springBack()
@@ -724,8 +727,8 @@ struct Index {
           .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
           .bindPopup(this.showCardActions(), { builder: this.cardActions, width: this.cardMap[this.selectedId]?.template?260:176, radius: 26, targetSpace: 8,
             placement: this.selectedActionAnchor().above ? Placement.Top : Placement.Bottom,
-            systemMaterial: chromeMaterial(this.appDark), popupColor: AppDesign.popup(this.appDark),
-            backgroundBlurStyle: chromeMaterial(this.appDark) !== undefined ? BlurStyle.NONE : BlurStyle.COMPONENT_THIN,
+            systemMaterial: menuMaterial(this.appDark), popupColor: menuBackground(this.appDark),
+            backgroundBlurStyle: menuMaterial(this.appDark) !== undefined ? BlurStyle.NONE : BlurStyle.COMPONENT_THIN,
             enableArrow: false, autoCancel: false, focusable: false, mask: false })
         if (this.editorMounted) { this.editor() }
 
@@ -1818,7 +1821,7 @@ struct Index {
     this.addCardOpen=true;
   }
   @Builder
-  addCardSheet(){CardTemplatePicker({appDark:this.appDark,onMaterials:()=>this.openMaterialLibrary(),onChoose:(id:string)=>{this.addCardOpen=false;this.createTemplate(id);},onCreative:()=>{this.addCardOpen=false;this.addCreativeCard();}})}
+  addCardSheet(){CardTemplatePicker({appDark:this.appDark,onClose:()=>{this.addCardOpen=false;},onMaterials:()=>this.openMaterialLibrary(),onChoose:(id:string)=>{this.addCardOpen=false;this.createTemplate(id);},onCreative:()=>{this.addCardOpen=false;this.addCreativeCard();}})}
   private async createTemplate(id:string):Promise<void>{
     const canvas=this.store.state.canvasId,cards=makeTemplateCards(id,this.canvasAspect,()=>this.store.newId());
     if(!cards.length||this.busy||!this.canAddCards(cards.length))return;
@@ -1929,13 +1932,16 @@ struct Index {
   @Builder
   copyTargets() {
     Scroll(){Column({space:12}) {
-      Text('复制到').fontSize(20).fontWeight(FontWeight.Medium).fontColor(this.appText()).width('100%')
-      Text('画布').fontSize(14).fontColor(this.appMuted()).width('100%')
-      ForEach(this.canvasEntries.filter(c=>c.id!==this.store.state.canvasId),(entry:CanvasEntry)=>{Button(entry.name,{type:ButtonType.ROUNDED_RECTANGLE}).width('100%').height(48).backgroundColor(this.appControl()).fontColor(this.appText()).onClick(()=>this.copyInto(entry.id))},(entry:CanvasEntry)=>entry.id)
-      Text('定时场景 · 一张中央卡片').fontSize(14).fontColor(this.appMuted()).width('100%')
-      ForEach(this.sceneEntries.filter(c=>c.id!==this.store.state.canvasId),(entry:CanvasEntry)=>{Button(entry.name,{type:ButtonType.ROUNDED_RECTANGLE}).width('100%').height(48).backgroundColor(this.appControl()).fontColor(this.appText()).onClick(()=>this.copyInto(entry.id))},(entry:CanvasEntry)=>entry.id)
+      Row() {
+        Text('复制到').fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.appText()).layoutWeight(1)
+        Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}){SymbolGlyph($r('sys.symbol.xmark')).fontSize(17).fontColor([this.appText()])}.width(40).height(40).backgroundColor(this.appControl()).accessibilityText('关闭').onClick(()=>{this.copyTargetOpen=false;})
+      }.width('100%')
+      Text('画布').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.appMuted()).width('100%')
+      ForEach(this.canvasEntries.filter(c=>c.id!==this.store.state.canvasId),(entry:CanvasEntry)=>{Button(entry.name,{type:ButtonType.ROUNDED_RECTANGLE,buttonStyle:ButtonStyleMode.NORMAL}).width('100%').height(48).borderRadius(16).backgroundColor(this.appControl()).fontColor(this.appText()).onClick(()=>this.copyInto(entry.id))},(entry:CanvasEntry)=>entry.id)
+      Text('定时场景 · 中央卡片').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.appMuted()).width('100%')
+      ForEach(this.sceneEntries.filter(c=>c.id!==this.store.state.canvasId),(entry:CanvasEntry)=>{Button(entry.name,{type:ButtonType.ROUNDED_RECTANGLE,buttonStyle:ButtonStyleMode.NORMAL}).width('100%').height(48).borderRadius(16).backgroundColor(this.appControl()).fontColor(this.appText()).onClick(()=>this.copyInto(entry.id))},(entry:CanvasEntry)=>entry.id)
       Button('新建定时场景并复制',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).width('100%').height(44).backgroundColor(this.appControl()).fontColor(this.appText()).enabled(this.sceneEntries.length<12).onClick(()=>this.editTimedScene('',true,this.current()))
-    }.width('100%').padding(20)}.width('100%').height('100%').scrollBar(BarState.Off)
+    }.width('100%').padding(20)}.width('100%').height('100%').scrollBar(BarState.Off).backgroundColor(Color.Transparent)
   }
   private async copyInto(id:string,replace:boolean=false):Promise<void> {
     const card=this.current();if(!card||this.busy)return;this.busy=true;
@@ -2230,9 +2236,9 @@ struct Index {
             .accessibilityLevel(this.galleryVisible&&!this.recoveryCenterOpen?'auto':'no-hide-descendants')
         }
         Column().width(1).height(1).position({x:this.navMenuX,y:this.navMenuY}).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-          .bindMenu(this.navMenuOpen,this.navMenuItems,{placement:Placement.BottomRight,systemMaterial:chromeMaterial(this.appDark),backgroundColor:AppDesign.popup(this.appDark),onDisappear:()=>this.finishNavMenu(this.navMenuResult)})
-        if(this.recoveryCenterOpen){Column(){RecoveryCenterSheet({appDark:this.appDark,initialFilterIndex:this.recoveryFilterIndex,busy:this.busy,onClose:()=>this.recoveryCenterOpen=false,onRestoreCopy:(item:RecoveryWorkItem)=>this.restoreFromRecoveryCenter(item)})}.width('100%').height('100%').padding({top:this.safeTop,bottom:this.safeBottom}).backgroundColor(AppDesign.background(this.appDark)).zIndex(225000)}
-        if(this.customizerOpen||this.materialLibraryOpen){CardCustomizer({animateEntrance:this.customizerFromCanvas&&!this.materialLibraryOpen,entranceOrigin:this.customizerEntranceOrigin,returnOrigin:this.customizerReturnOrigin,exitRequest:this.customizerExitRequest,onExitStart:()=>this.customizerExitStart(),onEntranceStart:()=>this.customizerEntranceStart(),onEntranceEnd:()=>{this.customizerEntranceRunning=false;},initialCard:this.preview,initialDocument:this.store.state,libraryMode:this.materialLibraryOpen,libraryPurpose:this.materialPurpose,viewportW:this.screenWidth,viewportH:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,onDone:(card:FridgeCard)=>this.finishCustomizer(card),onCancel:()=>this.closeLocalPanel(),onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)}).width('100%').height('100%').zIndex(220000)}
+          .bindMenu(this.navMenuOpen,this.navMenuItems,{placement:Placement.BottomRight,systemMaterial:menuMaterial(this.appDark),backgroundColor:menuBackground(this.appDark),onDisappear:()=>this.finishNavMenu(this.navMenuResult)})
+        if(this.recoveryCenterOpen){Column(){RecoveryCenterSheet({appDark:this.appDark,safeTop:this.safeTop,safeBottom:this.safeBottom,initialFilterIndex:this.recoveryFilterIndex,busy:this.busy,onClose:()=>this.recoveryCenterOpen=false,onRestoreCopy:(item:RecoveryWorkItem)=>this.restoreFromRecoveryCenter(item)})}.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM],[SafeAreaEdge.TOP,SafeAreaEdge.BOTTOM]).backgroundColor(AppDesign.background(this.appDark)).zIndex(225000)}
+        if(this.customizerOpen||this.materialLibraryOpen){CardCustomizer({appDark:this.appDark,animateEntrance:this.customizerFromCanvas&&!this.materialLibraryOpen,entranceOrigin:this.customizerEntranceOrigin,returnOrigin:this.customizerReturnOrigin,exitRequest:this.customizerExitRequest,onExitStart:()=>this.customizerExitStart(),onEntranceStart:()=>this.customizerEntranceStart(),onEntranceEnd:()=>{this.customizerEntranceRunning=false;},initialCard:this.preview,initialDocument:this.store.state,libraryMode:this.materialLibraryOpen,libraryPurpose:this.materialPurpose,viewportW:this.screenWidth,viewportH:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,onDone:(card:FridgeCard)=>this.finishCustomizer(card),onCancel:()=>this.closeLocalPanel(),onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)}).width('100%').height('100%').zIndex(220000)}
         if(this.photoEditorOpen){TemplatePhotoEditor({card:this.preview,sceneBackground:this.canvasBackground,appDark:this.appDark,viewportWidth:this.screenWidth,viewportHeight:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,tick:this.tick,onDone:(template:CardTemplate)=>this.finishPhotoEditor(template),onCancel:()=>this.finishPhotoEditor(null)}).width('100%').height('100%').zIndex(210000)}
         if(this.galleryHeroSource){
           Image(this.galleryHeroSource).id('galleryTransitionArtwork').syncLoad(true).objectFit(ImageFit.Fill)
@@ -2248,7 +2254,7 @@ struct Index {
     }.width('100%').height('100%').backgroundColor(this.appBackground())
 
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-      .bindSheet($$this.spaceObjectOpen,this.spaceObjectSheet,{height:SheetSize.FIT_CONTENT,showClose:false,dragBar:false,backgroundColor:AppDesign.background(this.appDark),preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(this.screenWidth,480),onDisappear:()=>{this.spaceObjectOpen=false;const id=this.spaceEditPending;this.spaceEditPending='';if(id&&this.spaceObjectCanvas===this.store.state.canvasId)this.openEditor(id);}})
+      .bindSheet($$this.spaceObjectOpen,this.spaceObjectSheet,{height:SheetSize.FIT_CONTENT,showClose:false,dragBar:true,backgroundColor:sheetBackground(this.appDark),systemMaterial:sheetMaterial(this.appDark),preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(this.screenWidth,480),onDisappear:()=>{this.spaceObjectOpen=false;const id=this.spaceEditPending;this.spaceEditPending='';if(id&&this.spaceObjectCanvas===this.store.state.canvasId)this.openEditor(id);}})
       .onAreaChange((_: Area, area: Area) => {
         const width = Number(area.width), height = Number(area.height);
         if (width > 0 && height > 0 && (width!==this.screenWidth || height!==this.screenHeight)) { if(this.galleryTransitioning||this.galleryReturnAnimating)this.cancelGalleryTransition();this.screenWidth = width; this.screenHeight = height; AppStorage.setOrCreate('workspaceHeight',height);AppStorage.setOrCreate('workspaceWidth',width);if(this.editing&&!this.heroActive)this.editorSheetOpen=!this.photoEditorOpen&&!this.customizerOpen&&!this.materialLibraryOpen&&!this.editorLandscape(); this.layoutBoard();if(this.customizerOpen)this.customizerReturnOrigin=this.boardRect(); }
@@ -2412,41 +2418,58 @@ struct Index {
   timingButton(size:number) {
     Button({type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}) {
       Row({space:4}) {
-        SymbolGlyph($r('sys.symbol.timer')).fontSize(18).fontColor([this.appText()]).hitTestBehavior(HitTestMode.None)
-        if(!this.compactTimingLabel()){Text('定时').fontSize(13).fontColor(this.appText()).hitTestBehavior(HitTestMode.None)}
+        SymbolGlyph($r('sys.symbol.timer')).fontSize(18).fontColor([this.scheduleOpen&&this.floatingHome()?AppDesign.onSelected(this.appDark):this.appText()]).hitTestBehavior(HitTestMode.None)
+        if(!this.compactTimingLabel()){Text('定时').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.scheduleOpen&&this.floatingHome()?AppDesign.onSelected(this.appDark):this.appText()).hitTestBehavior(HitTestMode.None)}
       }
-    }.height(size).constraintSize({minWidth:44}).layoutWeight(!this.floatingHome()&&this.timingHeaderActive?1:0).padding({left:this.floatingHome()?12:8,right:this.floatingHome()?12:8}).backgroundColor(this.appControl()).attributeModifier(opaqueChrome(this.appDark))
+    }.height(size).constraintSize({minWidth:44}).layoutWeight(!this.floatingHome()&&this.timingHeaderActive?1:0).padding({left:this.floatingHome()?14:8,right:this.floatingHome()?14:8})
+      .backgroundColor(this.scheduleOpen&&this.floatingHome()?AppDesign.selected(this.appDark):(this.floatingHome()?(this.appDark?'#D82D2B27':'#E6F6F2E9'):this.appControl()))
+      .backgroundBlurStyle(this.floatingHome()&&!this.scheduleOpen?BlurStyle.COMPONENT_THICK:BlurStyle.NONE)
+      .shadow({radius:this.floatingHome()?16:10,color:this.appDark?'#44000000':'#16000000',offsetY:this.floatingHome()?6:3})
+      .visualEffect(this.floatingHome()?illuminatedPillLight(this.scheduleOpen):undefined)
       .accessibilityText(this.sceneEditing?'完成定时场景编辑':'定时：场景与画布轮换').onClick(()=>{if(this.sceneEditing){this.leaveTimedScene();return;}if(this.scheduleOpen){this.scheduleOpen=false;this.updateScheduledScene(true);}else this.openScenePanel();})
-      .bindPopup(this.floatingHome()&&this.scheduleOpen,{builder:this.phoneTimingTools,placement:Placement.Top,width:this.screenWidth-32,radius:24,transition:canvasToolsTransition(),systemMaterial:popupMaterial(this.appDark),popupColor:AppDesign.popup(this.appDark),backgroundBlurStyle:BlurStyle.COMPONENT_THICK,enableArrow:false,autoCancel:true,focusable:true,mask:{color:Color.Transparent},onStateChange:(event)=>{if(!event.isVisible)this.dismissCompactTools('timing');}})
+      .bindPopup(this.floatingHome()&&this.scheduleOpen,{builder:this.phoneTimingTools,placement:Placement.Top,width:this.screenWidth-32,radius:24,transition:canvasToolsTransition(),systemMaterial:sheetMaterial(this.appDark),popupColor:sheetMaterial(this.appDark)!==undefined?Color.Transparent:AppDesign.popup(this.appDark),backgroundBlurStyle:sheetMaterial(this.appDark)!==undefined?BlurStyle.NONE:BlurStyle.COMPONENT_THICK,enableArrow:false,autoCancel:true,focusable:true,mask:{color:Color.Transparent},onStateChange:(event)=>{if(!event.isVisible)this.dismissCompactTools('timing');}})
   }
   @Builder
   homeBackgroundButton(size:number) {
       Button({type:this.floatingHome()?ButtonType.Circle:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}) {
         Row({space:6}) {
-          SymbolGlyph($r('sys.symbol.paintpalette')).fontSize(22).fontColor([this.appText()]).hitTestBehavior(HitTestMode.None)
+          SymbolGlyph($r('sys.symbol.paintpalette')).fontSize(21).fontColor([this.backgroundOpen&&this.floatingHome()?AppDesign.onSelected(this.appDark):this.appText()]).hitTestBehavior(HitTestMode.None)
           if(this.backgroundHeaderActive&&!this.floatingHome()){Text('背景').fontSize(13).fontColor(this.appText()).hitTestBehavior(HitTestMode.None)}
         }.hitTestBehavior(HitTestMode.None)
-      }.constraintSize({minWidth:size}).layoutWeight(this.backgroundHeaderActive&&!this.floatingHome()?1:0).height(size).padding({left:this.floatingHome()?0:8,right:this.floatingHome()?0:8}).attributeModifier(opaqueChrome(this.appDark)).accessibilityText('画布背景')
+      }.constraintSize({minWidth:size}).layoutWeight(this.backgroundHeaderActive&&!this.floatingHome()?1:0).height(size).padding({left:this.floatingHome()?0:8,right:this.floatingHome()?0:8})
+        .backgroundColor(this.backgroundOpen&&this.floatingHome()?AppDesign.selected(this.appDark):(this.floatingHome()?(this.appDark?'#D82D2B27':'#E6F6F2E9'):this.appControl()))
+        .backgroundBlurStyle(this.floatingHome()&&!this.backgroundOpen?BlurStyle.COMPONENT_THICK:BlurStyle.NONE)
+        .shadow({radius:this.floatingHome()?16:10,color:this.appDark?'#44000000':'#16000000',offsetY:this.floatingHome()?6:3})
+        .visualEffect(this.floatingHome()?illuminatedPillLight(this.backgroundOpen):undefined)
+        .accessibilityText('画布背景')
         .enabled(!this.scheduledName&&!this.scheduleTransition).onClick(()=>{if(this.backgroundOpen)this.closeBackgroundEditor();else this.openBackgroundEditor();})
-        .bindPopup(this.backgroundOpen&&this.backgroundPopupHome(),{builder:this.phoneBackgroundTools,placement:Placement.Top,width:this.floatingHome()?this.screenWidth-32:this.panelWidth,radius:24,transition:canvasToolsTransition(),systemMaterial:popupMaterial(this.appDark),popupColor:AppDesign.popup(this.appDark),backgroundBlurStyle:BlurStyle.COMPONENT_THICK,enableArrow:false,autoCancel:true,focusable:true,mask:{color:Color.Transparent},onStateChange:(event)=>{if(!event.isVisible)this.dismissCompactTools('background');}})
+        .bindPopup(this.backgroundOpen&&this.backgroundPopupHome(),{builder:this.phoneBackgroundTools,placement:Placement.Top,width:this.floatingHome()?this.screenWidth-32:this.panelWidth,radius:24,transition:canvasToolsTransition(),systemMaterial:sheetMaterial(this.appDark),popupColor:sheetMaterial(this.appDark)!==undefined?Color.Transparent:AppDesign.popup(this.appDark),backgroundBlurStyle:sheetMaterial(this.appDark)!==undefined?BlurStyle.NONE:BlurStyle.COMPONENT_THICK,enableArrow:false,autoCancel:true,focusable:true,mask:{color:Color.Transparent},onStateChange:(event)=>{if(!event.isVisible)this.dismissCompactTools('background');}})
   }
   @Builder
   homeDock() {
     Row({space:8}) {
       Button({type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}) {
         Row({space:8}) {
-          if(this.screenWidth>=360){SymbolGlyph($r('sys.symbol.square_stack_3d')).fontSize(20).fontColor([this.appText()])}
-          Text('图层').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.appText()).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).layoutWeight(1)
-          SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(12).fontColor([this.appMuted()]).rotate({angle:this.homeToolsOpen?180:0})
+          if(this.screenWidth>=360){SymbolGlyph($r('sys.symbol.square_stack_3d')).fontSize(19).fontColor([this.homeToolsOpen?AppDesign.onSelected(this.appDark):this.appText()])}
+          Text('图层').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.homeToolsOpen?AppDesign.onSelected(this.appDark):this.appText()).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).layoutWeight(1)
+          SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(12).fontColor([this.homeToolsOpen?AppDesign.onSelected(this.appDark):this.appMuted()]).rotate({angle:this.homeToolsOpen?180:0})
         }.width('100%').hitTestBehavior(HitTestMode.None)
-      }.height(48).layoutWeight(1).padding({left:12,right:12}).attributeModifier(opaqueChrome(this.appDark))
+      }.height(48).layoutWeight(1).padding({left:14,right:14})
+        .backgroundColor(this.homeToolsOpen?AppDesign.selected(this.appDark):(this.appDark?'#D82D2B27':'#E6F6F2E9'))
+        .backgroundBlurStyle(this.homeToolsOpen?BlurStyle.NONE:BlurStyle.COMPONENT_THICK)
+        .shadow({radius:16,color:this.appDark?'#44000000':'#16000000',offsetY:6})
+        .visualEffect(illuminatedPillLight(this.homeToolsOpen))
         .accessibilityText('展开图层工具 '+this.canvasName).onClick(()=>{this.refreshCanvasList();this.scheduleOpen=false;this.backgroundOpen=false;this.homeToolsOpen=!this.homeToolsOpen;})
       this.timingButton(48)
       this.homeBackgroundButton(48)
       Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}) {
-        SymbolGlyph($r('sys.symbol.plus')).fontSize(22).fontColor([this.appText()]).hitTestBehavior(HitTestMode.None)
-      }.width(48).height(48).attributeModifier(opaqueChrome(this.appDark)).accessibilityText('添加卡片').enabled(!this.scheduledName&&!this.scheduleTransition).onClick(()=>this.addCard())
-    }.width(Math.min(360,this.screenWidth-32)).position({x:(this.screenWidth-Math.min(360,this.screenWidth-32))/2,y:this.screenHeight-this.safeBottom-68})
+        SymbolGlyph($r('sys.symbol.plus')).fontSize(22).fontColor([AppDesign.onSelected(this.appDark)]).hitTestBehavior(HitTestMode.None)
+      }.width(48).height(48).backgroundColor(AppDesign.selected(this.appDark))
+        .shadow({radius:20,color:this.appDark?'#58000000':'#20000000',offsetY:7})
+        .visualEffect(ambientSourceLight(this.appDark,this.dockPlusPressed))
+        .onTouch((e:TouchEvent)=>{if(e.type===TouchType.Down)this.dockPlusPressed=true;else if(e.type===TouchType.Up||e.type===TouchType.Cancel)this.dockPlusPressed=false;})
+        .accessibilityText('添加卡片').enabled(!this.scheduledName&&!this.scheduleTransition).onClick(()=>this.addCard())
+    }.width(Math.min(368,this.screenWidth-32)).position({x:(this.screenWidth-Math.min(368,this.screenWidth-32))/2,y:this.screenHeight-this.safeBottom-68})
   }
   private selectLayerCard(id: string): void {
     if(this.scheduledName||this.scheduleTransition){this.getUIContext().getPromptAction().showToast({message:'请先恢复原始画布再编辑'});return;}
@@ -2610,7 +2633,9 @@ struct Index {
                   }.width(44).height(44).padding(0).backgroundColor(this.appControl()).accessibilityText(this.cardMap[id].hidden?'显示卡片':'隐藏卡片').enabled(!this.scheduledName&&!this.scheduleTransition).onClick(()=>this.toggleCardVisibility(id))
 
                 }
-              }.width('100%').height(68).padding(8).borderRadius(12).backgroundColor(this.layerDropId===id?'#224485EB':this.appSurface()).border({width:!this.groupSelecting&&this.selectedId===id?1.5:0,color:'#4485EB'})
+              }.width('100%').height(68).padding({left:10,right:10,top:8,bottom:8}).borderRadius(16)
+                .backgroundColor(this.layerDropId===id?(this.appDark?'#3C3932':'#E8E3D7'):!this.groupSelecting&&this.selectedId===id?(this.appDark?'#34322C':'#EFEBE1'):this.appControl())
+                .border({width:!this.groupSelecting&&this.selectedId===id?1.5:0.5,color:!this.groupSelecting&&this.selectedId===id?AppDesign.selected(this.appDark):AppDesign.border(this.appDark)})
   }
   private homePanelTransition(timing:boolean):TransitionEffect {
     return TransitionEffect.OPACITY.combine(TransitionEffect.scale({x:.92,y:.88,centerX:timing?'65%':'20%',centerY:0}))
@@ -2618,25 +2643,30 @@ struct Index {
   }
   @Builder
   homeToolIslands(floating:boolean=false) {
-        Row({space:floating?8:6}) {
-
+        if(floating) {
+          Row({space:8}) {
+            Text('图层 · '+this.cards.length).fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.appText()).padding({left:6}).layoutWeight(1)
+            Button(this.groupSelecting?'取消':'多选',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(38).padding({left:14,right:14}).fontSize(13).fontWeight(FontWeight.Medium).backgroundColor(this.groupSelecting?AppDesign.selected(this.appDark):this.appControl()).fontColor(this.groupSelecting?AppDesign.onSelected(this.appDark):this.appText()).enabled(!this.scheduledName).onClick(()=>{this.scheduleOpen=false;this.backgroundOpen=false;this.groupSelecting=!this.groupSelecting;this.groupSelection=[];})
+            Button('导入',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).id('importTemplate').height(38).fontSize(13).fontWeight(FontWeight.Medium).padding({left:14,right:14}).backgroundColor(this.appControl()).fontColor(this.appText()).enabled(!this.sharing&&!this.backgroundBusy).onClick(()=>this.pickTemplate())
+            Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}){SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(16).fontColor([this.appText()])}.width(38).height(38).backgroundColor(this.appControl()).accessibilityText('收起图层').onClick(()=>{this.homeToolsOpen=false;})
+          }.width('100%').height(44).zIndex(10)
+        } else {
+        Row({space:6}) {
           Button('图层',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
             .height(44).layoutWeight(1).fontSize(15).fontColor(this.appText()).backgroundColor(this.appControl()).attributeModifier(opaqueChrome(this.appDark))
             .onClick(()=>{this.scenePanelGeneration++;this.scheduleOpen=false;this.backgroundOpen=false;})
-          if(!floating){this.timingButton(44);this.homeBackgroundButton(44)}
-          Button(this.groupSelecting ? '取消' : '多选', { type: ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL }).width(48).padding({left:8,right:8}).height(44).fontSize(13).backgroundColor(this.appControl()).fontColor(this.appText()).attributeModifier(opaqueChrome(this.appDark)).enabled(!this.scheduledName).onClick(() => { this.scheduleOpen=false;this.backgroundOpen=false;this.groupSelecting = !this.groupSelecting; this.groupSelection = []; })
-          if(!floating) {
-          Button({ type: ButtonType.Circle, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL }) {SymbolGlyph($r('sys.symbol.plus')).fontSize(22).fontColor([Color.White]).hitTestBehavior(HitTestMode.None)}.width(44).height(AppDesign.controlHeight).fontSize(24).backgroundColor('#262626').fontColor(Color.White).accessibilityText('添加卡片').enabled(!this.scheduledName&&!this.scheduleTransition).onClick(() => this.addCard())
-          } else {
-            Button('导入',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).id('importTemplate').height(44).fontSize(13).padding({left:12,right:12}).backgroundColor(this.appControl()).fontColor(this.appText()).attributeModifier(opaqueChrome(this.appDark)).enabled(!this.sharing&&!this.backgroundBusy).onClick(()=>this.pickTemplate())
-          }
+          this.timingButton(44)
+          this.homeBackgroundButton(44)
+          Button(this.groupSelecting ? '取消' : '多选', { type: ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL }).width(52).padding({left:8,right:8}).height(44).fontSize(13).backgroundColor(this.appControl()).fontColor(this.appText()).attributeModifier(opaqueChrome(this.appDark)).enabled(!this.scheduledName).onClick(() => { this.scheduleOpen=false;this.backgroundOpen=false;this.groupSelecting = !this.groupSelecting; this.groupSelection = []; })
+          Button({ type: ButtonType.Circle, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL }) {SymbolGlyph($r('sys.symbol.plus')).fontSize(22).fontColor([AppDesign.onSelected(this.appDark)]).hitTestBehavior(HitTestMode.None)}.width(44).height(AppDesign.controlHeight).backgroundColor(AppDesign.selected(this.appDark)).accessibilityText('添加卡片').enabled(!this.scheduledName&&!this.scheduleTransition).onClick(() => this.addCard())
         }.width('100%').height(44).zIndex(10)
+        }
   }
   @Builder
   homeLayers(floating:boolean=false) {
       Stack({alignContent:Alignment.TopStart}) {
         Column() {
-          Blank().height(56)
+          Blank().height(54)
         List({space:8,scroller:this.layersScroller}) {
         if (this.cards.length >= CANVAS_CARD_TARGET) {
           ListItem() {Row({space:8}) {
@@ -2653,25 +2683,25 @@ struct Index {
         if (this.homeActionHeight() > 0) {
         Column({ space: 12 }) {
         if (this.groupSelecting) {
-          Row() {
+          Row({space:8}) {
             Button('组合 ' + this.groupSelection.length + ' 张卡片', { type: ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL })
-              .height(44).fontSize(14).padding({left:20,right:20}).backgroundColor(this.groupSelection.length>1?AppDesign.selected(this.appDark):this.appControl()).fontColor(this.groupSelection.length>1?AppDesign.onSelected(this.appDark):this.appMuted()).opacity(1).attributeModifier(opaqueChrome(this.appDark,this.groupSelection.length>1))
+              .height(44).layoutWeight(1).fontSize(14).padding({left:18,right:18}).backgroundColor(this.groupSelection.length>1?AppDesign.selected(this.appDark):this.appControl()).fontColor(this.groupSelection.length>1?AppDesign.onSelected(this.appDark):this.appMuted()).opacity(1)
               .accessibilityText('组合选中的 '+this.groupSelection.length+' 张卡片').accessibilityDescription(this.groupSelection.length<2?'至少选择两张卡片才能组合':'组合所选卡片').onClick(() => this.confirmGroup())
-            Button('景深组合',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(44).padding({left:16,right:16}).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl()).enabled(!this.busy&&this.groupSelection.length>1&&this.depthGroupMenu().length>0).bindMenu(this.depthGroupMenu(),{systemMaterial:chromeMaterial(this.appDark),backgroundColor:AppDesign.popup(this.appDark)})
+            Button('景深组合',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(44).padding({left:16,right:16}).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl()).enabled(!this.busy&&this.groupSelection.length>1&&this.depthGroupMenu().length>0).bindMenu(this.depthGroupMenu(),{systemMaterial:menuMaterial(this.appDark),backgroundColor:menuBackground(this.appDark)})
           }.width('100%')
         }
         if (!this.groupSelecting && this.selectedId.length > 0) {
           Row({space:8}) {
-            Button('编辑',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.EMPHASIZED}).layoutWeight(1).height(44).fontSize(14)
+            Button('编辑',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.EMPHASIZED}).layoutWeight(1).height(44).fontSize(14).fontWeight(FontWeight.Medium)
               .fontColor(AppDesign.onSelected(this.appDark)).backgroundColor(AppDesign.selected(this.appDark)).onClick(()=>this.openEditor(this.selectedId))
             if(this.cardMap[this.selectedId]?.template) {Button(this.cardMap[this.selectedId].template?.fill?'缩回':'铺满',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
               .layoutWeight(1).height(44).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl()).onClick(()=>this.toggleCanvasFill())}
             Button('更多',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).layoutWeight(1).height(44).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl())
-              .accessibilityText('图层更多操作').bindMenu(this.layerActions(),{systemMaterial:chromeMaterial(this.appDark),backgroundColor:AppDesign.popup(this.appDark)})
-              .bindSheet($$this.copyTargetOpen,this.copyTargets,{height:this.taskSheetHeight(),showClose:true,backgroundColor:this.appBackground()})
+              .accessibilityText('图层更多操作').bindMenu(this.layerActions(),{systemMaterial:menuMaterial(this.appDark),backgroundColor:menuBackground(this.appDark)})
+              .bindSheet($$this.copyTargetOpen,this.copyTargets,{height:this.taskSheetHeight(),showClose:false,dragBar:true,backgroundColor:sheetBackground(this.appDark),systemMaterial:sheetMaterial(this.appDark)})
           }.width('100%')
         }
-        }.width('100%').padding({top:8,bottom:8})
+        }.width('100%').padding({top:8,bottom:4})
         }
         }.width('100%').height('100%')
           // Retain the layer list while inspecting background/timing. Recreating
@@ -2685,7 +2715,12 @@ struct Index {
           Column(){this.backgroundEditor()}.width('100%').height('100%').padding({top:56}).transition(this.homePanelTransition(true))
         }
         this.homeToolIslands(floating)
-      }.width(floating?this.screenWidth-32:this.panelWidth).height(floating?this.homeToolsHeight():this.cards.length===0&&!this.scheduleOpen&&!this.backgroundOpen?AppDesign.controlHeight+24:this.panelHeight).padding(12).backgroundColor(this.appSurface()).borderRadius(AppDesign.sectionRadius).clip(true)
+      }.width(floating?this.screenWidth-32:this.panelWidth).height(floating?this.homeToolsHeight():this.cards.length===0&&!this.scheduleOpen&&!this.backgroundOpen?AppDesign.controlHeight+24:this.panelHeight).padding(14)
+        .backgroundColor(floating?(this.appDark?'#D624221E':'#DCF6F2E9'):this.appSurface())
+        .backgroundBlurStyle(floating?BlurStyle.COMPONENT_THICK:BlurStyle.NONE)
+        .border({width:floating?0.5:0,color:this.appDark?'#28FFFFFF':'#16000000'})
+        .shadow(floating?{radius:28,color:this.appDark?'#58000000':'#20000000',offsetY:10}:{radius:0,color:Color.Transparent})
+        .borderRadius(floating?24:AppDesign.sectionRadius).clip(true)
         .position({x:floating?0:this.panelLeft,y:floating?0:this.panelTop})
   }
   private homeActionHeight():number {return this.groupSelecting?60:this.selectedId.length===0?0:60;}
@@ -3075,7 +3110,7 @@ struct Index {
           },
           style: navigationChrome(this.appDark, true)
         })
-        .bindSheet(this.capabilityPickerOpen||this.readingComparisonOpen,this.editorTaskSheet,{height:this.taskSheetHeight(true),detents:[this.taskSheetHeight(true)],preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(560,this.screenWidth-24),showClose:true,dragBar:true,backgroundColor:this.appBackground(),blurStyle:BlurStyle.COMPONENT_THIN,onDisappear:()=>{this.capabilityPickerOpen=false;this.readingComparisonOpen=false;}})
+        .bindSheet(this.capabilityPickerOpen||this.readingComparisonOpen,this.editorTaskSheet,{height:this.taskSheetHeight(true),detents:[this.taskSheetHeight(true)],preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(560,this.screenWidth-24),showClose:true,dragBar:true,backgroundColor:sheetBackground(this.appDark),systemMaterial:sheetMaterial(this.appDark),blurStyle:BlurStyle.NONE,onDisappear:()=>{this.capabilityPickerOpen=false;this.readingComparisonOpen=false;}})
         .id('editorNativeChrome').bindToScrollable([this.scroller]).hideBackButton(false).hideToolBar(true).mode(NavigationMode.Stack).width('100%').height('100%').backgroundColor(Color.Transparent)
     }.width('100%').height('100%').padding({ top: this.safeTop + EDITOR_SAFE_GAP }).opacity(this.editorOpacity)
       .hitTestBehavior(!this.editing || this.heroActive ? HitTestMode.None : HitTestMode.Default)

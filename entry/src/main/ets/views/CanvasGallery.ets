@@ -16,7 +16,8 @@ import { CanvasEntry } from '../model/CanvasLibrary';
 import { FridgeState, FridgeCard, BOARD_W, BOARD_H } from '../model/CardSchema';
 import { GalleryAnchor, GalleryController, GalleryItem, GalleryPlacement, galleryLayout, galleryPlacementKey, galleryPreviewSize } from '../model/CanvasGallery';
 import { AppDesign } from '../model/AppDesign';
-import { immersiveChrome, chromeMaterial } from '../model/ChromeMaterial';
+import { immersiveChrome, chromeMaterial, sheetMaterial, sheetBackground, menuMaterial, menuBackground } from '../model/ChromeMaterial';
+import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
 import { storageSnapshot } from '../model/StorageSnapshot';
 import { depthRenderCards } from '../model/DepthComposition';
 import { cardRenderSnapshot } from '../model/CardViewSnapshot';
@@ -68,6 +69,7 @@ export struct CanvasGallery {
   @State sizeMenuX: number = 0;
   @State sizeMenuY: number = 0;
   @State splitOpen: boolean = false;
+  @State createPressed: boolean = false;
   @State createLabelWidth:number=64;
   @State createIconWidth:number=22;
   @State draftName: string = '';
@@ -190,9 +192,9 @@ export struct CanvasGallery {
     Column({space:18}) {
       Row({space:8}) {
         Text('命名画布').fontSize(22).fontWeight(FontWeight.Bold).fontColor(AppDesign.text(this.appDark)).layoutWeight(1)
-        Button('取消',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(44).width(56).padding(0)
-          .backgroundColor(Color.Transparent).fontColor(AppDesign.text(this.appDark)).onClick(()=>this.creating=false)
-        Button('创建',{type:ButtonType.Capsule}).height(44).width(80).padding(0)
+        Button('取消',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(44).padding({left:14,right:14})
+          .backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).onClick(()=>this.creating=false)
+        Button('创建',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.EMPHASIZED}).height(44).padding({left:20,right:20})
           .backgroundColor(AppDesign.selected(this.appDark)).fontColor(AppDesign.onSelected(this.appDark))
           .enabled(!this.busy&&!!this.draftName.trim()).onClick(()=>this.createNamedCanvas())
       }.width('100%')
@@ -200,7 +202,7 @@ export struct CanvasGallery {
       TextInput({text:this.draftName,placeholder:'输入画布名称'}).id('newCanvasName').height(52).maxLength(40)
         .backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).borderRadius(16)
         .defaultFocus(true).enterKeyType(EnterKeyType.Done).onChange((value:string)=>this.draftName=value).onSubmit(()=>this.createNamedCanvas())
-    }.width('100%').padding({left:24,right:24,top:24,bottom:24})
+    }.width('100%').padding({left:24,right:24,top:24,bottom:24}).backgroundColor(Color.Transparent)
   }
   @Builder
   splitCreationButton() {
@@ -208,8 +210,10 @@ export struct CanvasGallery {
       // All four pieces share the original capsule's centre. Persistent nodes stretch apart and merge back.
       ForEach(CREATION_DIMENSIONS,(dimension:string,index:number)=>{
         Button(dimension.replace('*','×'),{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
-          .width(this.splitSizeWidth()).height(48).fontSize(16).fontWeight(FontWeight.Medium)
-          .backgroundColor(AppDesign.selected(this.appDark)).fontColor(AppDesign.onSelected(this.appDark))
+          .width(this.splitSizeWidth()).height(48).fontSize(15).fontWeight(FontWeight.Medium)
+          .backgroundColor(AppDesign.surface(this.appDark)).fontColor(AppDesign.text(this.appDark))
+          .shadow({radius:18,color:this.appDark?'#4C000000':'#18000000',offsetY:6})
+          .visualEffect(illuminatedPillLight(false))
           .scale({x:this.splitOpen?1:.35,y:this.splitOpen?1:.82}).opacity(this.splitOpen?1:0)
           .translate({x:this.splitOpen?this.splitOffset(index):0,y:this.splitOpen?0:6})
           .hitTestBehavior(this.splitOpen?HitTestMode.Default:HitTestMode.None).enabled(!this.busy&&this.splitOpen)
@@ -227,8 +231,11 @@ export struct CanvasGallery {
             .onSizeChange((_:SizeOptions,size:SizeOptions)=>{const width=Number(size.width);if(width>0&&Math.abs(width-this.createIconWidth)>.1)this.createIconWidth=width;})
         }.width('100%').height('100%').hitTestBehavior(HitTestMode.None)
       }.width(this.splitOpen?48:Math.min(this.splitWidth(),Math.max(144,this.createLabelWidth+this.createIconWidth+58))).height(48).padding(0).backgroundColor(AppDesign.selected(this.appDark))
+        .shadow({radius:22,color:this.appDark?'#5E000000':'#22000000',offsetY:8})
+        .visualEffect(ambientSourceLight(this.appDark,this.splitOpen||this.createPressed))
         .translate({x:this.splitOpen?(this.splitWidth()-48)/2:0})
         .accessibilityText(this.splitOpen?'收起新建画布':'新建画布，选择尺寸').enabled(!this.busy)
+        .onTouch((e:TouchEvent)=>{if(e.type===TouchType.Down)this.createPressed=true;else if(e.type===TouchType.Up||e.type===TouchType.Cancel)this.createPressed=false;})
         .onClick(()=>this.setSplitOpen(!this.splitOpen))
     }.width(this.splitWidth()).height(56).margin({bottom:this.safeBottom+12})
       .opacity(this.pageVisible?1:0).hitTestBehavior(this.pageVisible?HitTestMode.Transparent:HitTestMode.None)
@@ -433,7 +440,7 @@ export struct CanvasGallery {
           }
         }.width('100%').height(this.previewHeight(item, wide)).backgroundColor(Color.Transparent).clip(true)
           .opacity(this.heroId===item.id ? .001 : 1)
-      }.id('canvasPreview_'+item.id).width('100%').height(this.previewHeight(item, wide)).padding(0).borderRadius(widgetFrameMetrics(this.tileWidth(item),this.previewHeight(item,wide)).radius).clip(true).backgroundColor(Color.Transparent)
+      }.id('canvasPreview_'+item.id).width('100%').height(this.previewHeight(item, wide)).padding(0).borderRadius(widgetFrameMetrics(this.tileWidth(item),this.previewHeight(item,wide)).radius).clip(true).border({width:0.5,color:this.appDark?'#20FFFFFF':'#12000000'}).shadow({radius:18,color:this.appDark?'#36000000':'#10000000',offsetY:6}).backgroundColor(AppDesign.surface(this.appDark))
         .accessibilityText('打开画布 ' + item.name).onClick(() => { if(!this.busy){this.controller.anchor(item.id,false);this.onOpen(item.id);} })
         .onVisibleAreaChange([0], (visible: boolean) => { if (visible) { this.visibleIds.add(item.id); this.prepareReturn(item.id).then(()=>this.requestPreview(item.id)).catch(()=>{}); } else this.visibleIds.delete(item.id); })
       if (this.renameId === item.id) {
@@ -455,10 +462,10 @@ export struct CanvasGallery {
             Text(item.dimension.replace('*', '×')).fontSize(12).fontColor(AppDesign.muted(this.appDark)).width('100%')
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-            Text('⋯').fontSize(24).fontColor(AppDesign.text(this.appDark)).hitTestBehavior(HitTestMode.None)
+            SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(20).fontColor([AppDesign.muted(this.appDark)]).hitTestBehavior(HitTestMode.None)
           }.id('shareCanvas_' + item.id).width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.busy).accessibilityText(item.name + '的更多操作')
-            .bindMenu(this.menu(item), { systemMaterial: chromeMaterial(this.appDark), backgroundColor: AppDesign.popup(this.appDark) })
-        }.width('100%').constraintSize({ minHeight: 48 })
+            .bindMenu(this.menu(item), { systemMaterial: menuMaterial(this.appDark), backgroundColor: menuBackground(this.appDark) })
+        }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 2, right: 2, top: 4 })
       }
     }.width(this.tileWidth(item)).alignItems(HorizontalAlign.Start)
   }
@@ -522,12 +529,16 @@ export struct CanvasGallery {
           { value: '导入备份', action: () => { this.toolsOpen = false; this.onImportBackup(); } },
           { value: '创作 Skill · Gitee', action: () => { this.toolsOpen = false; this.onSkill('https://gitee.com/alanmac/fridge-signing-system'); } },
           { value: '创作 Skill · GitHub', action: () => { this.toolsOpen = false; this.onSkill('https://github.com/alanmacX/fridge-creating-skill'); } }],
-          { systemMaterial: chromeMaterial(this.appDark), backgroundColor: AppDesign.popup(this.appDark), onDisappear: () => this.toolsOpen = false })
+          { systemMaterial: menuMaterial(this.appDark), backgroundColor: menuBackground(this.appDark), onDisappear: () => this.toolsOpen = false })
       Column().width(1).height(1).position({x:this.sizeMenuX,y:this.sizeMenuY}).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-        .bindMenu(this.sizeMenuOpen,this.sizeChoices(),{placement:Placement.BottomRight,systemMaterial:chromeMaterial(this.appDark),backgroundColor:AppDesign.popup(this.appDark),onDisappear:()=>this.sizeMenuOpen=false})
+        .bindMenu(this.sizeMenuOpen,this.sizeChoices(),{placement:Placement.BottomRight,systemMaterial:menuMaterial(this.appDark),backgroundColor:menuBackground(this.appDark),onDisappear:()=>this.sizeMenuOpen=false})
+      Column().width('100%').height(this.safeBottom+92)
+        .linearGradient({angle:180,colors:[['#00000000',0],[this.appDark?'#BD101113':'#BDFFFFFF',0.62],[AppDesign.background(this.appDark),1]]})
+        .opacity(this.pageVisible?1:0).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
       this.splitCreationButton()
     }.width('100%').height('100%').backgroundColor(Color.Transparent)
       .bindSheet($$this.creating,this.creationSheet,{height:SheetSize.FIT_CONTENT,preferType:this.viewportWidth>=600?SheetType.CENTER:SheetType.BOTTOM,
-        width:Math.min(480,this.viewportWidth),keyboardAvoidMode:SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,showClose:false,dragBar:false,backgroundColor:AppDesign.background(this.appDark),onDisappear:()=>this.creating=false})
+        width:Math.min(480,this.viewportWidth),keyboardAvoidMode:SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,showClose:false,dragBar:true,
+        backgroundColor:sheetBackground(this.appDark),systemMaterial:sheetMaterial(this.appDark),onDisappear:()=>this.creating=false})
   }
 }
