@@ -1,11 +1,16 @@
 import { SpaceCollection, collectableCard } from '../model/SpaceCollection';
 import { makeSpaceSeed } from '../model/SpaceSeed';
 import { SpaceObjectSheet } from '../views/SpaceObjectSheet';
+import { RecoveryCenterSheet } from '../views/RecoveryCenterSheet';
+import { RecoveryWorkItem, StartupRecoveryCandidate, prepareDetachedRestoreState, listStartupRecoveryCandidates, executeStartupRecovery, stageRecoveryDiagnosticsFile } from '../model/LibraryRecovery';
+import { recoverLibraryFromValues } from '../model/LibraryStorage';
+import { PrivateArchiveImportResult, copyBytesToPickerUri } from '../model/PrivateLibraryArchive';
+import { exportPrivateArchiveJob, importPrivateArchiveJob } from '../model/PrivateArchiveFiles';
 import { CanvasEditHistory, CanvasEditSnapshot, canvasEditSnapshot } from '../model/CanvasEditHistory';
 import { enforceSingleTemplateFill, templateFillState, restoreTemplateFillState } from '../model/TemplateFillPolicy';
 import { CUSTOMIZER_ENTER_DURATION, CUSTOMIZER_EXIT_DURATION } from '../model/CustomizerTransition';
 import { CardCustomizer } from '../views/CardCustomizer';
-import { MaterialAsset } from '../model/MaterialAssets';
+import { MaterialAsset, writeMaterialFile } from '../model/MaterialAssets';
 import { MinutePulse } from '../model/MinutePulse';
 import { TemplatePhotoEditor } from '../views/TemplatePhotoEditor';
 import { cardCapabilities, replaceCardCapability } from '../model/TemplateSources';
@@ -221,6 +226,10 @@ struct Index {
   @State spaceObjectName:string='';
   private spaceEditPending:string='';
   private spaceObjectCanvas:string='';
+  @State recoveryCenterOpen:boolean=false;
+  @State recoveryFilterIndex:number=0;
+  @State startupCandidates:StartupRecoveryCandidate[]=[];
+  @State startupRecovering:boolean=false;
   private frameRate: ExpectedFrameRateRange = motionFrameRate();
   private maintenanceTimer: number = -1;
   @State arriving: boolean = false;
@@ -434,7 +443,11 @@ struct Index {
       this.scheduleMaintenance();
       if(this.routeCanvasId&&this.routeCanvasId!==this.store.state.canvasId)this.scheduleWidgetRoute();
 
-    }).catch((e: Error) => { this.error = e.message; this.getUIContext().postFrameCallback(new PreparedTransition(() => { revealStartup(); })); });
+    }).catch((e: Error) => {
+      this.error = e.message;
+      this.loadStartupRecoveryCandidates();
+      this.getUIContext().postFrameCallback(new PreparedTransition(() => { revealStartup(); }));
+    });
   }
   private cacheMaintained:boolean=false;
   private scheduleMaintenance(): void {
@@ -1004,6 +1017,150 @@ struct Index {
       onClose:()=>this.spaceObjectOpen=false,onSave:(value:string)=>this.saveMemento(value),onCollect:()=>this.collectObject(),
       onEdit:()=>{this.spaceEditPending=this.spaceObject.id;this.spaceObjectOpen=false;}})
   }
+  private openRecoveryCenter(filterIndex:number=0):void{
+    if(this.busy||this.sharing||this.canvasChanging)return;
+    this.recoveryFilterIndex=filterIndex;
+    this.recoveryCenterOpen=true;
+  }
+  private async restoreFromRecoveryCenter(item:RecoveryWorkItem):Promise<void>{
+    if(!this.context||this.busy||this.canvasChanging)return;
+    this.busy=true;
+    try{
+      await this.store.save(false);
+      const prepared=prepareDetachedRestoreState(item.stateJson);
+      const copyTitle=(item.name.replace(/（恢复）$/,'')+'（恢复）').slice(0,40);
+      const newId=this.store.createCanvas(copyTitle,prepared.state,prepared.state.canvasDimension);
+      await this.loadCanvas(newId,true);
+      await this.store.save(false);
+      this.recoveryCenterOpen=false;
+      if(this.alive){
+        this.boardOpacity=1;this.startupCardCount=-1;
+        await this.setGalleryPage(false);
+        const msg=prepared.missingAssets>0
+          ?'已恢复为新副本（缺少 '+prepared.missingAssets+' 个原图文件）'
+          :'已恢复为新副本：'+copyTitle;
+        this.getUIContext().getPromptAction().showToast({message:msg,duration:3500});
+      }
+    }catch(e){
+      this.templateError('作品恢复未完成',e as Error);
+    }finally{
+      this.busy=false;this.refreshCanvasList();this.galleryRevision++;
+    }
+  }
+  private async exportFullPrivateBackup():Promise<void>{
+    if(!this.context||this.busy||this.sharing||this.canvasChanging)return;
+    this.busy=true;
+    try{
+      const values=await this.store.exportLibraryValues();
+      const saveOpts=new picker.DocumentSaveOptions();
+      const d=new Date();
+      const stamp=d.getFullYear()+('0'+(d.getMonth()+1)).slice(-2)+('0'+d.getDate()).slice(-2);
+      saveOpts.newFileNames=['冰箱贴完整备份_'+stamp+'.fridgelib'];
+      saveOpts.fileSuffixChoices=['冰箱贴私人备份|.fridgelib','JSON|.json'];
+      const uris=await new picker.DocumentViewPicker(this.context).save(saveOpts);
+      if(!uris||uris.length===0)return;
+      await taskpool.execute(new taskpool.Task(exportPrivateArchiveJob,JSON.stringify(values),this.context.filesDir,uris[0]));
+      if(this.alive)this.getUIContext().getPromptAction().showToast({message:'完整私人备份已导出',duration:3000});
+    }catch(e){
+      this.templateError('完整备份导出未完成',e as Error);
+    }finally{
+      this.busy=false;
+    }
+  }
+  private async importFullPrivateBackup():Promise<void>{
+    if(!this.context||this.busy||this.sharing||this.canvasChanging)return;
+    const selectOpts=new picker.DocumentSelectOptions();
+    selectOpts.maxSelectNumber=1;
+    selectOpts.fileSuffixFilters=['冰箱贴私人备份|.fridgelib','JSON|.json'];
+    let pickedUri='';
+    try{
+      const uris=await new picker.DocumentViewPicker(this.context).select(selectOpts);
+      if(!uris||uris.length===0)return;
+      pickedUri=uris[0];
+    }catch(e){
+      this.templateError('选择备份文件未完成',e as Error);return;
+    }
+    this.busy=true;
+    try{
+      const existingValues=await this.store.exportLibraryValues();
+      const rawResult=await taskpool.execute(new taskpool.Task(importPrivateArchiveJob,pickedUri,this.context.filesDir,JSON.stringify(existingValues))) as string;
+      const result=JSON.parse(rawResult) as PrivateArchiveImportResult;
+      await recoverLibraryFromValues(this.context,result.mergedValueMap);
+      if(result.materialsJson)writeMaterialFile(this.context.filesDir+'/material-library.json',result.materialsJson);
+      if(result.collectedObjectsJson)writeMaterialFile(this.context.filesDir+'/collected-objects.json',result.collectedObjectsJson);
+      await this.store.init(this.context,this.store.state.canvasId);
+      this.refreshCanvasList();
+      this.canvasBackground=this.store.state.background;
+      this.render();
+      this.galleryRevision++;
+      const allIds=this.store.catalog.canvases.map((c:CanvasEntry):string=>c.id);
+      await this.store.refreshSyncedWidgets(allIds);
+      if(this.alive){
+        this.getUIContext().getPromptAction().showToast({
+          message:'已导入 '+result.importedCanvases+' 张画布、'+result.restoredAssets+' 个素材，本机原有作品与桌面绑定已保留',
+          duration:3500
+        });
+      }
+    }catch(e){
+      this.templateError('完整备份导入未完成',e as Error);
+    }finally{
+      this.busy=false;
+    }
+  }
+  private loadStartupRecoveryCandidates():void{
+    if(!this.context)return;
+    listStartupRecoveryCandidates(this.context).then((list:StartupRecoveryCandidate[])=>{
+      if(this.alive)this.startupCandidates=list;
+    }).catch(()=>{});
+  }
+  private async confirmStartupRecovery(candidate:StartupRecoveryCandidate):Promise<void>{
+    if(!this.context||this.startupRecovering)return;
+    this.startupRecovering=true;
+    try{
+      await executeStartupRecovery(this.context,candidate);
+      if(!this.alive)return;
+      this.error='';
+      this.startupCandidates=[];
+      this.initialize();
+    }catch(e){
+      if(this.alive)this.error='恢复未完成，原始记录仍已保留：'+(e as Error).message;
+    }finally{
+      this.startupRecovering=false;
+    }
+  }
+  private async exportStartupDiagnostics():Promise<void>{
+    if(!this.context||this.startupRecovering)return;
+    this.startupRecovering=true;
+    let stagedPath='';
+    try{
+      stagedPath=await stageRecoveryDiagnosticsFile(this.context,this.error);
+      const saveOpts=new picker.DocumentSaveOptions();
+      saveOpts.newFileNames=['冰箱贴恢复材料_'+Date.now()+'.json'];
+      saveOpts.fileSuffixChoices=['恢复材料|.json'];
+      const uris=await new picker.DocumentViewPicker(this.context).save(saveOpts);
+      if(!uris||uris.length===0)return;
+      const srcFile=fileIo.openSync(stagedPath,fileIo.OpenMode.READ_ONLY);
+      try{
+        const sz=fileIo.statSync(srcFile.fd).size;
+        const buf=new ArrayBuffer(sz);
+        fileIo.readSync(srcFile.fd,buf);
+        copyBytesToPickerUri(uris[0],new Uint8Array(buf));
+      }finally{
+        fileIo.closeSync(srcFile.fd);
+      }
+      if(this.alive)this.getUIContext().getPromptAction().showToast({message:'恢复材料已导出',duration:3000});
+    }catch(e){
+      if(this.alive)this.templateError('导出恢复材料未完成',e as Error);
+    }finally{
+      if(stagedPath){try{if(fileIo.accessSync(stagedPath))fileIo.unlinkSync(stagedPath);}catch(_){}}
+      this.startupRecovering=false;
+    }
+  }
+  private formatCandidateTime(ts:number):string{
+    if(!ts)return '最近有效快照';
+    const d=new Date(ts);
+    return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+  }
   private async newCanvas(duplicate: boolean, name: string = '', dimension: string = '4*4'): Promise<void> {
     if(this.canvasChanging || this.sceneNavigationBusy || this.busy || this.sharing)return;this.canvasChanging=true;
     try {
@@ -1094,6 +1251,7 @@ struct Index {
   }
   aboutToDisappear(): void { this.stopLayerScroll();this.cancelGalleryWarm();this.cancelGalleryTransition();this.canvasFlightGeneration++;this.canvasFlightY=0;this.canvasFlightX=0;this.canvasFlightAngle=0;this.canvasChanging=false; this.reliefGeneration++;if(this.reliefTimer>=0)clearTimeout(this.reliefTimer); this.finishNavMenu(-1); this.finishCardDeletion(); this.enhancementDialog?.close();this.enhancementOpen=false; if(this.foregroundRefreshTimer>=0)clearTimeout(this.foregroundRefreshTimer); this.capabilityPickerOpen=false;this.scheduleGeneration++;if(this.scheduleTimer>=0)clearTimeout(this.scheduleTimer); this.batteryObserver.stop(); if(this.widgetRouteTimer>=0)clearTimeout(this.widgetRouteTimer); if (this.previewTimer >= 0 || this.gestureGroup.length > 0) this.flushPreview(); this.alive = false; if(this.readingTintTimer>=0)clearTimeout(this.readingTintTimer); if(this.incomingTimer>=0)clearTimeout(this.incomingTimer); this.backgroundGeneration += 1; if (this.backgroundTimer >= 0) clearTimeout(this.backgroundTimer); if (this.maintenanceTimer >= 0) clearTimeout(this.maintenanceTimer); if (this.transitionTimer >= 0) clearTimeout(this.transitionTimer); this.activeBoardId = ''; this.persist(true); this.minutePulse.stop(); }
   onBackPress(): boolean {
+    if(this.recoveryCenterOpen){this.recoveryCenterOpen=false;return true;}
     if(this.spaceObjectOpen){this.spaceObjectOpen=false;return true;}
     if(this.customizerEntranceRunning||this.customizerExitRunning)return true;
     if(this.customizerOpen||this.materialLibraryOpen){this.customizerExitRequest++;return true;}
@@ -1565,6 +1723,15 @@ struct Index {
     this.queueReadingTints();this.queueRelief();
     this.store.save(syncWidgets).catch((e: Error) => {
       this.error=e.message==='桌面组件同步未完成'?'桌面同步未完成':'保存未完成：'+e.message;
+      if(this.alive&&e.message.includes('另存冲突草稿')){
+        this.getUIContext().showAlertDialog({
+          title:'检测到并发修改冲突',
+          message:e.message,
+          primaryButton:{value:'稍后处理',action:()=>{}},
+          secondaryButton:{value:'查看冲突草稿',action:()=>this.openRecoveryCenter(1)}
+        });
+        return;
+      }
       if(this.alive&&Date.now()-this.saveErrorNoticeAt>3500){this.saveErrorNoticeAt=Date.now();this.templateError(e.message==='桌面组件同步未完成'?'桌面同步未完成':'当前画布保存未完成',e);}
     });
     this.refreshGalleryDocument();
@@ -2021,9 +2188,38 @@ struct Index {
     Stack({ alignContent: Alignment.TopStart }) {
       Column().width('100%').height('100%').backgroundColor(this.appBackground())
       if (!this.ready) {
-        Column({ space: 12 }) {
-          if (this.error.length > 0) { Text(this.error).fontSize(14).fontColor(this.appMuted()) }
-          if (this.error.length > 0) { Button('重试', { type: ButtonType.ROUNDED_RECTANGLE, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL }).height(AppDesign.controlHeight).onClick(() => this.initialize()) }
+        Column({ space: 14 }) {
+          if (this.error.length > 0) {
+            Column({ space: 12 }) {
+              Text('作品库进入安全保护模式').fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.appText()).width('100%')
+              Text(this.error).fontSize(14).fontColor(this.appMuted()).width('100%')
+              Text('已停止自动写入，原有数据库、日志和素材文件均完整保留，不会生成空库覆盖旧作品。').fontSize(12).fontColor(this.appMuted()).width('100%')
+              if (this.startupCandidates.length > 0) {
+                Column({ space: 8 }) {
+                  Text('检测到可用独立备份快照').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.appText()).width('100%')
+                  ForEach(this.startupCandidates.slice(0, 3), (cand: StartupRecoveryCandidate) => {
+                    Row({ space: 10 }) {
+                      Column({ space: 3 }) {
+                        Text(this.formatCandidateTime(cand.timestamp) + ' · 序列 #' + cand.sequence).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.appText()).width('100%')
+                        Text(cand.canvasCount + ' 张画布 · ' + cand.cardCount + ' 张卡片' + (cand.missingAssets > 0 ? ' · 缺 ' + cand.missingAssets + ' 张原图' : ' · 素材完整')).fontSize(12).fontColor(this.appMuted()).width('100%')
+                      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+                      Button('恢复此备份', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED })
+                        .height(44).fontSize(13).backgroundColor(AppDesign.selected(this.appDark)).fontColor(AppDesign.onSelected(this.appDark))
+                        .enabled(!this.startupRecovering).onClick(() => this.confirmStartupRecovery(cand))
+                    }.width('100%').padding(12).backgroundColor(this.appControl()).borderRadius(14)
+                  }, (cand: StartupRecoveryCandidate): string => cand.candidateId)
+                }.width('100%').padding({ top: 4 })
+              }
+              Row({ space: 10 }) {
+                Button('重试读取', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(44).layoutWeight(1).backgroundColor(this.appControl()).fontColor(this.appText())
+                  .enabled(!this.startupRecovering).onClick(() => { this.error = ''; this.initialize(); })
+                Button('导出恢复材料', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(44).layoutWeight(1).backgroundColor(this.appControl()).fontColor(this.appText())
+                  .enabled(!this.startupRecovering).onClick(() => this.exportStartupDiagnostics())
+              }.width('100%')
+            }.width(Math.min(440, this.screenWidth - 32)).padding(20).backgroundColor(this.appSurface()).borderRadius(20)
+          }
         }.width('100%').height('100%').justifyContent(FlexAlign.Center)
       } else {
         if (this.workspaceMounted || !this.galleryVisible) {
@@ -2031,8 +2227,8 @@ struct Index {
           this.canvasNavigation()
         }.id('canvasWorkspace').width('100%').height('100%')
           .visibility(!this.galleryVisible||this.galleryTransitioning?Visibility.Visible:Visibility.Hidden)
-          .hitTestBehavior(this.galleryVisible||this.customizerOpen||this.materialLibraryOpen?HitTestMode.None:HitTestMode.Transparent)
-          .accessibilityLevel(this.galleryVisible||this.customizerOpen||this.materialLibraryOpen?'no-hide-descendants':'auto')
+          .hitTestBehavior(this.galleryVisible||this.customizerOpen||this.materialLibraryOpen||this.recoveryCenterOpen?HitTestMode.None:HitTestMode.Transparent)
+          .accessibilityLevel(this.galleryVisible||this.customizerOpen||this.materialLibraryOpen||this.recoveryCenterOpen?'no-hide-descendants':'auto')
         }
         if(this.galleryMounted){
           CanvasGallery({ entries: this.canvasEntries, appDark: this.appDark, viewportWidth: this.screenWidth, viewportHeight:this.screenHeight, safeTop: this.safeTop, safeBottom: this.safeBottom,
@@ -2042,13 +2238,16 @@ struct Index {
             onRename: (id: string, name: string) => this.renameGalleryCanvas(id, name),
             onDuplicate: (id: string) => this.duplicateGalleryCanvas(id), onShare: (id: string) => this.shareCanvasById(id),
             onDelete: (id: string) => this.deleteCanvas(id), onImport: () => this.pickTemplate(),
-            onSpace:()=>this.openSpace(), onSkill: (url: string) => this.openSkillRepository(url) })
+            onSpace:()=>this.openSpace(), onRecovery: () => this.openRecoveryCenter(0),
+            onExportBackup: () => this.exportFullPrivateBackup(), onImportBackup: () => this.importFullPrivateBackup(),
+            onSkill: (url: string) => this.openSkillRepository(url) })
             .visibility(this.galleryVisible||this.galleryTransitioning?Visibility.Visible:Visibility.Hidden)
-            .hitTestBehavior(this.galleryVisible?HitTestMode.Transparent:HitTestMode.None)
-            .accessibilityLevel(this.galleryVisible?'auto':'no-hide-descendants')
+            .hitTestBehavior(this.galleryVisible&&!this.recoveryCenterOpen?HitTestMode.Transparent:HitTestMode.None)
+            .accessibilityLevel(this.galleryVisible&&!this.recoveryCenterOpen?'auto':'no-hide-descendants')
         }
         Column().width(1).height(1).position({x:this.navMenuX,y:this.navMenuY}).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
           .bindMenu(this.navMenuOpen,this.navMenuItems,{placement:Placement.BottomRight,systemMaterial:chromeMaterial(this.appDark),backgroundColor:AppDesign.popup(this.appDark),onDisappear:()=>this.finishNavMenu(this.navMenuResult)})
+        if(this.recoveryCenterOpen){Column(){RecoveryCenterSheet({appDark:this.appDark,initialFilterIndex:this.recoveryFilterIndex,busy:this.busy,onClose:()=>this.recoveryCenterOpen=false,onRestoreCopy:(item:RecoveryWorkItem)=>this.restoreFromRecoveryCenter(item)})}.width('100%').height('100%').padding({top:this.safeTop,bottom:this.safeBottom}).backgroundColor(AppDesign.background(this.appDark)).zIndex(225000)}
         if(this.customizerOpen||this.materialLibraryOpen){CardCustomizer({animateEntrance:this.customizerFromCanvas&&!this.materialLibraryOpen,entranceOrigin:this.customizerEntranceOrigin,returnOrigin:this.customizerReturnOrigin,exitRequest:this.customizerExitRequest,onExitStart:()=>this.customizerExitStart(),onEntranceStart:()=>this.customizerEntranceStart(),onEntranceEnd:()=>{this.customizerEntranceRunning=false;},initialCard:this.preview,initialDocument:this.store.state,libraryMode:this.materialLibraryOpen,libraryPurpose:this.materialPurpose,viewportW:this.screenWidth,viewportH:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,onDone:(card:FridgeCard)=>this.finishCustomizer(card),onCancel:()=>this.closeLocalPanel(),onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)}).width('100%').height('100%').zIndex(220000)}
         if(this.photoEditorOpen){TemplatePhotoEditor({card:this.preview,sceneBackground:this.canvasBackground,appDark:this.appDark,viewportWidth:this.screenWidth,viewportHeight:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,tick:this.tick,onDone:(template:CardTemplate)=>this.finishPhotoEditor(template),onCancel:()=>this.finishPhotoEditor(null)}).width('100%').height('100%').zIndex(210000)}
         if(this.galleryHeroSource){

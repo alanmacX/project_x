@@ -1,4 +1,6 @@
 import { enforceSingleTemplateFill } from './TemplateFillPolicy';
+import { recordDeletedWork } from './LibraryRetention';
+import { fileIo } from '@kit.CoreFileKit';
 import { getLibraryPreferences, LibraryPreferences } from './LibraryStorage';
 import { importLegacyWidgets, widgetInstances, detachDeletedCanvas } from './WidgetRegistry';
 import { normalizeCanvasRotation } from './CanvasRotation';
@@ -162,8 +164,12 @@ export class FridgeStore {
   }
   async deleteTimedScene(id:string):Promise<void> {
     // A stale callback or wrong identifier must never delete a normal canvas.
-    if(!this.catalog.scenes.some(scene=>scene.id===id))return;
+    const sceneEntry=this.catalog.scenes.find(scene=>scene.id===id);
+    if(!sceneEntry)return;
     await this.saveQueue.catch(()=>{});
+    if(this.context?.filesDir&&typeof fileIo.rename==='function'){
+      try{const snap=await this.canvasSnapshot(id);await recordDeletedWork(this.context.filesDir+'/library-trash',id,sceneEntry.name,'scene',storageSnapshot(snap));}catch(e){hilog.warn(0,'Trash','scene trash unavailable: '+(e as Error).message);}
+    }
     await Promise.all(Object.values(this.widgetQueues).map(queue=>queue.waitForIdle().catch(()=>{})));
     if(this.state.canvasId===id&&!await this.openCanvas(this.catalog.activeId))throw new Error('无法恢复主画布，已保留场景');
     this.catalog.scenes=this.catalog.scenes.filter(c=>c.id!==id);this.catalog.sceneRules=this.catalog.sceneRules.filter(r=>r.targetId!==id);
@@ -191,11 +197,15 @@ export class FridgeStore {
     if (entry) entry.name = value; if (doc) doc.name = value;
   }
   async deleteCanvas(id: string): Promise<void> {
-    if (this.catalog.canvases.length <= 1 || !this.catalog.canvases.some((c)=>c.id===id)) return;
+    const targetEntry=this.catalog.canvases.find((c)=>c.id===id);
+    if (this.catalog.canvases.length <= 1 || !targetEntry) return;
     await this.saveQueue.catch(()=>{});
-    // Retain legacy course data before deleting the only document that owns it.
+    // Retain legacy course data and deleted-work trash before deleting the document.
     // Await the durable write: a failed flush must leave the canvas intact.
     const removed=await this.canvasSnapshot(id);
+    if(this.context?.filesDir&&typeof fileIo.rename==='function'){
+      await recordDeletedWork(this.context.filesDir+'/library-trash',id,targetEntry.name,'canvas',storageSnapshot(removed));
+    }
     const timetable=removed.cards.map((c)=>c.capability).find((cap)=>cap?.k==='timetable'&&(cap.courses??[]).length>0);
     if(timetable)await this.timetableStorage().save(timetable,true);
     // A publisher already resolving the deleted binding must finish before rebinding.
@@ -367,5 +377,19 @@ export class FridgeStore {
     const cap=this.findCard(id)?.capability;
     if(cap?.k==='timetable'&&(cap.courses??[]).length)this.timetableStorage().save(cap,true).catch(()=>hilog.warn(0,'Timetable','unable to retain legacy timetable before deletion'));
     this.state.sceneRules=this.state.sceneRules.filter(r=>r.kind!=='focus'||r.targetId!==id);this.state.sceneLayouts.forEach(l=>l.placements=l.placements.filter(p=>p.id!==id)); this.state.cards = this.state.cards.filter((c: FridgeCard) => c.id !== id); }
+  async exportLibraryValues():Promise<Record<string,string>>{
+    await this.save(false);await this.saveQueue;
+    if(!this.prefs)throw new Error('本地存储尚未就绪');
+    const cleanCatalog=readCatalog(JSON.stringify(this.catalog));
+    const values:Record<string,string>={'fridge_canvases_json':JSON.stringify(cleanCatalog)};
+    for(const entry of cleanCatalog.canvases.concat(cleanCatalog.scenes)){
+      const snap=await this.canvasSnapshot(entry.id);
+      values[canvasKey(entry.id)]=storageSnapshot(snap);
+    }
+    values['fridge_state_json']=values[canvasKey(cleanCatalog.activeId)]??storageSnapshot(this.state);
+    const timetableJson=await this.prefs.get('fridge_saved_timetable_v1','') as string;
+    if(timetableJson)values['fridge_saved_timetable_v1']=timetableJson;
+    return values;
+  }
   newId(): string { return 'c' + Date.now() + '_' + (++this.sequence); }
 }
