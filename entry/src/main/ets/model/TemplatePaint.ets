@@ -20,6 +20,20 @@ function rounded(ctx: CanvasRenderingContext2D, m: TemplateMark): void {
     ctx.quadraticCurveTo(m.x, m.y, m.x + r, m.y);
     ctx.closePath();
 }
+function tracePath(ctx: CanvasRenderingContext2D, d: string): void {
+    const tokens = d.match(/[MLQCZ]|-?\d+(?:\.\d+)?/g);
+    if (!tokens) return;
+    ctx.beginPath();
+    let i = 0;
+    while (i < tokens.length) {
+        const cmd = tokens[i++];
+        if (cmd === 'M') { ctx.moveTo(Number(tokens[i++]), Number(tokens[i++])); }
+        else if (cmd === 'L') { ctx.lineTo(Number(tokens[i++]), Number(tokens[i++])); }
+        else if (cmd === 'Q') { ctx.quadraticCurveTo(Number(tokens[i++]), Number(tokens[i++]), Number(tokens[i++]), Number(tokens[i++])); }
+        else if (cmd === 'C') { ctx.bezierCurveTo(Number(tokens[i++]), Number(tokens[i++]), Number(tokens[i++]), Number(tokens[i++]), Number(tokens[i++]), Number(tokens[i++])); }
+        else if (cmd === 'Z') { ctx.closePath(); }
+    }
+}
 export function paintTemplate(ctx: CanvasRenderingContext2D, scene: TemplateScene, width: number, height: number, layer: number, fill: boolean): void {
     ctx.clearRect(0, 0, width, height);
     ctx.save();
@@ -27,8 +41,8 @@ export function paintTemplate(ctx: CanvasRenderingContext2D, scene: TemplateScen
         ctx.fillStyle = scene.background;
         ctx.fillRect(0, 0, width, height);
     }
-    const scale = Math.min(width/scene.width,height/scene.height);
-    ctx.translate((width-scene.width*scale)/2,(height-scene.height*scale)/2);
+    const scale = Math.min(width / scene.width, height / scene.height);
+    ctx.translate((width - scene.width * scale) / 2, (height - scene.height * scale) / 2);
     ctx.scale(scale, scale);
     for (const m of scene.marks) {
         if (m.layer !== layer || m.kind === 'image')
@@ -40,18 +54,33 @@ export function paintTemplate(ctx: CanvasRenderingContext2D, scene: TemplateScen
             ctx.rotate(m.angle * Math.PI / 180);
             ctx.translate(-m.x - m.w / 2, -m.y - m.h / 2);
         }
+        if (m.shadowBlur > 0) {
+            ctx.shadowBlur = m.shadowBlur;
+            ctx.shadowOffsetY = m.shadowY;
+            ctx.shadowColor = cssColor(m.shadowColor || '#00000055');
+        }
         ctx.fillStyle = cssColor(m.color);
         ctx.strokeStyle = cssColor(m.color);
         ctx.lineWidth = m.stroke;
         ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
         if (m.end) {
-            const verticalFade = m.color.length === 9 || m.end.length === 9;
-            const gradient = verticalFade
-                ? ctx.createLinearGradient(m.x, m.y, m.x, m.y + m.h)
-                : ctx.createLinearGradient(m.x, m.y, m.x + m.w, m.y + m.h);
-            gradient.addColorStop(0, cssColor(m.color));
-            gradient.addColorStop(1, cssColor(m.end));
-            ctx.fillStyle = gradient;
+            if (m.radial) {
+                const cx = m.x + m.w * m.fx, cy = m.y + m.h * m.fy, rad = Math.max(1, Math.max(m.w, m.h) * 0.65);
+                const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+                rg.addColorStop(0, cssColor(m.color));
+                rg.addColorStop(1, cssColor(m.end));
+                ctx.fillStyle = rg;
+            }
+            else {
+                const verticalFade = m.color.length === 9 || m.end.length === 9;
+                const gradient = verticalFade
+                    ? ctx.createLinearGradient(m.x, m.y, m.x, m.y + m.h)
+                    : ctx.createLinearGradient(m.x, m.y, m.x + m.w, m.y + m.h);
+                gradient.addColorStop(0, cssColor(m.color));
+                gradient.addColorStop(1, cssColor(m.end));
+                ctx.fillStyle = gradient;
+            }
         }
         if (m.kind === 'rect') {
             rounded(ctx, m);
@@ -63,7 +92,17 @@ export function paintTemplate(ctx: CanvasRenderingContext2D, scene: TemplateScen
         else if (m.kind === 'circle') {
             ctx.beginPath();
             ctx.ellipse(m.x + m.w / 2, m.y + m.h / 2, m.w / 2, m.h / 2, 0, 0, Math.PI * 2);
-            ctx.fill();
+            if (m.stroke > 0)
+                ctx.stroke();
+            else
+                ctx.fill();
+        }
+        else if (m.kind === 'path' && m.path) {
+            tracePath(ctx, m.path);
+            if (m.stroke > 0)
+                ctx.stroke();
+            else
+                ctx.fill();
         }
         else if (m.kind === 'arc') {
             ctx.beginPath();
@@ -78,15 +117,15 @@ export function paintTemplate(ctx: CanvasRenderingContext2D, scene: TemplateScen
         }
         else if (m.kind === 'text') {
             const family = m.font === 'digits' ? 'TemplateDigits' : m.font;
-            ctx.font = (m.font!=='digits'&&m.weight >= 600 ? 'bold ' : '') + m.size + 'vp ' + family;
+            const wt = m.font === 'digits' ? '' : Math.max(100, Math.min(900, Math.round(m.weight || 400))) + ' ';
             ctx.textBaseline = 'top';
             ctx.textAlign = m.align === 'center' ? 'center' : m.align === 'right' ? 'right' : 'left';
             ctx.beginPath();
             ctx.rect(m.x, m.y, m.w, m.h);
             ctx.clip();
-            const layout=layoutTemplateText(m,(value:string,size:number):number=>{ctx.font=(m.font!=='digits'&&m.weight>=600?'bold ':'')+size+'vp '+family;return ctx.measureText(value).width;});
-            ctx.font=(m.font!=='digits'&&m.weight>=600?'bold ':'')+layout.fontSize+'vp '+family;
-            layout.lines.forEach((value:string,index:number)=>{ctx.fillText(value,m.x+(m.align==='center'?m.w/2:m.align==='right'?m.w:0),m.y+index*layout.lineHeight,m.w);});
+            const layout = layoutTemplateText(m, (value: string, size: number): number => { ctx.font = wt + size + 'vp ' + family; return ctx.measureText(value).width; });
+            ctx.font = wt + layout.fontSize + 'vp ' + family;
+            layout.lines.forEach((value: string, index: number) => { ctx.fillText(value, m.x + (m.align === 'center' ? m.w / 2 : m.align === 'right' ? m.w : 0), m.y + index * layout.lineHeight, m.w); });
         }
         ctx.restore();
     }

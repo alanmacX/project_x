@@ -3,7 +3,7 @@ import { FridgeCard, CanvasBackground } from '../model/CardSchema';
 import { CardTemplate } from '../model/CardTemplate';
 import { cardViewSnapshot } from '../model/CardViewSnapshot';
 import { templateColors } from '../model/TemplateScene';
-import { PhotoCameraGesture, PhotoGesturePoint, PhotoSamples, PHOTO_CLOCK_POSITIONS, isDepthClockTemplate, photoControlRegion, photoCompositionViewport, recommendPhotoClock, autoFramePhotoDepth } from '../model/TemplatePhotoComposition';
+import { PhotoCameraGesture, PhotoGesturePoint, PhotoSamples, PHOTO_CLOCK_POSITIONS, isDepthClockTemplate, photoControlRegion, photoCompositionViewport, encodeDepthGrid, recommendPhotoClock, autoFramePhotoDepth } from '../model/TemplatePhotoComposition';
 import { constrainTemplatePhotoCover } from '../model/TemplatePhotoCover';
 import { readPhotoSamples } from '../model/TemplatePhotoAnalysis';
 import { AppDesign } from '../model/AppDesign';
@@ -45,7 +45,7 @@ export struct TemplatePhotoEditor {
  aboutToDisappear():void{this.alive=false;if(this.repaintTimer>=0)clearTimeout(this.repaintTimer);this.repaintTimer=-1;}
  private async analyze():Promise<void>{const photo=this.live.elements.find(e=>e.kind==='image'&&!!e.src);if(!photo)return;
   const results=await Promise.allSettled([readPhotoSamples(photo.depthForeground),readPhotoSamples(photo.src)]);if(!this.alive)return;
-  if(results[0].status==='fulfilled')this.subject=(results[0] as PromiseFulfilledResult<PhotoSamples>).value;
+  if(results[0].status==='fulfilled'){this.subject=(results[0] as PromiseFulfilledResult<PhotoSamples>).value;if(this.subject.width>0&&this.live.template)this.live.template.depthGrid=encodeDepthGrid(this.subject);}
   if(results[1].status==='fulfilled')this.original=(results[1] as PromiseFulfilledResult<PhotoSamples>).value;this.analysisReady=this.subject.width>0||this.original.width>0;if(this.live.template?.clockAuto)this.recommend();
  }
  private publish():void{if(this.repaintTimer>=0)clearTimeout(this.repaintTimer);this.repaintTimer=-1;this.draft=cardViewSnapshot(this.live);}
@@ -58,9 +58,9 @@ export struct TemplatePhotoEditor {
  private change(key:string,value:string|number|boolean):void{const t=this.live.template;if(!t)return;this.camera.reset();
   if(key==='mode'){t.photoMode=String(value);t.zoom=1;t.offsetX=0;t.offsetY=0;t.photoFraming=value==='photo'?'cover':'fit';}
   if(key==='depth')t.depth=value===true;
-  if(key==='zoom'){t.zoom=Number(value);constrainTemplatePhotoCover(this.live,true);}
+  if(key==='zoom'){t.zoom=Number(value);constrainTemplatePhotoCover(this.live);}
   if(key==='position'){t.clockPosition=String(value);t.clockAuto=false;}
-  if(key==='reset'){t.zoom=1;t.offsetX=0;t.offsetY=0;constrainTemplatePhotoCover(this.live,true);}
+  if(key==='reset'){t.zoom=1;t.offsetX=0;t.offsetY=0;constrainTemplatePhotoCover(this.live);}
   if(t.clockAuto)this.recommend(false);this.publish();
  }
  private recommend(publish:boolean=true):void{if(!this.live.template)return;const choice=recommendPhotoClock(this.live,this.subject,this.original,templateColors(this.live)[0]);this.live.template.clockPosition=choice.position;this.live.template.clockInk=choice.ink;this.live.template.clockAuto=true;autoFramePhotoDepth(this.live);if(publish)this.publish();}
@@ -69,7 +69,7 @@ export struct TemplatePhotoEditor {
   if(event.type===TouchType.Cancel){this.camera.reset();this.publish();return;}
   const excluded=event.type===TouchType.Up?event.changedTouches.map(p=>p.id):[];
   const viewport=photoCompositionViewport(this.live,this.photoScale()),points:PhotoGesturePoint[]=event.touches.filter(p=>!excluded.includes(p.id)).map((p:TouchObject):PhotoGesturePoint=>({id:p.id,x:(p.x-viewport.offsetX)/viewport.unit,y:(p.y-viewport.offsetY)/viewport.unit}));
-  const pose=this.camera.update(points,t,photoControlRegion(this.live));t.zoom=pose.zoom;t.offsetX=pose.offsetX;t.offsetY=pose.offsetY;constrainTemplatePhotoCover(this.live,true);
+  const pose=this.camera.update(points,t,photoControlRegion(this.live));t.zoom=pose.zoom;t.offsetX=pose.offsetX;t.offsetY=pose.offsetY;constrainTemplatePhotoCover(this.live);
   if(event.type===TouchType.Up){if(t.clockAuto)this.recommend(false);this.publish();}else this.repaint();
  }
  private finish():void{this.publish();if(this.live.template)this.onDone(this.live.template);}

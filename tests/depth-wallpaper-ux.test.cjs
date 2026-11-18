@@ -72,10 +72,48 @@ for (const id of ['portrait', 'portrait-magazine', 'mix-portrait']) {
   cover.constrainTemplatePhotoCover(card);
   const ok = photoComp.autoFramePhotoDepth(card);
   assert.equal(ok, true, `${id} auto-frames natural portrait for 3D depth`);
+  const frame = photoComp.portraitPhotoFrame(card, photo);
+  assert.ok(frame.x <= 0.001 && frame.y <= 0.001 && frame.x + frame.w >= 299.999 && frame.y + frame.h >= 299.999, `${id} stays 100% edge-to-edge full bleed with zero grey top bar`);
   const s = sceneModel.cardTemplateScene(card, tick);
   assert.ok(s.marks.some(m => m.kind === 'image' && m.layer === 1), `${id} renders wallpaper background at layer 1`);
   assert.ok(s.marks.some(m => m.kind === 'text' && m.layer === 2), `${id} renders clock at layer 2`);
   assert.ok(s.marks.some(m => m.kind === 'image' && m.layer === 3), `${id} renders foreground subject in front of clock at layer 3`);
 }
 
-console.log('PASS 10 trending templates & depth wallpaper studio: 120 ratio/palette/fill scenes, lunar synodic phases, and 3D portrait/magazine/ensemble depth framing');
+// Pixel-accurate 16x16 silhouette depthGrid allows full-frame cutouts (like sample-tabby ears in empty sky) to keep 3D depth with zero grey top bar.
+{
+  const card = factory.makeTemplateCards('portrait-magazine', 1, () => 'tabby', tick)[0];
+  card.w = 300; card.h = 300;
+  const samples = new photoComp.PhotoSamples();
+  samples.width = 32; samples.height = 32;
+  samples.rgba = new Array(32 * 32 * 4).fill(0);
+  for (let y = 0; y < 32; y++) {
+    for (let x = 0; x < 32; x++) {
+      const ear = y < 10 && ((x >= 5 && x <= 8) || (x >= 16 && x <= 19));
+      const body = y >= 10 && x >= 4 && x <= 26;
+      if (ear || body) samples.rgba[(y * 32 + x) * 4 + 3] = 255;
+    }
+  }
+  const grid = photoComp.encodeDepthGrid(samples);
+  assert.equal(grid.length, 256);
+  const photo = new schema.CanvasElement();
+  Object.assign(photo, {
+    kind: 'image', src: 'file:///sample-tabby.jpg', depthForeground: 'file:///sample-tabby-cutout.png',
+    depthEnabled: true, depthSourceAspect: 960 / 1480, depthCrop: { x: 0, y: 0, w: 1, h: 1 }
+  });
+  card.elements = [photo];
+  Object.assign(card.template, { photoMode: 'photo', photoFraming: 'cover', depth: true, depthGrid: grid, clockPosition: 'top', zoom: 1, offsetX: 0, offsetY: 0 });
+  cover.constrainTemplatePhotoCover(card);
+  assert.equal(photoComp.autoFramePhotoDepth(card), true, 'tabby silhouette frames cleanly in 3D depth');
+  const frame = photoComp.portraitPhotoFrame(card, photo);
+  assert.ok(frame.y <= 0.001, 'tabby wallpaper has zero top ceiling gap');
+  const s = sceneModel.cardTemplateScene(card, tick);
+  assert.ok(s.marks.some(m => m.kind === 'image' && m.layer === 3), 'tabby cutout renders at layer 3 over clock');
+}
+
+// Verify new rendering primitives (path, radial gradient, physical shadow, variable font weight) are emitted cleanly.
+assert.ok(sceneModel.cardTemplateScene(factory.makeTemplateCards('clock-duo', 1, () => 'duo', tick)[0], tick).marks.some(m => m.kind === 'path' && m.stroke > 0), 'clock-duo uses custom Numerals Duo vector paths');
+assert.ok(sceneModel.cardTemplateScene(factory.makeTemplateCards('clock-solar', 1, () => 'solar', tick)[0], tick).marks.some(m => m.radial === true), 'clock-solar uses off-center radial sky gradient');
+assert.ok(sceneModel.cardTemplateScene(factory.makeTemplateCards('album-standby', 1, () => 'album', tick)[0], tick).marks.some(m => m.shadowBlur > 0), 'album-standby uses physical drop shadows');
+
+console.log('PASS 10 rebuilt Apple-craft templates & full-bleed depthGrid studio: 120 ratio/palette/fill scenes, vector paths, radial lighting, cast shadows, and pixel-silhouette 3D depth');

@@ -147,12 +147,13 @@ function templatePixel(card:FridgeCard,marks:TemplateMark[],images:Map<string,Co
     }
     let color=rgb(m.color.slice(0,7)),alphaScale=m.color.length===9?parseInt(m.color.slice(7,9),16)/255:1;
     if(m.end){
-      if(m.color.length===9||m.end.length===9){
-        const endC=rgb(m.end.slice(0,7)),endA=m.end.length===9?parseInt(m.end.slice(7,9),16)/255:1,q=Math.max(0,Math.min(1,py/Math.max(1,m.h)));
-        color=color.map((c:number,i:number)=>i===3?255:c+(endC[i]-c)*q);alphaScale=alphaScale+(endA-alphaScale)*q;
-      }else{
-        const end=rgb(m.end),q=Math.max(0,Math.min(1,(px/m.w+py/m.h)/2));color=color.map((c:number,i:number)=>i===3?255:c+(end[i]-c)*q);
-      }
+      const endC=rgb(m.end.slice(0,7)),endA=m.end.length===9?parseInt(m.end.slice(7,9),16)/255:1;
+      const q=m.radial
+        ?Math.max(0,Math.min(1,Math.hypot(px-m.w*m.fx,py-m.h*m.fy)/Math.max(1,Math.max(m.w,m.h)*.65)))
+        :(m.color.length===9||m.end.length===9)?Math.max(0,Math.min(1,py/Math.max(1,m.h)))
+        :Math.max(0,Math.min(1,(px/m.w+py/m.h)/2));
+      color=color.map((c:number,i:number)=>i===3?255:c+(endC[i]-c)*q);
+      alphaScale=alphaScale+(endA-alphaScale)*q;
     }
     out=over(out,color,m.opacity*alphaScale);
   }return out;

@@ -8,9 +8,9 @@ export class PhotoClockLayout {x:number=0;y:number=0;w:number=0;h:number=0;size:
 export function photoClockLayout(width:number,height:number,position:string='top',templateId:string='portrait'):PhotoClockLayout{
  const out=new PhotoClockLayout(),side=position.endsWith('-left')||position.endsWith('-right');out.stacked=side;
  if(templateId==='portrait-magazine'){
-  out.size=side?Math.min(74,width*.25,height*.27):Math.min(90,width*.30,height*.33);
-  out.w=side?width*.44:width*.92;out.h=out.size*(side?2.22:1.18);out.x=side?(position.endsWith('-right')?width-out.w-width*.04:width*.04):(width-out.w)/2;
-  const inset=Math.min(18,height*.06),header=!side&&!position.startsWith('bottom')&&height>=140?20:0;
+  out.size=side?Math.min(70,width*.24,height*.26):Math.min(76,width*.255,height*.30);
+  out.w=side?width*.42:width*.90;out.h=out.size*(side?2.2:1.16);out.x=side?(position.endsWith('-right')?width-out.w-width*.04:width*.04):(width-out.w)/2;
+  const inset=Math.min(12,height*.04),header=!side&&!position.startsWith('bottom')&&height>=140?14:0;
   out.y=position.startsWith('bottom')?Math.max(0,height-out.h-inset):Math.min(Math.max(0,height-out.h),inset+header);return out;
  }
  out.size=side?Math.min(70,width*.24,height*.27):Math.min(82,width*.274,height*.32);
@@ -32,8 +32,29 @@ export function portraitPhotoFrame(card:FridgeCard,photo:CanvasElement):ElementB
  const region=photoControlRegion(card),t=card.template!,subject=photo.depthEnabled&&!!photo.depthForeground&&t.photoMode!=='photo';
  const box=templatePhotoBox(photo,t,region.w,region.h,t.photoFraming==='cover'&&!subject,subject);box.x+=region.x;box.y+=region.y;return box;
 }
-/** Balanced per-digit safety: natural upper-head overlaps (up to 45% of a digit) retain 3D depth,
- * while heavy occlusion (>45% on a digit or >38% across the whole clock) brings time forward. */
+export class PhotoSamples {width:number=0;height:number=0;rgba:number[]=[];}
+/** Encode a 16x16 quantized silhouette alpha grid (256 hex chars) so pure scene rendering knows real empty space around ears/head. */
+export function encodeDepthGrid(subject:PhotoSamples):string {
+ if(!subject.width||!subject.height||subject.rgba.length<subject.width*subject.height*4)return '';
+ let out='';
+ for(let r=0;r<16;r++)for(let c=0;c<16;c++){
+  let sum=0,count=0;
+  for(let sy=0;sy<2;sy++)for(let sx=0;sx<2;sx++){
+   const px=Math.min(subject.width-1,Math.floor((c+(sx+.5)/2)/16*subject.width));
+   const py=Math.min(subject.height-1,Math.floor((r+(sy+.5)/2)/16*subject.height));
+   sum+=(subject.rgba[(py*subject.width+px)*4+3]??0)/255;count++;
+  }
+  const nibble=Math.max(0,Math.min(15,Math.round(sum/count*15)));
+  out+=nibble.toString(16);
+ }
+ return out;
+}
+function sampleDepthGrid(grid:string,u:number,v:number):number {
+ if(u<0||u>=1||v<0||v>=1)return 0;
+ const col=Math.min(15,Math.floor(u*16)),row=Math.min(15,Math.floor(v*16));
+ return parseInt(grid.charAt(row*16+col),16)/15;
+}
+/** Pixel-silhouette safety when depthGrid is present; conservative bounding-box fallback for legacy saved cards. */
 export function photoClockDepthAllowed(card:FridgeCard):boolean {
  const photo=card.elements.find(e=>e.kind==='image'&&!!e.src),t=card.template;
  if(!photo||!t||!t.depth||!photo.depthEnabled||!photo.depthForeground)return false;
@@ -41,19 +62,35 @@ export function photoClockDepthAllowed(card:FridgeCard):boolean {
  const frame=portraitPhotoFrame(card,photo),front=t.photoMode!=='photo'?frame:templateSubjectBox(photo,frame);
  const clock=isPortraitEnsemble(id)?portraitEnsembleClockBox(wide):photoClockLayout(300,sceneH,t.clockPosition??'top',id);
  const rows=clock.stacked?2:1,columns=clock.stacked?2:5;
- let totalRatio=0;
+ const grid=t.depthGrid&&t.depthGrid.length===256?t.depthGrid:'';
+ if(grid.length===256){
+  let totalAlpha=0;
+  for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
+   const x=clock.x+col*clock.w/columns,y=clock.y+row*clock.size*1.04,w=clock.w/columns,h=clock.size;
+   let cellAlpha=0;
+   for(let sy=0;sy<4;sy++)for(let sx=0;sx<4;sx++){
+    const px=x+(sx+.5)/4*w,py=y+(sy+.5)/4*h;
+    cellAlpha+=sampleDepthGrid(grid,(px-front.x)/Math.max(1,front.w),(py-front.y)/Math.max(1,front.h));
+   }
+   const ratio=cellAlpha/16;
+   if(ratio>.60)return false;
+   totalAlpha+=ratio;
+  }
+  return totalAlpha/(rows*columns)<=.46;
+ }
+ let totalBox=0;
  for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
   const x=clock.x+col*clock.w/columns,y=clock.y+row*clock.size*1.04,w=clock.w/columns,h=clock.size;
   const overlapW=Math.max(0,Math.min(x+w,front.x+front.w)-Math.max(x,front.x));
   const overlapH=Math.max(0,Math.min(y+h,front.y+front.h)-Math.max(y,front.y));
-  const ratio=overlapW*overlapH/Math.max(1,w*h);
-  if(ratio>.45)return false;
-  totalRatio+=ratio;
+  const ratio=overlapW*overlapH/(w*h);
+  if(ratio>.38)return false;
+  totalBox+=ratio;
  }
- return totalRatio/(rows*columns)<=.38;
+ return totalBox/(rows*columns)<=.32;
 }
 function portraitEnsembleClockBox(wide:boolean):PhotoClockLayout{
- const out=new PhotoClockLayout();out.x=wide?18:20;out.y=wide?42:46;out.w=wide?146:260;out.size=wide?58:78;out.h=out.size*1.16;out.stacked=false;return out;
+ const out=new PhotoClockLayout();out.x=wide?18:20;out.y=wide?40:44;out.w=wide?146:260;out.size=wide?56:78;out.h=out.size*1.16;out.stacked=false;return out;
 }
 export class PhotoCompositionViewport {unit:number=1;offsetX:number=0;offsetY:number=0;}
 /** Match the renderer's centered scene, including letterboxing on a filled canvas. */
@@ -80,7 +117,6 @@ export class PhotoCameraGesture {
   result.offsetY=Math.max(-1,Math.min(1,(cy+(originY-this.centerY)*ratio-region.y-region.h/2)/region.h));return result;
  }
 }
-export class PhotoSamples {width:number=0;height:number=0;rgba:number[]=[];}
 export class PhotoClockRecommendation {position:string='top';ink:string='';}
 function sample(image:PhotoSamples,u:number,v:number):number[]{if(!image.width||u<0||v<0||u>=1||v>=1)return [0,0,0,0];const i=(Math.floor(v*image.height)*image.width+Math.floor(u*image.width))*4;return image.rgba.slice(i,i+4);}
 function luma(rgb:number[]):number{return (rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722)/255;}
@@ -100,22 +136,22 @@ export function recommendPhotoClock(card:FridgeCard,subject:PhotoSamples,origina
   if(score<best){best=score;result.position=position;result.ink=mean>.56?'#202222':'#FFFFFF';}
  });return result;
 }
-/** Gently nudges camera offset (including atmospheric top headroom for close-up portraits) so 3D depth activates naturally. */
+/** Finds the best edge-to-edge camera framing (zero artificial ceiling) where the subject silhouette gently overlaps time. */
 export function autoFramePhotoDepth(card:FridgeCard):boolean{
  const photo=card.elements.find(e=>e.kind==='image'&&!!e.src),t=card.template;
  if(!photo||!t||!photo.depthEnabled||!photo.depthForeground||t.photoMode!=='photo')return false;
- if(photoClockDepthAllowed(card))return true;
  const region=photoControlRegion(card),origin=newCardTemplate(t.id);origin.zoom=Math.max(1,t.zoom);
  const base=templatePhotoBox(photo,origin,region.w,region.h,true);
- const my=Math.max(0,(base.h-region.h)/2/region.h),maxY=my+.35;
+ const my=Math.max(0,(base.h-region.h)/2/region.h);
  const candidates:string[]=['top','top-left','top-right','bottom','bottom-left','bottom-right'];
+ // Prefer top full-bleed framing near the upper edge of the real photograph (+my) so head/ears gently overlap top digits.
  for(const pos of candidates){
   const prevPos=t.clockPosition,prevY=t.offsetY;t.clockPosition=pos;
-  for(let step=0;step<=20;step++){
-   const frac=step/20;t.offsetY=-my+(my+maxY)*frac;
+  for(let step=16;step>=0;step--){
+   t.offsetY=-my+2*my*(step/16);
    if(photoClockDepthAllowed(card))return true;
   }
   t.clockPosition=prevPos;t.offsetY=prevY;
  }
- return false;
+ return photoClockDepthAllowed(card);
 }

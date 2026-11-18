@@ -73,7 +73,7 @@ exports.layoutTemplateText = layoutTemplateText;
 "TemplateGeometry":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.templateArcPath = void 0;
+exports.offsetTemplatePath = exports.templateScaledPath = exports.templateArcPath = void 0;
 /** Path coordinates are physical pixels; the shared scene itself uses 300 logical units. */
 function templateArcPath(m, unit) {
     if (!Number.isFinite(m.sweep) || m.sweep <= 0 || m.r <= 0)
@@ -85,6 +85,27 @@ function templateArcPath(m, unit) {
     return 'M ' + x + ' ' + y + ' A ' + r + ' ' + r + ' 0 ' + (sweep > 180 ? 1 : 0) + ' 1 ' + (cx + Math.cos(b) * r) + ' ' + (cy + Math.sin(b) * r);
 }
 exports.templateArcPath = templateArcPath;
+function templateScaledPath(commands, unit) {
+    if (!commands || !Number.isFinite(unit) || unit <= 0)
+        return '';
+    return commands.replace(/-?\d+(?:\.\d+)?/g, (v) => String(Math.round(Number(v) * unit * 100) / 100));
+}
+exports.templateScaledPath = templateScaledPath;
+function offsetTemplatePath(commands, ox, oy, scale) {
+    if (!commands)
+        return '';
+    let axis = 0;
+    return commands.replace(/[MLQCZ]|-?\d+(?:\.\d+)?/g, (token) => {
+        if (/^[MLQCZ]$/.test(token)) {
+            axis = 0;
+            return token;
+        }
+        const val = Number(token) * scale + (axis % 2 === 0 ? ox : oy);
+        axis++;
+        return String(Math.round(val * 100) / 100);
+    });
+}
+exports.offsetTemplatePath = offsetTemplatePath;
 
 },
 "TemplateScene":function(require,module,exports){
@@ -102,6 +123,7 @@ const TimeCapabilities_1 = require("./TimeCapabilities");
 const CapabilityData_1 = require("./CapabilityData");
 const TimetableLayout_1 = require("./TimetableLayout");
 const TemplateSceneTypes_1 = require("./TemplateSceneTypes");
+const TemplateHorology_1 = require("./TemplateHorology");
 const CompositionScene_1 = require("./CompositionScene");
 var TemplateSceneTypes_2 = require("./TemplateSceneTypes");
 Object.defineProperty(exports, "TemplateMark", { enumerable: true, get: function () { return TemplateSceneTypes_2.TemplateMark; } });
@@ -118,19 +140,19 @@ function templateColors(card) {
     if (p === 'ink')
         return ['#16191C', '#EEE8D8', '#B8CD85'];
     if (id === 'clock-duo')
-        return ['#141619', '#F4F0E6', '#FF6442'];
+        return ['#0C0E12', '#F2EEE4', '#FF5A36'];
     if (id === 'clock-solar')
-        return ['#121C2D', '#F5EFE4', '#F49D52'];
+        return ['#0C1A30', '#F6F1E7', '#F59E42'];
     if (id === 'clock-california')
-        return ['#192332', '#F3E7CF', '#D98245'];
+        return ['#141D2B', '#F2E5CA', '#E07A38'];
     if (id === 'portrait-magazine')
-        return ['#23282E', '#F7F4EC', '#E09F67'];
+        return ['#182230', '#F7F4EC', '#E59560'];
     if (id === 'day-rings')
-        return ['#111317', '#F4F1E8', '#FF4D6D'];
+        return ['#0B0D11', '#F5F2EA', '#FA114F'];
     if (id === 'lunar-phase')
-        return ['#101726', '#F4EFE4', '#E5B96E'];
+        return ['#090E1A', '#F4EFE4', '#E5B96E'];
     if (id === 'album-standby')
-        return ['#EFECE4', '#262826', '#E05A3A'];
+        return ['#ECE8DE', '#222426', '#E05334'];
     if (['standby', 'calendar-month', 'flip', 'countdown-orbit', 'mix-modular'].includes(id))
         return ['#17191D', '#F0EEE5', '#DFA471'];
     if (['day-timeline', 'world-duo', 'lunar-night'].includes(id))
@@ -261,80 +283,100 @@ function cardTemplateScene(card, tick) {
         date();
     }
     else if (id === 'clock-duo') {
-        rect(24, 28, 4, 34, s.accent, 2);
-        text(month + '月', 22, 74, 13, s.ink, 48, 'left', 600).opacity = .72;
-        text(day + '日', 22, 95, 13, s.ink, 48, 'left', 600).opacity = .72;
-        text(['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()], 22, 250, 12, s.accent, 48, 'left', 600);
-        rect(72, 18, 210, 126, s.ink, 24).opacity = .06;
-        const topH = text(hh, 72, 18, 110, s.ink, 210, 'right', 800);
-        topH.font = 'digits';
-        topH.h = 132;
-        const botM = text(mm, 72, 152, 110, s.accent, 210, 'right', 800);
-        botM.font = 'digits';
-        botM.h = 132;
+        const lightDial = personal.palette === 'cream';
+        const bloom = rect(10, 120, 280, 180, s.accent + (lightDial ? '18' : '26'), 0);
+        bloom.end = s.background + '00';
+        bloom.radial = true;
+        bloom.fx = 0.52;
+        bloom.fy = 0.62;
+        (0, TemplateHorology_1.drawNumeralsDuoPair)(s, hh, 35, 24, 108, 114, 14, s.ink, s.background, true, lightDial ? '' : s.ink + '38');
+        (0, TemplateHorology_1.drawNumeralsDuoPair)(s, mm, 35, 162, 108, 114, 14, s.accent, s.background, false, lightDial ? '#00000020' : s.accent + '48');
     }
     else if (id === 'clock-solar') {
-        const dialInk = personal.palette === '' ? '#F6F1E7' : s.ink;
+        const lightDial = personal.palette === 'cream', dialInk = personal.palette === '' ? '#F6F1E7' : s.ink;
+        const solarRad = (dayP * 2 + 1) * Math.PI, sx = 150 + Math.sin(solarRad) * 80, sy = 150 - Math.cos(solarRad) * 80;
+        const fx = Math.max(0.14, Math.min(0.86, sx / 300)), fy = Math.max(0.14, Math.min(0.86, sy / 300));
         if (personal.palette === '') {
-            const skyA = hour >= 5 && hour < 8 ? '#352D4D' : hour >= 8 && hour < 17 ? '#1C4875' : hour >= 17 && hour < 20 ? '#2A2342' : '#0E1626';
-            const skyB = hour >= 5 && hour < 8 ? '#D6846B' : hour >= 8 && hour < 17 ? '#5B9BD0' : hour >= 17 && hour < 20 ? '#CC7852' : '#213454';
-            const dome = rect(18, 18, 264, 264, skyA, 132);
-            dome.end = skyB;
-            dome.opacity = .94;
+            const skyCore = hour >= 5 && hour < 8 ? '#E28463' : hour >= 8 && hour < 17 ? '#48A1DC' : hour >= 17 && hour < 20 ? '#E06E44' : '#213D72';
+            const skyEdge = hour >= 5 && hour < 8 ? '#131A35' : hour >= 8 && hour < 17 ? '#0B2140' : hour >= 17 && hour < 20 ? '#13142C' : '#070C18';
+            const sky = rect(0, 0, 300, 300, skyCore, 0);
+            sky.end = skyEdge;
+            sky.radial = true;
+            sky.fx = fx;
+            sky.fy = fy;
         }
         else {
-            rect(18, 18, 264, 264, s.ink, 132).opacity = .05;
+            const glow = rect(0, 0, 300, 300, s.accent + (lightDial ? '2E' : '3D'), 0);
+            glow.end = s.background + '00';
+            glow.radial = true;
+            glow.fx = fx;
+            glow.fy = fy;
         }
-        for (let i = 0; i < 60; i++) {
-            const a = i * Math.PI / 30, inner = 126 - (i % 5 === 0 ? 8 : 3.5);
-            line(150 + Math.sin(a) * inner, 150 - Math.cos(a) * inner, 150 + Math.sin(a) * 126, 150 - Math.cos(a) * 126, dialInk, i % 5 === 0 ? 1.4 : .6).opacity = i % 5 === 0 ? .76 : .3;
+        for (let i = 0; i < 120; i++) {
+            const a = i * Math.PI / 60, major = i % 10 === 0, mid = i % 2 === 0, inner = 133 - (major ? 9 : mid ? 5 : 2.5);
+            const tk = line(150 + Math.sin(a) * inner, 150 - Math.cos(a) * inner, 150 + Math.sin(a) * 133, 150 - Math.cos(a) * 133, dialInk, major ? 1.5 : mid ? .8 : .45);
+            tk.opacity = major ? .88 : mid ? .42 : .2;
         }
-        arc(150, 150, 93, 180, 180, s.accent, 2.2).opacity = .62;
-        arc(150, 150, 93, 0, 180, dialInk, 1.3).opacity = .2;
-        line(46, 150, 254, 150, dialInk, .7).opacity = .22;
-        const solarRad = (dayP * 2 + 1) * Math.PI, sx = 150 + Math.sin(solarRad) * 93, sy = 150 - Math.cos(solarRad) * 93;
-        add('circle', sx - 12, sy - 12, 24, 24, s.accent).opacity = .28;
-        const sun = rect(sx - 6.5, sy - 6.5, 13, 13, '#FFF7DF', 6.5);
-        sun.end = s.accent;
-        text(hour >= 5 && hour < 8 ? '破晓' : hour >= 8 && hour < 17 ? '白昼' : hour >= 17 && hour < 20 ? '暮色' : '星夜', 105, 74, 12, dialInk, 90, 'center').opacity = .76;
-        rect(94, 182, 112, 38, '#0D121B', 19).opacity = personal.palette === 'cream' ? .08 : .34;
-        text(hh + ':' + mm, 98, 188, 22, dialInk, 104, 'center', 700).font = 'digits';
-        const solarHand = (deg, len, width) => { const r = deg * Math.PI / 180; line(150, 150, 150 + Math.sin(r) * len, 150 - Math.cos(r) * len, dialInk, width); };
-        solarHand((hour % 12) * 30 + minute / 2, 56, 5.5);
-        solarHand(minute * 6, 82, 3.2);
-        add('circle', 146, 146, 8, 8, s.accent);
+        add('circle', 70, 70, 160, 160, lightDial ? '#2A3038' : '#060B14').opacity = lightDial ? .08 : .44;
+        arc(150, 150, 80, 0, 360, dialInk, .8).opacity = .22;
+        arc(150, 150, 80, 180, 180, s.accent, 1.8).opacity = .78;
+        line(72, 150, 228, 150, dialInk, .6).opacity = .24;
+        text(hour >= 5 && hour < 8 ? '破晓' : hour >= 8 && hour < 17 ? '白昼' : hour >= 17 && hour < 20 ? '暮色' : '星夜', 105, 92, 11.5, s.accent, 90, 'center', 600).opacity = .92;
+        rect(104, 174, 92, 30, lightDial ? '#2A3038' : '#050912', 15).opacity = lightDial ? .08 : .48;
+        text(hh + ':' + mm, 106, 180, 17.5, dialInk, 88, 'center', 600);
+        const halo = rect(sx - 20, sy - 20, 40, 40, s.accent + '88', 20);
+        halo.end = s.accent + '00';
+        halo.radial = true;
+        add('circle', sx - 8, sy - 8, 16, 16, s.accent).opacity = .44;
+        const sunCore = add('circle', sx - 4.8, sy - 4.8, 9.6, 9.6, '#FFFDF5');
+        sunCore.shadowBlur = 8;
+        sunCore.shadowColor = s.accent;
+        (0, TemplateHorology_1.drawAppleWatchHands)(s, 150, 150, hour, minute, lightDial ? '#2D333B' : '#E3E6EC', lightDial ? '#FAF6EE' : '#FFFFFF', s.accent, .96);
     }
     else if (id === 'clock-california') {
-        add('circle', 16, 16, 268, 268, s.ink).opacity = .04;
-        arc(150, 150, 130, 0, 360, s.ink, .8).opacity = .32;
-        arc(150, 150, 122, 0, 360, s.ink, .6).opacity = .2;
+        const lightDial = personal.palette === 'cream';
+        const sunray = rect(0, 0, 300, 300, lightDial ? '#FFFFFF70' : s.ink + '18', 0);
+        sunray.end = s.background + '00';
+        sunray.radial = true;
+        arc(150, 150, 132, 0, 360, s.ink, .7).opacity = .34;
+        arc(150, 150, 124, 0, 360, s.ink, .6).opacity = .22;
         for (let i = 0; i < 60; i++) {
-            const a = i * Math.PI / 30;
-            line(150 + Math.sin(a) * 122, 150 - Math.cos(a) * 122, 150 + Math.sin(a) * 130, 150 - Math.cos(a) * 130, s.ink, i % 5 === 0 ? 1.5 : .55).opacity = i % 5 === 0 ? .78 : .32;
+            const a = i * Math.PI / 30, major = i % 5 === 0;
+            line(150 + Math.sin(a) * 124, 150 - Math.cos(a) * 124, 150 + Math.sin(a) * 132, 150 - Math.cos(a) * 132, s.ink, major ? 1.5 : .55).opacity = major ? .82 : .32;
         }
-        const crest = rect(143, 44, 14, 14, s.accent, 2.5);
-        crest.angle = 45;
+        const tri = add('path', 0, 0, 300, 300, s.accent);
+        tri.path = 'M 142.5 41 L 157.5 41 Q 160.5 41 159 43.8 L 151.6 57.5 Q 150 60.4 148.4 57.5 L 141 43.8 Q 139.5 41 142.5 41 Z';
+        tri.shadowBlur = 3;
+        tri.shadowY = 1;
+        tri.shadowColor = '#00000040';
         [[1, 'I'], [2, 'II'], [10, 'X'], [11, 'XI']].forEach((pair) => {
             const idx = pair[0], lbl = pair[1], a = idx * Math.PI / 6;
-            text(lbl, 150 + Math.sin(a) * 95 - 18, 150 - Math.cos(a) * 95 - 11, 18, s.ink, 36, 'center').font = 'serif';
+            const rMark = text(lbl, 150 + Math.sin(a) * 96 - 18, 150 - Math.cos(a) * 96 - 11, 19, s.ink, 36, 'center', 600);
+            rMark.font = 'serif';
         });
         [[4, '4'], [5, '5'], [7, '7'], [8, '8']].forEach((pair) => {
             const idx = pair[0], lbl = pair[1], a = idx * Math.PI / 6;
-            text(lbl, 150 + Math.sin(a) * 95 - 18, 150 - Math.cos(a) * 95 - 11, 19, s.ink, 36, 'center', 700).font = 'digits';
+            text(lbl, 150 + Math.sin(a) * 96 - 18, 150 - Math.cos(a) * 96 - 11, 19, s.ink, 36, 'center', 600);
         });
-        rect(236, 147.5, 20, 5, s.ink, 2.5);
-        rect(44, 147.5, 20, 5, s.ink, 2.5);
-        rect(147.5, 238, 5, 18, s.ink, 2.5);
-        text(week, 105, 84, 11, s.ink, 90, 'center').opacity = .56;
-        const win = rect(132, 192, 36, 26, s.ink, 6);
-        win.stroke = 1;
-        win.opacity = .32;
-        text(String(day), 132, 196, 15, s.accent, 36, 'center', 700).font = 'digits';
-        const calHand = (deg, len, width, col) => { const r = deg * Math.PI / 180; line(150 - Math.sin(r) * 8, 150 + Math.cos(r) * 8, 150 + Math.sin(r) * len, 150 - Math.cos(r) * len, col, width); };
-        calHand((hour % 12) * 30 + minute / 2, 58, 6.2, s.ink);
-        calHand(minute * 6, 86, 3.4, s.ink);
-        add('circle', 145.5, 145.5, 9, 9, s.accent);
-        add('circle', 148, 148, 4, 4, s.background);
+        const b3 = rect(236, 147.2, 20, 5.6, s.ink, 2.8);
+        b3.shadowBlur = 2;
+        b3.shadowY = 1;
+        b3.shadowColor = '#00000038';
+        const b9 = rect(44, 147.2, 20, 5.6, s.ink, 2.8);
+        b9.shadowBlur = 2;
+        b9.shadowY = 1;
+        b9.shadowColor = '#00000038';
+        const b6 = rect(147.2, 237, 5.6, 19, s.ink, 2.8);
+        b6.shadowBlur = 2;
+        b6.shadowY = 1;
+        b6.shadowColor = '#00000038';
+        text(['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()], 115, 86, 11.5, s.ink, 70, 'center', 500).opacity = .62;
+        rect(135, 188, 30, 22, lightDial ? '#DDD4C3' : '#0B1019', 4.5);
+        const winRim = rect(135.5, 188.5, 29, 21, s.ink, 4.5);
+        winRim.stroke = .8;
+        winRim.opacity = .28;
+        text(String(day), 135, 192, 13, s.accent, 30, 'center', 700);
+        (0, TemplateHorology_1.drawAppleWatchHands)(s, 150, 150, hour, minute, lightDial ? '#2F2A24' : '#DDD6C7', lightDial ? '#FAF5E8' : '#FAF3E3', s.accent, .95);
     }
     else if (id === 'flip') {
         [hh, mm].forEach((v, i) => { const x = 15 + i * 141; rect(x, 54, 128, 190, '#30322F', 12).end = '#212320'; text(v, x, 80, 100, '#F0EEE5', 128, 'center', 800).font = 'digits'; line(x, 149, x + 128, 149, '#121412', 2); });
@@ -343,6 +385,7 @@ function cardTemplateScene(card, tick) {
     else if (id === 'portrait' || id === 'portrait-magazine') {
         s.height = 300 * card.h / card.w;
         const subject = photo?.depthEnabled && !!photo.depthForeground, subjectMode = subject && personal.photoMode !== 'photo', safeDepth = (0, TemplatePhotoComposition_1.photoClockDepthAllowed)(card);
+        const pos = personal.clockPosition ?? 'top', clock = (0, TemplatePhotoComposition_1.photoClockLayout)(300, s.height, pos, id), ink = personal.clockInk || (id === 'portrait-magazine' && photo ? '#FFFFFF' : s.ink);
         if (photo) {
             const frame = (0, TemplatePhotoComposition_1.portraitPhotoFrame)(card, photo);
             if (subjectMode) {
@@ -350,15 +393,17 @@ function cardTemplateScene(card, tick) {
             }
             else {
                 image(photo.src, frame.x, frame.y, frame.w, frame.h);
-                if (frame.y > .5) {
-                    const capH = Math.min(s.height, frame.y + 1);
-                    const sky = rect(0, 0, 300, capH, s.background);
-                    sky.layer = 2;
-                    const mistY = Math.max(0, frame.y - 1), mistH = Math.min(54, Math.max(0, s.height - mistY));
-                    if (mistH > 1) {
-                        const mist = rect(0, mistY, 300, mistH, s.background);
-                        mist.end = s.background + '00';
-                        mist.layer = 2;
+                if (id === 'portrait-magazine' && ink === '#FFFFFF') {
+                    const scrimH = Math.min(108, s.height * .38);
+                    if (pos.startsWith('bottom')) {
+                        const sc = rect(0, Math.max(0, s.height - scrimH), 300, scrimH, '#06090F00');
+                        sc.end = '#06090F58';
+                        sc.layer = 1;
+                    }
+                    else {
+                        const sc = rect(0, 0, 300, scrimH, '#06090F4E');
+                        sc.end = '#06090F00';
+                        sc.layer = 1;
                     }
                 }
                 if (subject && personal.depth) {
@@ -368,32 +413,57 @@ function cardTemplateScene(card, tick) {
             }
         }
         else if (id === 'portrait-magazine') {
-            const wash = rect(0, 0, 300, s.height, s.background);
-            wash.end = s.accent;
-            wash.opacity = .22;
-            rect(84, Math.min(118, s.height * .42), 132, Math.max(20, Math.min(132, s.height * .44)), s.accent, 66).opacity = .22;
-            text('选择照片生成杂志景深', 24, Math.min(184, Math.max(2, s.height - 26)), Math.min(18, Math.max(10, s.height * .16)), s.ink, 252, 'center');
+            const a1 = rect(0, 0, 300, s.height, '#2B5B8C', 0);
+            a1.end = s.background + '00';
+            a1.radial = true;
+            a1.fx = .28;
+            a1.fy = .24;
+            const a2 = rect(0, 0, 300, s.height, s.accent + '90', 0);
+            a2.end = s.background + '00';
+            a2.radial = true;
+            a2.fx = .74;
+            a2.fy = .72;
+            const hint = text('轻点选图 · 杂志景深', 24, Math.min(228, Math.max(2, s.height - 26)), Math.min(14, Math.max(10, s.height * .14)), s.ink, 252, 'center', 500);
+            hint.opacity = .76;
         }
         else
             text('选择你的照片', 24, Math.min(174, s.height - 28), 22, s.ink, 252, 'center');
-        const pos = personal.clockPosition ?? 'top', clock = (0, TemplatePhotoComposition_1.photoClockLayout)(300, s.height, pos, id), ink = personal.clockInk || (id === 'portrait-magazine' && photo ? '#FFFFFF' : s.ink);
-        if (id === 'portrait-magazine' && !clock.stacked && !pos.startsWith('bottom') && s.height >= 140) {
-            const issue = text(month + '月' + day + '日 · ' + week, 18, Math.max(4, clock.y - 18), 11, ink, 264, 'center', 600);
+        const mag = id === 'portrait-magazine', cFont = mag ? 'sans-serif' : 'digits', cWeight = mag ? 700 : 800;
+        if (mag && !clock.stacked && !pos.startsWith('bottom') && s.height >= 140) {
+            const issue = text(month + '月' + day + '日 · ' + week, 18, Math.max(4, clock.y - 16), 11.5, ink, 264, 'center', 600);
             issue.layer = 2;
-            issue.opacity = .86;
+            issue.opacity = .92;
+            if (photo) {
+                issue.shadowBlur = 8;
+                issue.shadowY = 1.5;
+                issue.shadowColor = '#00000048';
+            }
         }
         if (clock.stacked) {
-            const hourMark = text(hh, clock.x, clock.y, clock.size, ink, clock.w, 'center', 800);
+            const hourMark = text(hh, clock.x, clock.y, clock.size, ink, clock.w, 'center', cWeight);
             hourMark.layer = 2;
-            hourMark.font = 'digits';
-            const minuteMark = text(mm, clock.x, clock.y + clock.size * 1.04, clock.size, ink, clock.w, 'center', 800);
+            hourMark.font = cFont;
+            const minuteMark = text(mm, clock.x, clock.y + clock.size * 1.04, clock.size, ink, clock.w, 'center', cWeight);
             minuteMark.layer = 2;
-            minuteMark.font = 'digits';
+            minuteMark.font = cFont;
+            if (mag && photo) {
+                hourMark.shadowBlur = 12;
+                hourMark.shadowY = 2;
+                hourMark.shadowColor = '#00000048';
+                minuteMark.shadowBlur = 12;
+                minuteMark.shadowY = 2;
+                minuteMark.shadowColor = '#00000048';
+            }
         }
         else {
-            const t = text(hh + ':' + mm, clock.x, clock.y, clock.size, ink, clock.w, 'center', 800);
+            const t = text(hh + ':' + mm, clock.x, clock.y, clock.size, ink, clock.w, 'center', cWeight);
             t.layer = 2;
-            t.font = 'digits';
+            t.font = cFont;
+            if (mag && photo) {
+                t.shadowBlur = 12;
+                t.shadowY = 2;
+                t.shadowColor = '#00000048';
+            }
         }
     }
     else if (id === 'anniversary-photo') {
@@ -480,21 +550,30 @@ function cardTemplateScene(card, tick) {
         if (id === 'day-rings') {
             const weekIdx = (now.getDay() + 6) % 7, pWeek = Math.max(0, Math.min(1, (weekIdx + dayP) / 7));
             const daysInM = new Date(year, month, 0).getDate(), pMonth = Math.max(0, Math.min(1, (day - 1 + dayP) / Math.max(1, daysInM)));
-            const c1 = s.accent;
-            const c2 = personal.palette === 'cream' ? '#4F8A6B' : personal.palette === 'cobalt' ? '#7FE0B5' : personal.palette === 'ink' ? '#7CD9B1' : '#3CE39A';
-            const c3 = personal.palette === 'cream' ? '#4A74A8' : personal.palette === 'cobalt' ? '#95C8FF' : personal.palette === 'ink' ? '#7CC4F8' : '#38BDF8';
-            const rings = [[84, dayP, c1], [65, pWeek, c2], [46, pMonth, c3]];
+            const c1 = personal.palette === '' ? '#FA114F' : s.accent;
+            const c2 = personal.palette === 'cream' ? '#2E8B57' : personal.palette === 'cobalt' ? '#7FE8A2' : personal.palette === 'ink' ? '#9BE858' : '#A6FF00';
+            const c3 = personal.palette === 'cream' ? '#247BA0' : personal.palette === 'cobalt' ? '#72DDF7' : personal.palette === 'ink' ? '#5CE1E6' : '#00F5EA';
+            const bloom = rect(8, 10, 192, 192, c1 + (personal.palette === 'cream' ? '14' : '22'), 96);
+            bloom.end = s.background + '00';
+            bloom.radial = true;
+            const rings = [[74, dayP, c1], [55, pWeek, c2], [36, pMonth, c3]];
             rings.forEach((entry) => {
-                arc(150, 114, entry[0], 0, 360, entry[2], 14).opacity = .16;
-                arc(150, 114, entry[0], -90, Math.max(4, entry[1] * 360), entry[2], 14);
+                arc(104, 106, entry[0], 0, 360, entry[2], 15.5).opacity = personal.palette === 'cream' ? .14 : .2;
+                const active = arc(104, 106, entry[0], -90, Math.max(4, entry[1] * 360), entry[2], 15.5);
+                if (personal.palette !== 'cream') {
+                    active.shadowBlur = 5;
+                    active.shadowColor = entry[2] + '66';
+                }
             });
-            text(p + '%', 114, 102, 20, s.ink, 72, 'center', 800).font = 'digits';
+            text(['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()], 192, 34, 12.5, c1, 86, 'right', 600);
+            text(hh + ':' + mm, 186, 54, 30, s.ink, 92, 'right', 700);
+            text(month + '月' + day + '日', 192, 92, 11.5, s.ink, 86, 'right', 500).opacity = .56;
+            line(22, 204, 278, 204, s.ink, .6).opacity = .12;
             const cols = [['今日', p + '%', c1], ['本周', Math.floor(pWeek * 100) + '%', c2], ['本月', Math.floor(pMonth * 100) + '%', c3]];
             cols.forEach((col, idx) => {
                 const bx = 22 + idx * 88;
-                add('circle', bx, 231, 7, 7, col[2]);
-                text(col[0], bx + 12, 227, 12, s.ink, 62).opacity = .72;
-                text(col[1], bx, 248, 22, s.ink, 78, 'left', 700).font = 'digits';
+                text(col[0], bx, 218, 11.5, s.ink, 78, 'left', 600).opacity = .66;
+                text(col[1], bx, 240, 25, col[2], 82, 'left', 700);
             });
         }
         else if (id === 'day-dial') {
@@ -656,49 +735,54 @@ function cardTemplateScene(card, tick) {
             const lunarNames = ['', '初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十', '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十', '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十'];
             const found = lunarNames.indexOf(parts[1] ?? '十五'), lDay = found > 0 ? found : 15;
             const phaseName = lDay === 1 || lDay === 30 ? '朔月' : lDay <= 6 ? '蛾眉月' : lDay <= 9 ? '上弦月' : lDay <= 14 ? '盈凸月' : lDay <= 16 ? '望月' : lDay <= 21 ? '亏凸月' : lDay <= 24 ? '下弦月' : '残月';
-            text(l.year, 24, 20, 13, s.ink, 130).opacity = .72;
-            text(phaseName, 176, 20, 13, s.accent, 100, 'right', 600);
-            const cosmos = personal.palette === 'cream' ? '#232B3A' : '#151E30';
-            arc(150, 122, 76, 0, 360, s.accent, .8).opacity = .3;
-            add('circle', 78, 50, 144, 144, cosmos);
-            [[98, 78], [198, 74], [94, 156], [202, 160]].forEach((pt) => { add('circle', pt[0], pt[1], 2.4, 2.4, '#FFF6E0').opacity = .48; });
-            const moon = rect(104, 76, 92, 92, '#FAF4E4', 46);
-            moon.end = '#E4CD9E';
+            text(l.year, 24, 20, 12.5, s.ink, 130, 'left', 500).opacity = .68;
+            text(phaseName, 176, 20, 12.5, s.accent, 100, 'right', 600);
+            const lightDial = personal.palette === 'cream', earthshine = '#131B2A';
+            if (lightDial) {
+                const well = add('circle', 60, 34, 180, 180, '#161E2E');
+                well.shadowBlur = 10;
+                well.shadowY = 4;
+                well.shadowColor = '#00000028';
+            }
+            const corona = rect(44, 18, 212, 212, '#EAD8B828', 106);
+            corona.end = (lightDial ? '#161E2E' : s.background) + '00';
+            corona.radial = true;
+            for (let i = 0; i < 60; i++) {
+                const a = i * Math.PI / 30, major = i % 5 === 0, inner = 84 - (major ? 5.5 : 2.2);
+                const tk = line(150 + Math.sin(a) * inner, 124 - Math.cos(a) * inner, 150 + Math.sin(a) * 84, 124 - Math.cos(a) * 84, major ? s.accent : (lightDial ? '#F4EFE4' : s.ink), major ? 1.1 : .45);
+                tk.opacity = major ? .65 : .22;
+            }
+            arc(150, 124, 68, 0, 360, lightDial ? '#F4EFE4' : s.ink, .5).opacity = .16;
+            add('circle', 98, 72, 104, 104, earthshine);
+            const moon = rect(98, 72, 104, 104, '#FFFDF7', 52);
+            moon.end = '#C2B192';
+            moon.radial = true;
+            moon.fx = 0.36;
+            moon.fy = 0.34;
+            add('circle', 118, 92, 26, 20, '#6E6352').opacity = .12;
+            add('circle', 152, 122, 30, 24, '#6E6352').opacity = .1;
+            add('circle', 124, 134, 18, 15, '#6E6352').opacity = .09;
+            add('circle', 162, 94, 14, 12, '#6E6352').opacity = .08;
             if (lDay === 1 || lDay === 30) {
-                rect(103, 75, 47, 94, cosmos);
-                add('circle', 108, 75.5, 84, 93, cosmos);
+                add('circle', 97.5, 71.5, 105, 105, earthshine).opacity = .92;
             }
-            else if (lDay < 15) {
-                rect(103, 75, 47, 94, cosmos);
-                const k = Math.cos((lDay / 15) * Math.PI);
-                if (k > .04)
-                    add('circle', 150 - 46 * k, 75.5, 92 * k, 93, cosmos);
-                else if (k < -.04)
-                    add('circle', 150 + 46 * k, 76, -92 * k, 92, '#F5ECD8');
-                if (lDay >= 6) {
-                    add('circle', 160, 102, 16, 13, '#8E8068').opacity = .1;
-                    add('circle', 155, 132, 20, 16, '#8E8068').opacity = .08;
-                }
+            else if (lDay !== 15 && lDay !== 16) {
+                const waxing = lDay < 15, side = waxing ? -1 : 1;
+                const k = waxing ? Math.cos((lDay / 15) * Math.PI) : Math.cos(((30 - lDay) / 14) * Math.PI);
+                const R = 52.6, kr = R * .5523, ox = 150 + side * R, tx = 150 - side * k * R, kt = -side * k * R * .5523;
+                const f = (n) => String(Math.round(n * 100) / 100);
+                const sh = add('path', 0, 0, 300, 300, earthshine);
+                sh.path = 'M 150 ' + f(124 - R)
+                    + ' C ' + f(150 + side * kr) + ' ' + f(124 - R) + ' ' + f(ox) + ' ' + f(124 - kr) + ' ' + f(ox) + ' 124'
+                    + ' C ' + f(ox) + ' ' + f(124 + kr) + ' ' + f(150 + side * kr) + ' ' + f(124 + R) + ' 150 ' + f(124 + R)
+                    + ' C ' + f(150 + kt) + ' ' + f(124 + R) + ' ' + f(tx) + ' ' + f(124 + kr) + ' ' + f(tx) + ' 124'
+                    + ' C ' + f(tx) + ' ' + f(124 - kr) + ' ' + f(150 + kt) + ' ' + f(124 - R) + ' 150 ' + f(124 - R) + ' Z';
+                sh.opacity = .92;
             }
-            else if (lDay > 16) {
-                rect(150, 75, 47, 94, cosmos);
-                const k = Math.cos(((30 - lDay) / 14) * Math.PI);
-                if (k > .04)
-                    add('circle', 150 - 46 * k, 75.5, 92 * k, 93, cosmos);
-                else if (k < -.04)
-                    add('circle', 150 + 46 * k, 76, -92 * k, 92, '#F5ECD8');
-                if (lDay <= 24) {
-                    add('circle', 120, 100, 18, 14, '#8E8068').opacity = .1;
-                    add('circle', 126, 134, 16, 13, '#8E8068').opacity = .08;
-                }
-            }
-            else {
-                add('circle', 122, 96, 22, 18, '#8E8068').opacity = .11;
-                add('circle', 152, 124, 28, 22, '#8E8068').opacity = .09;
-                add('circle', 128, 136, 16, 14, '#8E8068').opacity = .08;
-            }
-            text(l.date, 24, 218, 28, s.ink, 252, 'center').font = 'serif';
-            text(month + '月' + day + '日 · ' + week, 40, 266, 12, s.ink, 220, 'center').opacity = .64;
+            arc(150, 124, 52, 0, 360, '#FFF8E8', .7).opacity = .22;
+            const lDate = text(l.date, 24, 222, 28, s.ink, 252, 'center', 600);
+            lDate.font = 'serif';
+            text(month + '月' + day + '日 · ' + week, 40, 265, 11.5, s.ink, 220, 'center', 500).opacity = .58;
         }
         else {
             text(l.year, 24, 22, 16);
@@ -716,29 +800,7 @@ function cardTemplateScene(card, tick) {
     else if (id.startsWith('album-')) {
         const album = (0, AlbumRotation_1.activeAlbum)(cap, tick), cover = album.cover;
         if (id === 'album-standby') {
-            rect(16, 18, 268, 194, s.ink, 22).opacity = .05;
-            add('circle', 110, 38, 152, 152, '#1E201F');
-            for (let i = 0; i < 8; i++)
-                arc(186, 114, 34 + i * 5, 0, 360, '#4C504D', .45);
-            add('circle', 166, 94, 40, 40, s.accent);
-            add('circle', 183, 111, 6, 6, '#F4F0E6');
-            add('circle', 252, 34, 16, 16, s.ink).opacity = .22;
-            add('circle', 256, 38, 8, 8, s.ink);
-            line(260, 42, 248, 148, s.ink, 2.2);
-            rect(243, 145, 9, 15, s.accent, 3);
-            add('circle', 257, 186, 6.5, 6.5, s.accent);
-            rect(24, 36, 148, 148, '#DFD8C8', 14);
-            if (cover) {
-                const img = add('image', 24, 36, 148, 148);
-                img.src = cover;
-                img.layer = 1;
-                img.r = 14;
-            }
-            else {
-                text('选择本地封面', 34, 100, 15, '#40382C', 128, 'center');
-            }
-            text(album.title || '黑胶电台', 24, 232, 20, s.ink, 252, 'left', 600);
-            text(album.artist || '本地音乐封面轮播', 24, 265, 12, s.ink, 252).opacity = .6;
+            (0, TemplateHorology_1.drawTactileTurntable)(s, cover, album.title, album.artist, s.ink, s.accent, personal.palette === 'ink' || personal.palette === 'cobalt');
         }
         else {
             if (id === 'album-record') {
@@ -771,7 +833,7 @@ exports.cardTemplateScene = cardTemplateScene;
 "TemplatePhotoComposition":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.autoFramePhotoDepth = exports.recommendPhotoClock = exports.PhotoClockRecommendation = exports.PhotoSamples = exports.PhotoCameraGesture = exports.PhotoCameraPose = exports.PhotoGesturePoint = exports.photoCompositionViewport = exports.PhotoCompositionViewport = exports.photoClockDepthAllowed = exports.portraitPhotoFrame = exports.photoControlRegion = exports.photoClockLayout = exports.PhotoClockLayout = exports.isPortraitEnsemble = exports.isDepthClockTemplate = exports.PHOTO_CLOCK_POSITIONS = void 0;
+exports.autoFramePhotoDepth = exports.recommendPhotoClock = exports.PhotoClockRecommendation = exports.PhotoCameraGesture = exports.PhotoCameraPose = exports.PhotoGesturePoint = exports.photoCompositionViewport = exports.PhotoCompositionViewport = exports.photoClockDepthAllowed = exports.encodeDepthGrid = exports.PhotoSamples = exports.portraitPhotoFrame = exports.photoControlRegion = exports.photoClockLayout = exports.PhotoClockLayout = exports.isPortraitEnsemble = exports.isDepthClockTemplate = exports.PHOTO_CLOCK_POSITIONS = void 0;
 const CardSchema_1 = require("./CardSchema");
 const CardTemplate_1 = require("./CardTemplate");
 const TemplatePhotoGeometry_1 = require("./TemplatePhotoGeometry");
@@ -795,11 +857,11 @@ function photoClockLayout(width, height, position = 'top', templateId = 'portrai
     const out = new PhotoClockLayout(), side = position.endsWith('-left') || position.endsWith('-right');
     out.stacked = side;
     if (templateId === 'portrait-magazine') {
-        out.size = side ? Math.min(74, width * .25, height * .27) : Math.min(90, width * .30, height * .33);
-        out.w = side ? width * .44 : width * .92;
-        out.h = out.size * (side ? 2.22 : 1.18);
+        out.size = side ? Math.min(70, width * .24, height * .26) : Math.min(76, width * .255, height * .30);
+        out.w = side ? width * .42 : width * .90;
+        out.h = out.size * (side ? 2.2 : 1.16);
         out.x = side ? (position.endsWith('-right') ? width - out.w - width * .04 : width * .04) : (width - out.w) / 2;
-        const inset = Math.min(18, height * .06), header = !side && !position.startsWith('bottom') && height >= 140 ? 20 : 0;
+        const inset = Math.min(12, height * .04), header = !side && !position.startsWith('bottom') && height >= 140 ? 14 : 0;
         out.y = position.startsWith('bottom') ? Math.max(0, height - out.h - inset) : Math.min(Math.max(0, height - out.h), inset + header);
         return out;
     }
@@ -850,8 +912,42 @@ function portraitPhotoFrame(card, photo) {
     return box;
 }
 exports.portraitPhotoFrame = portraitPhotoFrame;
-/** Balanced per-digit safety: natural upper-head overlaps (up to 45% of a digit) retain 3D depth,
- * while heavy occlusion (>45% on a digit or >38% across the whole clock) brings time forward. */
+class PhotoSamples {
+    constructor() {
+        this.width = 0;
+        this.height = 0;
+        this.rgba = [];
+    }
+}
+exports.PhotoSamples = PhotoSamples;
+/** Encode a 16x16 quantized silhouette alpha grid (256 hex chars) so pure scene rendering knows real empty space around ears/head. */
+function encodeDepthGrid(subject) {
+    if (!subject.width || !subject.height || subject.rgba.length < subject.width * subject.height * 4)
+        return '';
+    let out = '';
+    for (let r = 0; r < 16; r++)
+        for (let c = 0; c < 16; c++) {
+            let sum = 0, count = 0;
+            for (let sy = 0; sy < 2; sy++)
+                for (let sx = 0; sx < 2; sx++) {
+                    const px = Math.min(subject.width - 1, Math.floor((c + (sx + .5) / 2) / 16 * subject.width));
+                    const py = Math.min(subject.height - 1, Math.floor((r + (sy + .5) / 2) / 16 * subject.height));
+                    sum += (subject.rgba[(py * subject.width + px) * 4 + 3] ?? 0) / 255;
+                    count++;
+                }
+            const nibble = Math.max(0, Math.min(15, Math.round(sum / count * 15)));
+            out += nibble.toString(16);
+        }
+    return out;
+}
+exports.encodeDepthGrid = encodeDepthGrid;
+function sampleDepthGrid(grid, u, v) {
+    if (u < 0 || u >= 1 || v < 0 || v >= 1)
+        return 0;
+    const col = Math.min(15, Math.floor(u * 16)), row = Math.min(15, Math.floor(v * 16));
+    return parseInt(grid.charAt(row * 16 + col), 16) / 15;
+}
+/** Pixel-silhouette safety when depthGrid is present; conservative bounding-box fallback for legacy saved cards. */
 function photoClockDepthAllowed(card) {
     const photo = card.elements.find(e => e.kind === 'image' && !!e.src), t = card.template;
     if (!photo || !t || !t.depth || !photo.depthEnabled || !photo.depthForeground)
@@ -860,26 +956,45 @@ function photoClockDepthAllowed(card) {
     const frame = portraitPhotoFrame(card, photo), front = t.photoMode !== 'photo' ? frame : (0, TemplatePhotoGeometry_1.templateSubjectBox)(photo, frame);
     const clock = isPortraitEnsemble(id) ? portraitEnsembleClockBox(wide) : photoClockLayout(300, sceneH, t.clockPosition ?? 'top', id);
     const rows = clock.stacked ? 2 : 1, columns = clock.stacked ? 2 : 5;
-    let totalRatio = 0;
+    const grid = t.depthGrid && t.depthGrid.length === 256 ? t.depthGrid : '';
+    if (grid.length === 256) {
+        let totalAlpha = 0;
+        for (let row = 0; row < rows; row++)
+            for (let col = 0; col < columns; col++) {
+                const x = clock.x + col * clock.w / columns, y = clock.y + row * clock.size * 1.04, w = clock.w / columns, h = clock.size;
+                let cellAlpha = 0;
+                for (let sy = 0; sy < 4; sy++)
+                    for (let sx = 0; sx < 4; sx++) {
+                        const px = x + (sx + .5) / 4 * w, py = y + (sy + .5) / 4 * h;
+                        cellAlpha += sampleDepthGrid(grid, (px - front.x) / Math.max(1, front.w), (py - front.y) / Math.max(1, front.h));
+                    }
+                const ratio = cellAlpha / 16;
+                if (ratio > .60)
+                    return false;
+                totalAlpha += ratio;
+            }
+        return totalAlpha / (rows * columns) <= .46;
+    }
+    let totalBox = 0;
     for (let row = 0; row < rows; row++)
         for (let col = 0; col < columns; col++) {
             const x = clock.x + col * clock.w / columns, y = clock.y + row * clock.size * 1.04, w = clock.w / columns, h = clock.size;
             const overlapW = Math.max(0, Math.min(x + w, front.x + front.w) - Math.max(x, front.x));
             const overlapH = Math.max(0, Math.min(y + h, front.y + front.h) - Math.max(y, front.y));
-            const ratio = overlapW * overlapH / Math.max(1, w * h);
-            if (ratio > .45)
+            const ratio = overlapW * overlapH / (w * h);
+            if (ratio > .38)
                 return false;
-            totalRatio += ratio;
+            totalBox += ratio;
         }
-    return totalRatio / (rows * columns) <= .38;
+    return totalBox / (rows * columns) <= .32;
 }
 exports.photoClockDepthAllowed = photoClockDepthAllowed;
 function portraitEnsembleClockBox(wide) {
     const out = new PhotoClockLayout();
     out.x = wide ? 18 : 20;
-    out.y = wide ? 42 : 46;
+    out.y = wide ? 40 : 44;
     out.w = wide ? 146 : 260;
-    out.size = wide ? 58 : 78;
+    out.size = wide ? 56 : 78;
     out.h = out.size * 1.16;
     out.stacked = false;
     return out;
@@ -955,14 +1070,6 @@ class PhotoCameraGesture {
     }
 }
 exports.PhotoCameraGesture = PhotoCameraGesture;
-class PhotoSamples {
-    constructor() {
-        this.width = 0;
-        this.height = 0;
-        this.rgba = [];
-    }
-}
-exports.PhotoSamples = PhotoSamples;
 class PhotoClockRecommendation {
     constructor() {
         this.position = 'top';
@@ -1004,31 +1111,29 @@ function recommendPhotoClock(card, subject, original, background) {
     return result;
 }
 exports.recommendPhotoClock = recommendPhotoClock;
-/** Gently nudges camera offset (including atmospheric top headroom for close-up portraits) so 3D depth activates naturally. */
+/** Finds the best edge-to-edge camera framing (zero artificial ceiling) where the subject silhouette gently overlaps time. */
 function autoFramePhotoDepth(card) {
     const photo = card.elements.find(e => e.kind === 'image' && !!e.src), t = card.template;
     if (!photo || !t || !photo.depthEnabled || !photo.depthForeground || t.photoMode !== 'photo')
         return false;
-    if (photoClockDepthAllowed(card))
-        return true;
     const region = photoControlRegion(card), origin = (0, CardTemplate_1.newCardTemplate)(t.id);
     origin.zoom = Math.max(1, t.zoom);
     const base = (0, TemplatePhotoGeometry_1.templatePhotoBox)(photo, origin, region.w, region.h, true);
-    const my = Math.max(0, (base.h - region.h) / 2 / region.h), maxY = my + .35;
+    const my = Math.max(0, (base.h - region.h) / 2 / region.h);
     const candidates = ['top', 'top-left', 'top-right', 'bottom', 'bottom-left', 'bottom-right'];
+    // Prefer top full-bleed framing near the upper edge of the real photograph (+my) so head/ears gently overlap top digits.
     for (const pos of candidates) {
         const prevPos = t.clockPosition, prevY = t.offsetY;
         t.clockPosition = pos;
-        for (let step = 0; step <= 20; step++) {
-            const frac = step / 20;
-            t.offsetY = -my + (my + maxY) * frac;
+        for (let step = 16; step >= 0; step--) {
+            t.offsetY = -my + 2 * my * (step / 16);
             if (photoClockDepthAllowed(card))
                 return true;
         }
         t.clockPosition = prevPos;
         t.offsetY = prevY;
     }
-    return false;
+    return photoClockDepthAllowed(card);
 }
 exports.autoFramePhotoDepth = autoFramePhotoDepth;
 
@@ -1628,18 +1733,18 @@ exports.compositionLayout = exports.compositionColors = exports.compositionOwner
 exports.COMPOSITIONS = [
     { id: 'mix-nightstand', revision: 1, name: '床头夜光', slots: [
             { id: 'face-night-clock', kind: 'clock', role: '主时间', x: 0, y: 0, w: 300, h: 300, primary: true },
-            { id: 'face-night-agenda', kind: 'agenda', role: '夜间日程', x: 24, y: 170, w: 252, h: 60, primary: false },
-            { id: 'face-night-battery', kind: 'battery', role: '充电与电量', x: 24, y: 242, w: 252, h: 36, primary: false }
+            { id: 'face-night-agenda', kind: 'agenda', role: '夜间日程', x: 20, y: 162, w: 260, h: 66, primary: false },
+            { id: 'face-night-battery', kind: 'battery', role: '充电与电量', x: 20, y: 238, w: 260, h: 42, primary: false }
         ] },
     { id: 'mix-duo', revision: 1, name: '双栏看板', slots: [
             { id: 'face-duo-clock', kind: 'clock', role: '主时间', x: 0, y: 0, w: 300, h: 300, primary: true },
-            { id: 'face-duo-countdown', kind: 'countdown', role: '倒数日', x: 22, y: 136, w: 108, h: 142, primary: false },
-            { id: 'face-duo-calendar', kind: 'calendar', role: '当月日历', x: 142, y: 136, w: 138, h: 142, primary: false }
+            { id: 'face-duo-countdown', kind: 'countdown', role: '倒数日', x: 20, y: 144, w: 112, h: 136, primary: false },
+            { id: 'face-duo-calendar', kind: 'calendar', role: '当月日历', x: 144, y: 144, w: 136, h: 136, primary: false }
         ] },
     { id: 'mix-portrait', revision: 1, name: '人物画报', slots: [
             { id: 'face-portrait-clock', kind: 'clock', role: '景深时间与照片', x: 0, y: 0, w: 300, h: 300, primary: true },
-            { id: 'face-portrait-date', kind: 'date', role: '刊头日期', x: 22, y: 18, w: 256, h: 22, primary: false },
-            { id: 'face-portrait-agenda', kind: 'agenda', role: '底部日程', x: 22, y: 246, w: 256, h: 36, primary: false }
+            { id: 'face-portrait-date', kind: 'date', role: '刊头日期', x: 24, y: 18, w: 252, h: 20, primary: false },
+            { id: 'face-portrait-agenda', kind: 'agenda', role: '底部日程', x: 24, y: 238, w: 252, h: 44, primary: false }
         ] },
     { id: 'mix-standby', revision: 1, name: '桌边', slots: [
             { id: 'face-desk-clock', kind: 'clock', role: '主时间', x: 0, y: 0, w: 300, h: 300, primary: true },
@@ -1686,11 +1791,11 @@ function compositionColors(id, palette) {
     if (palette === 'ink')
         return ['#131A1E', '#F1EDE4', '#B9D889'];
     if (id === 'mix-nightstand')
-        return ['#0D0F12', '#FF643B', '#FF9F47'];
+        return ['#060709', '#FF4D2E', '#FF9538'];
     if (id === 'mix-duo')
-        return ['#181D26', '#F4F0E6', '#5F8FF2'];
+        return ['#0C0E12', '#F5F2EA', '#FF6B2C'];
     if (id === 'mix-portrait')
-        return ['#242C28', '#F6F2E9', '#DF9D67'];
+        return ['#162230', '#F7F4EC', '#E59560'];
     if (id === 'mix-modular')
         return ['#111B22', '#F5F0E5', '#BBDD88'];
     if (id === 'mix-travel')
@@ -1710,7 +1815,7 @@ function compositionLayout(face, aspect) {
     if (!output.length)
         return { width: 300, height: 150, slots: [] };
     output[0].h = 150;
-    const boxes = face.id === 'mix-nightstand' ? [[178, 18, 104, 70], [178, 102, 104, 32]] : face.id === 'mix-duo' ? [[18, 108, 134, 28], [166, 16, 116, 118]] : face.id === 'mix-portrait' ? [[18, 16, 146, 20], [18, 108, 146, 28]] : face.id === 'mix-standby' ? [[176, 16, 104, 120]] : face.id === 'mix-modular' ? [[180, 18, 100, 67], [180, 103, 100, 30]] : face.id === 'mix-study' ? [[156, 18, 124, 88], [18, 119, 262, 18]] : face.id === 'mix-travel' ? [[174, 46, 104, 80]] : face.id === 'mix-memory' ? [[18, 14, 130, 22], [18, 128, 130, 12]] : [];
+    const boxes = face.id === 'mix-nightstand' ? [[174, 16, 110, 72], [174, 98, 110, 36]] : face.id === 'mix-duo' ? [[160, 14, 122, 24], [160, 44, 122, 92]] : face.id === 'mix-portrait' ? [[18, 14, 148, 18], [18, 102, 148, 34]] : face.id === 'mix-standby' ? [[176, 16, 104, 120]] : face.id === 'mix-modular' ? [[180, 18, 100, 67], [180, 103, 100, 30]] : face.id === 'mix-study' ? [[156, 18, 124, 88], [18, 119, 262, 18]] : face.id === 'mix-travel' ? [[174, 46, 104, 80]] : face.id === 'mix-memory' ? [[18, 14, 130, 22], [18, 128, 130, 12]] : [];
     if (boxes.length !== output.length - 1)
         return { width: 300, height: 150, slots: [] };
     boxes.forEach((b, i) => { output[i + 1].x = b[0]; output[i + 1].y = b[1]; output[i + 1].w = b[2]; output[i + 1].h = b[3]; });
@@ -1834,12 +1939,12 @@ function normalizeCardTemplate(raw) {
         return undefined;
     const definition = templateDefinition(raw.id);
     const sources = definition.kind === 'ensemble' ? definition.sources.slice(1).map((k, index) => { const cap = raw.sources?.[index]; return cap?.k === k ? JSON.parse(JSON.stringify(cap)) : { k: k }; }) : undefined;
-    return { freePlacement: normalizeTemplatePlacement(raw.freePlacement), clockPosition: ['top-left', 'top', 'top-right', 'bottom-left', 'bottom', 'bottom-right'].includes(raw.clockPosition ?? '') ? raw.clockPosition : 'top', clockAuto: raw.clockAuto === true, clockInk: ['#FFFFFF', '#202222'].includes(raw.clockInk ?? '') ? raw.clockInk : '', photoFraming: raw.photoFraming === 'cover' ? 'cover' : 'fit', photoMode: raw.photoMode === 'photo' ? 'photo' : 'subject', background: raw.background === 'smart' ? 'smart' : 'template', sources: sources, version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) };
+    return { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: typeof raw.depthGrid === 'string' && /^[0-9a-f]{256}$/i.test(raw.depthGrid) ? raw.depthGrid.toLowerCase() : undefined, clockPosition: ['top-left', 'top', 'top-right', 'bottom-left', 'bottom', 'bottom-right'].includes(raw.clockPosition ?? '') ? raw.clockPosition : 'top', clockAuto: raw.clockAuto === true, clockInk: ['#FFFFFF', '#202222'].includes(raw.clockInk ?? '') ? raw.clockInk : '', photoFraming: raw.photoFraming === 'cover' ? 'cover' : 'fit', photoMode: raw.photoMode === 'photo' ? 'photo' : 'subject', background: raw.background === 'smart' ? 'smart' : 'template', sources: sources, version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) };
 }
 exports.normalizeCardTemplate = normalizeCardTemplate;
-function newCardTemplate(id) { return { photoMode: 'subject', background: 'template', version: 1, id, palette: '', fill: false, depth: true, zoom: 1, offsetX: 0, offsetY: 0 }; }
+function newCardTemplate(id) { const cover = id === 'portrait-magazine' || id === 'mix-portrait'; return { photoMode: cover ? 'photo' : 'subject', photoFraming: cover ? 'cover' : 'fit', background: 'template', version: 1, id, palette: '', fill: false, depth: true, zoom: 1, offsetX: 0, offsetY: 0 }; }
 exports.newCardTemplate = newCardTemplate;
-function copyCardTemplate(raw, includeSources = true) { return raw ? { freePlacement: normalizeTemplatePlacement(raw.freePlacement), clockPosition: raw.clockPosition, clockAuto: raw.clockAuto, clockInk: raw.clockInk, photoFraming: raw.photoFraming, photoMode: raw.photoMode, background: raw.background, sources: includeSources && raw.sources ? JSON.parse(JSON.stringify(raw.sources)) : undefined, version: raw.version, id: raw.id, palette: raw.palette, fill: raw.fill, depth: raw.depth, zoom: raw.zoom, offsetX: raw.offsetX, offsetY: raw.offsetY } : undefined; }
+function copyCardTemplate(raw, includeSources = true) { return raw ? { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: raw.depthGrid, clockPosition: raw.clockPosition, clockAuto: raw.clockAuto, clockInk: raw.clockInk, photoFraming: raw.photoFraming, photoMode: raw.photoMode, background: raw.background, sources: includeSources && raw.sources ? JSON.parse(JSON.stringify(raw.sources)) : undefined, version: raw.version, id: raw.id, palette: raw.palette, fill: raw.fill, depth: raw.depth, zoom: raw.zoom, offsetX: raw.offsetX, offsetY: raw.offsetY } : undefined; }
 exports.copyCardTemplate = copyCardTemplate;
 
 },
@@ -2750,6 +2855,13 @@ class TemplateMark {
         this.r = 0;
         this.color = '#222823';
         this.end = '';
+        this.radial = false;
+        this.fx = 0.5;
+        this.fy = 0.5;
+        this.shadowBlur = 0;
+        this.shadowY = 0;
+        this.shadowColor = '';
+        this.path = '';
         this.angle = 0;
         this.opacity = 1;
         this.text = '';
@@ -2789,6 +2901,13 @@ function copyTemplateMark(source) {
     mark.r = source.r;
     mark.color = source.color;
     mark.end = source.end;
+    mark.radial = source.radial;
+    mark.fx = source.fx;
+    mark.fy = source.fy;
+    mark.shadowBlur = source.shadowBlur;
+    mark.shadowY = source.shadowY;
+    mark.shadowColor = source.shadowColor;
+    mark.path = source.path;
     mark.angle = source.angle;
     mark.opacity = source.opacity;
     mark.text = source.text;
@@ -2808,11 +2927,275 @@ function copyTemplateMark(source) {
 exports.copyTemplateMark = copyTemplateMark;
 
 },
+"TemplateHorology":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.drawTactileTurntable = exports.drawNumeralsDuoPair = exports.drawAppleWatchHands = void 0;
+const TemplateSceneTypes_1 = require("./TemplateSceneTypes");
+function push(s, kind, x, y, w, h, color, r = 0) {
+    const m = new TemplateSceneTypes_1.TemplateMark();
+    m.kind = kind;
+    m.x = x;
+    m.y = y;
+    m.w = w;
+    m.h = h;
+    m.color = color;
+    m.r = r;
+    s.marks.push(m);
+    return m;
+}
+function pushArc(s, cx, cy, r, start, sweep, color, stroke) {
+    const m = push(s, 'arc', cx, cy, r * 2, r * 2, color, r);
+    m.start = start;
+    m.sweep = sweep;
+    m.stroke = stroke;
+    return m;
+}
+/** Authentic Apple Watch 2-stage rounded-pill lume hands + 3-ring machined center pinion with cast shadows. */
+function drawAppleWatchHands(s, cx, cy, hour, minute, chassis, lume, jewel, scale = 1) {
+    const seg = (deg, r0, r1, width, col, blur = 0, sy = 0) => {
+        const rad = deg * Math.PI / 180;
+        const m = push(s, 'line', cx + Math.sin(rad) * r0, cy - Math.cos(rad) * r0, cx + Math.sin(rad) * r1, cy - Math.cos(rad) * r1, col);
+        m.stroke = width;
+        if (blur > 0) {
+            m.shadowBlur = blur;
+            m.shadowY = sy;
+            m.shadowColor = '#00000070';
+        }
+    };
+    const degH = (hour % 12) * 30 + minute / 2, degM = minute * 6;
+    // Hour hand: thin stem + wider rounded capsule blade + inset Super-LumiNova pill
+    seg(degH, 0, 16 * scale, 2.6 * scale, chassis, 3.5 * scale, 1.8 * scale);
+    seg(degH, 14.5 * scale, 60 * scale, 8.2 * scale, chassis, 5.5 * scale, 2.6 * scale);
+    seg(degH, 18.2 * scale, 56.3 * scale, 4.0 * scale, lume);
+    // Minute hand: thin stem + long rounded capsule blade + inset Super-LumiNova pill
+    seg(degM, 0, 16 * scale, 2.4 * scale, chassis, 3.5 * scale, 1.8 * scale);
+    seg(degM, 14.5 * scale, 95 * scale, 6.6 * scale, chassis, 6.5 * scale, 3.2 * scale);
+    seg(degM, 18.2 * scale, 91.3 * scale, 3.0 * scale, lume);
+    // 3-part machined pinion
+    const boss = push(s, 'circle', cx - 5.4 * scale, cy - 5.4 * scale, 10.8 * scale, 10.8 * scale, chassis);
+    boss.shadowBlur = 3 * scale;
+    boss.shadowY = 1.2 * scale;
+    boss.shadowColor = '#00000066';
+    push(s, 'circle', cx - 3.4 * scale, cy - 3.4 * scale, 6.8 * scale, 6.8 * scale, jewel);
+    push(s, 'circle', cx - 1.4 * scale, cy - 1.4 * scale, 2.8 * scale, 2.8 * scale, '#0B0D12');
+}
+exports.drawAppleWatchHands = drawAppleWatchHands;
+function mapDuoCmd(cmd, ox, oy, sx, sy) {
+    let axis = 0;
+    return cmd.replace(/[MLQCZ]|-?\d+(?:\.\d+)?/g, (tok) => {
+        if (/^[MLQCZ]$/.test(tok)) {
+            axis = 0;
+            return tok;
+        }
+        const v = Number(tok);
+        const mapped = axis % 2 === 0 ? ox + v * sx : oy + v * sy;
+        axis++;
+        return String(Math.round(mapped * 100) / 100);
+    });
+}
+function duoContours(digit) {
+    if (digit === '0')
+        return [
+            'M 47 4 L 47 26 Q 34 26 34 40 L 34 60 Q 34 74 47 74 L 47 96 Q 8 96 8 58 L 8 42 Q 8 4 47 4 Z',
+            'M 53 4 Q 92 4 92 42 L 92 58 Q 92 96 53 96 L 53 74 Q 66 74 66 60 L 66 40 Q 66 26 53 26 Z'
+        ];
+    if (digit === '1')
+        return [
+            'M 16 25 L 44 4 L 44 30 L 16 48 Z',
+            'M 50 4 L 78 4 L 78 96 L 50 96 Z'
+        ];
+    if (digit === '2')
+        return [
+            'M 10 35 Q 10 4 50 4 Q 92 4 92 34 Q 92 54 54 67 L 14 67 L 54 44 Q 65 38 65 31 Q 65 24 50 24 Q 36 24 36 35 Z',
+            'M 10 73 L 92 73 L 92 96 L 10 96 Z'
+        ];
+    if (digit === '3')
+        return [
+            'M 12 24 Q 18 4 52 4 Q 90 4 90 29 Q 90 47 64 48 L 36 48 L 36 33 L 54 33 Q 64 33 64 27 Q 64 21 50 21 Q 37 21 34 28 Z',
+            'M 36 53 L 65 53 Q 92 54 92 73 Q 92 96 51 96 Q 16 96 10 75 L 34 71 Q 37 79 51 79 Q 65 79 65 72 Q 65 66 53 66 L 36 66 Z'
+        ];
+    if (digit === '4')
+        return [
+            'M 52 4 L 52 34 L 33 56 L 52 56 L 52 76 L 8 76 L 8 56 Z',
+            'M 58 4 L 84 4 L 84 56 L 93 56 L 93 76 L 84 76 L 84 96 L 58 96 Z'
+        ];
+    if (digit === '5')
+        return [
+            'M 12 4 L 88 4 L 88 26 L 38 26 L 38 42 L 12 46 Z',
+            'M 12 52 Q 32 42 55 42 Q 92 42 92 69 Q 92 96 50 96 Q 16 96 10 74 L 35 70 Q 39 78 51 78 Q 65 78 65 69 Q 65 60 49 60 Q 34 60 22 66 Z'
+        ];
+    if (digit === '6')
+        return [
+            'M 78 6 L 50 40 Q 34 58 34 68 Q 34 80 48 80 L 48 96 Q 8 96 8 63 Q 8 42 29 19 L 44 4 Z',
+            'M 54 40 Q 92 40 92 68 Q 92 96 54 96 L 54 76 Q 66 76 66 68 Q 66 59 54 59 Z'
+        ];
+    if (digit === '7')
+        return [
+            'M 8 4 L 92 4 L 92 27 L 8 27 Z',
+            'M 58 33 L 90 33 L 54 96 L 24 96 Z'
+        ];
+    if (digit === '8')
+        return [
+            'M 47 4 L 47 21 Q 37 21 37 26 Q 37 31 47 31 L 47 47 Q 13 47 13 26 Q 13 4 47 4 Z',
+            'M 53 4 Q 87 4 87 26 Q 87 47 53 47 L 53 31 Q 63 31 63 26 Q 63 21 53 21 Z',
+            'M 47 52 L 47 68 Q 35 68 35 74 Q 35 80 47 80 L 47 96 Q 8 96 8 74 Q 8 52 47 52 Z',
+            'M 53 52 Q 92 52 92 74 Q 92 96 53 96 L 53 80 Q 65 80 65 74 Q 65 68 53 68 Z'
+        ];
+    return [
+        'M 46 4 L 46 24 Q 34 24 34 32 Q 34 41 46 41 L 46 60 Q 8 60 8 32 Q 8 4 46 4 Z',
+        'M 52 4 Q 92 4 92 37 Q 92 58 71 81 L 56 96 L 22 94 L 50 60 Q 66 42 66 32 Q 66 20 52 20 Z'
+    ];
+}
+/** Sculptural Apple Watch Numerals Duo glyph: true transparent hollow neon-enamel outline or solid luminous block. */
+function drawNumeralsDuoPair(s, pair, x, y, digitW, digitH, gap, color, _bg, hollow, glowColor = '') {
+    const chars = [pair.charAt(0) || '0', pair.charAt(1) || '0'];
+    chars.forEach((ch, idx) => {
+        const ox = x + idx * (digitW + gap), sx = digitW / 100, sy = digitH / 100;
+        const paths = duoContours(ch);
+        paths.forEach((raw) => {
+            const d = mapDuoCmd(raw, ox, y, sx, sy);
+            if (hollow) {
+                const tint = push(s, 'path', 0, 0, 300, 300, color);
+                tint.path = d;
+                tint.opacity = 0.08;
+                const outline = push(s, 'path', 0, 0, 300, 300, color);
+                outline.path = d;
+                outline.stroke = 3.2;
+                if (glowColor) {
+                    outline.shadowBlur = 7;
+                    outline.shadowY = 0;
+                    outline.shadowColor = glowColor;
+                }
+            }
+            else {
+                const solid = push(s, 'path', 0, 0, 300, 300, color);
+                solid.path = d;
+                if (glowColor) {
+                    solid.shadowBlur = 10;
+                    solid.shadowY = 2;
+                    solid.shadowColor = glowColor;
+                }
+            }
+        });
+    });
+}
+exports.drawNumeralsDuoPair = drawNumeralsDuoPair;
+/** Conical specular vinyl reflections + micro-grooves + machined S-curved Braun/Technics tonearm. */
+function drawTactileTurntable(s, cover, title, artist, ink, accent, darkDeck) {
+    // Subtle recessed platter well
+    const well = push(s, 'circle', 107, 30, 160, 160, darkDeck ? '#090A0C' : '#DDD8CC');
+    well.opacity = darkDeck ? 0.65 : 0.7;
+    // Vinyl LP disc with physical drop shadow
+    const lp = push(s, 'circle', 112, 35, 150, 150, '#121316');
+    lp.shadowBlur = 12;
+    lp.shadowY = 5;
+    lp.shadowColor = '#00000048';
+    // Opposing anisotropic specular light wedges across the lacquer grooves (cx=187, cy=110, r=74)
+    const wedge1 = push(s, 'path', 0, 0, 300, 300, '#FFFFFF');
+    wedge1.path = 'M 187 110 L 232 51 Q 250 68 256 91 Z';
+    wedge1.opacity = 0.085;
+    const wedge2 = push(s, 'path', 0, 0, 300, 300, '#FFFFFF');
+    wedge2.path = 'M 187 110 L 142 169 Q 124 152 118 129 Z';
+    wedge2.opacity = 0.085;
+    const core1 = push(s, 'path', 0, 0, 300, 300, '#FFFFFF');
+    core1.path = 'M 187 110 L 239 59 Q 246 67 250 77 Z';
+    core1.opacity = 0.11;
+    // Concentric micro-grooves
+    for (let i = 0; i < 13; i++) {
+        const g = pushArc(s, 187, 110, 29 + i * 3.3, 0, 360, '#FFFFFF', 0.35);
+        g.opacity = i % 3 === 0 ? 0.14 : 0.06;
+    }
+    // Pressed vinyl center label + stamper ring + chrome spindle
+    push(s, 'circle', 165, 88, 44, 44, accent);
+    const ring = pushArc(s, 187, 110, 14, 0, 360, '#000000', 0.6);
+    ring.opacity = 0.22;
+    push(s, 'circle', 183.2, 106.2, 7.6, 7.6, '#EAE6DC');
+    push(s, 'circle', 185.6, 108.6, 2.8, 2.8, '#181A1D');
+    // Machined gimbal & S-curved aluminum tonearm
+    const gimOuter = push(s, 'circle', 250, 28, 22, 22, darkDeck ? '#2D3036' : '#D5D1C7');
+    gimOuter.shadowBlur = 4;
+    gimOuter.shadowY = 2;
+    gimOuter.shadowColor = '#00000038';
+    push(s, 'circle', 254, 32, 14, 14, '#23252A');
+    const cw = push(s, 'line', 261, 39, 263, 22, darkDeck ? '#8A8E96' : '#666970');
+    cw.stroke = 6.2;
+    const arm = push(s, 'path', 0, 0, 300, 300, darkDeck ? '#C8CCD4' : '#8C8F96');
+    arm.path = 'M 261 39 C 263 76 248 110 251 147';
+    arm.stroke = 2.8;
+    arm.shadowBlur = 4;
+    arm.shadowY = 2.5;
+    arm.shadowColor = '#00000045';
+    const armHi = push(s, 'path', 0, 0, 300, 300, '#FFFFFF');
+    armHi.path = 'M 261 39 C 263 76 248 110 251 147';
+    armHi.stroke = 0.9;
+    armHi.opacity = 0.65;
+    const shell = push(s, 'line', 251, 145, 243, 161, '#25272C');
+    shell.stroke = 6.2;
+    shell.shadowBlur = 3;
+    shell.shadowY = 2;
+    shell.shadowColor = '#00000045';
+    const cart = push(s, 'line', 245, 157, 242, 163, accent);
+    cart.stroke = 2.8;
+    push(s, 'circle', 258, 36, 6, 6, '#E4E2DC');
+    // Glowing Braun power indicator
+    const ledGlow = push(s, 'circle', 255, 181, 13, 13, accent);
+    ledGlow.opacity = 0.24;
+    push(s, 'circle', 258.5, 184.5, 6, 6, accent);
+    // Elevated physical album sleeve (x=20, y=32, w=154, h=154, r=12)
+    const cast = push(s, 'rect', 20, 32, 154, 154, darkDeck ? '#23262C' : '#E5DFD2', 12);
+    cast.shadowBlur = 18;
+    cast.shadowY = 8;
+    cast.shadowColor = '#0000004A';
+    if (cover) {
+        const img = push(s, 'image', 20, 32, 154, 154, ink);
+        img.src = cover;
+        img.layer = 1;
+        img.r = 12;
+    }
+    else {
+        // Curated Blue-Note / Bauhaus minimalist sleeve art when unconfigured
+        const artBg = push(s, 'rect', 20, 32, 154, 154, '#1B263B', 12);
+        artBg.end = '#0D1321';
+        const orb = push(s, 'rect', 42, 54, 110, 110, accent, 55);
+        orb.end = '#F4D58D00';
+        orb.radial = true;
+        orb.fx = 0.35;
+        orb.fy = 0.35;
+        orb.opacity = 0.88;
+        const ringArt = pushArc(s, 97, 109, 44, 0, 360, '#F6F2E9', 0.8);
+        ringArt.opacity = 0.32;
+        const cap = push(s, 'text', 32, 158, 130, 18, '#F6F2E9');
+        cap.text = '轻点选择封面';
+        cap.size = 11;
+        cap.weight = 500;
+        cap.align = 'center';
+        cap.opacity = 0.78;
+    }
+    const rim = push(s, 'rect', 20.5, 32.5, 153, 153, '#FFFFFF', 12);
+    rim.stroke = 0.7;
+    rim.opacity = 0.28;
+    rim.layer = 2;
+    const tMark = push(s, 'text', 22, 224, 256, 26, ink);
+    tMark.text = (title || '晚间黑胶电台').trim().replace(/\s+/g, ' ');
+    tMark.size = 19;
+    tMark.weight = 600;
+    const aMark = push(s, 'text', 22, 255, 256, 18, ink);
+    aMark.text = (artist || '本地专辑黑胶轮播').trim().replace(/\s+/g, ' ');
+    aMark.size = 12;
+    aMark.weight = 400;
+    aMark.opacity = 0.56;
+}
+exports.drawTactileTurntable = drawTactileTurntable;
+
+},
 "CompositionScene":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.compositionScene = void 0;
 const TemplateSceneTypes_1 = require("./TemplateSceneTypes");
+const TemplateGeometry_1 = require("./TemplateGeometry");
+const TemplateHorology_1 = require("./TemplateHorology");
 const CompositionCatalog_1 = require("./CompositionCatalog");
 const CompositionCatalog_2 = require("./CompositionCatalog");
 const CardTemplate_1 = require("./CardTemplate");
@@ -2855,6 +3238,11 @@ function compositionScene(card, tick) {
                     m.w = slot.x + m.w * scale;
                     m.h = slot.y + m.h * scale;
                 }
+                else if (m.kind === 'path') {
+                    m.path = (0, TemplateGeometry_1.offsetTemplatePath)(m.path, slot.x, slot.y, scale);
+                    m.w *= scale;
+                    m.h *= scale;
+                }
                 else {
                     m.w *= scale;
                     m.h *= scale;
@@ -2862,6 +3250,8 @@ function compositionScene(card, tick) {
                 m.r *= scale;
                 m.size *= scale;
                 m.stroke *= scale;
+                m.shadowBlur *= scale;
+                m.shadowY *= scale;
                 out.marks.push(m);
             }
         });
@@ -3012,78 +3402,134 @@ function compositionScene(card, tick) {
         text(lunar.year + ' · ' + lunar.date, 0, 0, Math.min(16, H / 1.2), 300).layer = 2;
     }
     else if (id === 'face-night-clock') {
-        if (!wide) {
-            for (let i = 0; i < 30; i++) {
-                const active = i <= Math.floor(min / 2);
-                const d = mark('circle', 24 + i * 8.6, 18, 3.2, 3.2, active ? s.accent : s.ink);
-                d.opacity = active ? .92 : .18;
-            }
-        }
-        const head = text(date + ' · ' + week, wide ? 18 : 24, wide ? 18 : 32, wide ? 12 : 13, wide ? 148 : 252);
-        head.opacity = .78;
-        text(hh + ':' + mm, wide ? 16 : 20, wide ? 44 : 56, wide ? 68 : 90, wide ? 152 : 260, 'left', 'digits');
+        const bloom = rect(0, 0, wide ? 196 : 300, wide ? 150 : 210, s.ink + '24', 0);
+        bloom.end = s.background + '00';
+        bloom.radial = true;
+        bloom.fx = wide ? 0.36 : 0.48;
+        bloom.fy = wide ? 0.52 : 0.42;
+        const head = text(date + ' · ' + week, wide ? 18 : 22, wide ? 18 : 22, wide ? 11.5 : 13, wide ? 148 : 256);
+        head.weight = 600;
+        head.color = s.accent;
+        head.opacity = .9;
+        const main = text(hh + ':' + mm, wide ? 16 : 20, wide ? 40 : 48, wide ? 64 : 90, wide ? 152 : 260, 'left', 'sans-serif');
+        main.weight = 700;
+        main.shadowBlur = 14;
+        main.shadowY = 0;
+        main.shadowColor = s.ink + '68';
     }
     else if (id === 'face-night-agenda') {
+        const bar = rect(2, H > 120 ? 18 : 10, 4.5, H - (H > 120 ? 36 : 20), s.accent, 2.2);
+        bar.shadowBlur = 6;
+        bar.shadowColor = s.accent + '88';
         const event = (0, CapabilityData_1.agendaItems)(cap, tick)[0];
-        text(event ? (0, CapabilityData_1.eventWhen)(event, tick) : '夜间日程', 0, 0, H > 120 ? 28 : 15, 300).color = s.accent;
-        text(event?.title || '今晚暂无安排', 0, H > 120 ? 48 : 26, H > 120 ? 38 : 26, 300, 'left', 'sans-serif', H > 120 ? 2 : 1, H > 120 ? 108 : 34);
+        const when = text(event ? (0, CapabilityData_1.eventWhen)(event, tick) : '接下来', 18, H > 120 ? 16 : 8, H > 120 ? 24 : 13, 276);
+        when.color = s.accent;
+        when.weight = 600;
+        const title = text(event?.title || '今晚暂无日程', 18, H > 120 ? 56 : 30, H > 120 ? 34 : 22, 276, 'left', 'sans-serif', H > 120 ? 2 : 1, H > 120 ? 96 : 30);
+        title.weight = 600;
     }
     else if (id === 'face-night-battery') {
-        const value = Number.isFinite(cap.percent) && (cap.percent ?? -1) >= 0 ? Math.min(100, cap.percent) : null, label = value === null ? '—' : value + '%';
+        const value = Number.isFinite(cap.percent) && (cap.percent ?? -1) >= 0 ? Math.min(100, cap.percent) : null, label = value === null ? '—' : String(value);
         if (H > 65) {
-            text(cap.charging ? '充电中' : '电量', 0, 0, 26, 155).opacity = .74;
-            text(label, 160, 0, 34, 140, 'right', 'digits');
-            for (let i = 0; i < 10; i++) {
-                const on = value !== null && value > i * 10;
-                rect(i * 30, H - 18, 24, 14, on ? s.accent : s.ink, 4).opacity = on ? .95 : .16;
-            }
+            const r = Math.min(30, H * .34), cy = H / 2;
+            arc(38, cy, r, 0, 360, s.ink, 7).opacity = .2;
+            const ring = arc(38, cy, r, -90, Math.max(4, (value ?? 0) * 3.6), s.accent, 7);
+            ring.shadowBlur = 6;
+            ring.shadowColor = s.accent + '88';
+            const num = text(label + (value === null ? '' : '%'), 88, cy - 22, 38, 204, 'left', 'sans-serif');
+            num.weight = 700;
         }
         else {
-            for (let i = 0; i < 12; i++) {
-                const on = value !== null && value > i * (100 / 12);
-                rect(i * 15.5, 10, 11.5, 22, on ? s.accent : s.ink, 3).opacity = on ? .95 : .16;
-            }
-            text(label, 196, 4, 26, 104, 'right', 'digits');
+            const cy = H / 2, r = Math.min(16, H * .34);
+            arc(20, cy, r, 0, 360, s.ink, 4.4).opacity = .22;
+            const ring = arc(20, cy, r, -90, Math.max(4, (value ?? 0) * 3.6), s.accent, 4.4);
+            ring.shadowBlur = 5;
+            ring.shadowColor = s.accent + '88';
+            const st = text(cap.charging ? '正在充电' : '本机电量', 48, cy - 9, 15, 134);
+            st.weight = 500;
+            st.opacity = .84;
+            const pct = text(value === null ? '—' : value + '%', 190, cy - 13, 22, 106, 'right', 'sans-serif');
+            pct.weight = 700;
+            pct.color = s.accent;
         }
     }
     else if (id === 'face-duo-clock') {
-        text(date + ' · ' + week, wide ? 18 : 22, wide ? 18 : 20, wide ? 12 : 13, wide ? 136 : 256).opacity = .72;
-        text(hh + ':' + mm, wide ? 16 : 20, wide ? 40 : 42, wide ? 56 : 74, wide ? 140 : 260, 'left', 'digits');
+        const cx = wide ? 78 : 76, cy = wide ? 75 : 74, r = wide ? 58 : 52, hs = wide ? .54 : .48;
+        const glow = rect(cx - r - 12, cy - r - 12, (r + 12) * 2, (r + 12) * 2, s.ink + '14', r + 12);
+        glow.end = s.background + '00';
+        glow.radial = true;
+        for (let i = 0; i < 60; i++) {
+            const a = i * Math.PI / 30, major = i % 5 === 0, inner = r - (major ? 6.5 : 3);
+            const tk = mark('line', cx + Math.sin(a) * inner, cy - Math.cos(a) * inner, cx + Math.sin(a) * r, cy - Math.cos(a) * r, i === 0 ? s.accent : s.ink);
+            tk.stroke = major ? 1.5 : .55;
+            tk.opacity = major ? .9 : .32;
+        }
+        [[0, '12'], [3, '3'], [6, '6'], [9, '9']].forEach((pair) => {
+            const idx = pair[0], lbl = pair[1], a = idx * Math.PI / 6, nr = r * .71;
+            const n = text(lbl, cx + Math.sin(a) * nr - 14, cy - Math.cos(a) * nr - 7, wide ? 12.5 : 11.5, 28, 'center');
+            n.weight = 600;
+        });
+        const lightSurface = card.template?.palette === 'cream';
+        (0, TemplateHorology_1.drawAppleWatchHands)(s, cx, cy, hour, min, lightSurface ? '#2E343B' : '#DCDFE6', lightSurface ? '#FAF6EE' : '#FFFFFF', s.accent, hs);
+        if (!wide) {
+            const wk = text(date + ' · ' + week, 144, 34, 12.5, 136);
+            wk.weight = 600;
+            wk.color = s.accent;
+            const dg = text(hh + ':' + mm, 142, 56, 48, 138, 'left', 'sans-serif');
+            dg.weight = 700;
+        }
     }
     else if (id === 'face-duo-countdown') {
         const left = cap.date && (0, HolidayCalendar_1.validDay)(cap.date) ? (0, CapabilityCalendar_1.daysLeftOf)(cap.date, tick) : null, value = left === null ? '—' : String(Math.abs(left)), phase = left === null ? '天' : left < 0 ? '天前' : left === 0 ? '今天' : '天后';
         if (H > 150) {
-            rect(0, 0, 300, H, s.ink, 36).opacity = .06;
-            text(cap.title || '倒数日', 24, 26, 34, 252, 'left', 'sans-serif', 2, 86);
-            text(value, 24, 132, 128, 252, 'left', 'digits');
-            text(phase, 24, 314, 32, 252).color = s.accent;
+            const ttl = text(cap.title || '倒数日', 8, 14, 32, 284, 'left', 'sans-serif', 2, 82);
+            ttl.weight = 600;
+            ttl.opacity = .86;
+            const num = text(value, 8, 114, 124, 284, 'left', 'sans-serif');
+            num.weight = 700;
+            const ph = text(phase, 8, H - 52, 30, 284);
+            ph.color = s.accent;
+            ph.weight = 600;
         }
         else {
-            text(cap.title || '倒数日', 0, 12, 26, 148);
-            text(value, 152, 8, 34, 88, 'right', 'digits').color = s.accent;
-            text(phase, 244, 15, 22, 56).color = s.accent;
+            const ttl = text(cap.title || '倒数日', 0, 10, 26, 152);
+            ttl.weight = 600;
+            ttl.opacity = .82;
+            const num = text(value, 154, 6, 34, 86, 'right', 'sans-serif');
+            num.weight = 700;
+            num.color = s.accent;
+            const ph = text(phase, 244, 13, 22, 56);
+            ph.weight = 600;
+            ph.color = s.accent;
         }
     }
     else if (id === 'face-duo-calendar') {
-        rect(0, 0, 300, H, s.ink, 32).opacity = .06;
-        text((now.getMonth() + 1) + '月', 18, 16, 26, 160).color = s.accent;
-        ['日', '一', '二', '三', '四', '五', '六'].forEach((v, i) => { text(v, 13 + i * 39, 54, 18, 38, 'center').opacity = .52; });
+        const mTitle = text((now.getMonth() + 1) + '月', 6, 6, H > 260 ? 26 : 22, 160);
+        mTitle.color = s.accent;
+        mTitle.weight = 700;
+        const headY = H > 260 ? 44 : 36, startY = H > 260 ? 74 : 58, rowStep = Math.min(34, (H - startY - 4) / 6);
+        ['日', '一', '二', '三', '四', '五', '六'].forEach((v, i) => {
+            const wMark = text(v, 4 + i * 42, headY, H > 260 ? 17 : 15, 38, 'center');
+            wMark.weight = 600;
+            wMark.opacity = .48;
+        });
         (0, CapabilityCalendar_1.calendarCells)(now).forEach((d, i) => {
             if (!d)
                 return;
-            const col = i % 7, row = Math.floor(i / 7), x = 13 + col * 39, y = 86 + row * 34;
-            if (d === now.getDate())
-                rect(x + 2, y - 3, 34, 30, s.accent, 15);
-            const cell = text(String(d), x, y, 20, 38, 'center', 'digits');
+            const col = i % 7, row = Math.floor(i / 7), x = 4 + col * 42, y = startY + row * rowStep;
+            if (d === now.getDate()) {
+                const pill = rect(x + 4, y - 2, 30, Math.min(28, rowStep * .92), s.accent, 15);
+                pill.shadowBlur = 5;
+                pill.shadowColor = s.accent + '66';
+            }
+            const cell = text(String(d), x, y, Math.min(19, rowStep * .72), 38, 'center', 'sans-serif');
+            cell.weight = d === now.getDate() ? 700 : 500;
             if (d === now.getDate())
                 cell.color = accentInk(s.accent);
         });
     }
     else if (id === 'face-portrait-clock') {
         const photo = card.elements.find(e => e.kind === 'image' && e.src.length > 0), t = card.template;
-        const glow = rect(0, 0, 300, H, s.background);
-        glow.end = s.accent;
-        glow.opacity = .18;
         if (photo) {
             const tempCard = new CardSchema_1.FridgeCard();
             tempCard.w = 300;
@@ -3101,52 +3547,73 @@ function compositionScene(card, tick) {
                 const bg = image(photo.src, frame.x, frame.y, frame.w, frame.h);
                 bg.fit = t.photoFraming === 'cover' ? 'cover' : 'contain';
                 bg.layer = 1;
-                if (t.photoFraming === 'cover' && frame.y > .5) {
-                    const sky = rect(0, 0, 300, Math.min(H, frame.y + 1), s.background);
-                    sky.layer = 2;
-                    const mistY = Math.max(0, frame.y - 1), mistH = Math.min(48, Math.max(0, H - mistY));
-                    if (mistH > 1) {
-                        const mist = rect(0, mistY, 300, mistH, s.background);
-                        mist.end = s.background + '00';
-                        mist.layer = 2;
-                    }
-                }
                 if (subject && t.depth) {
                     const box = (0, TemplatePhotoGeometry_1.templateSubjectBox)(photo, frame), fg = image(photo.depthForeground, box.x, box.y, box.w, box.h);
                     fg.fit = 'contain';
                     fg.layer = safeDepth ? 3 : 1;
                 }
             }
-            const scrim = rect(0, H - (wide ? 54 : 82), 300, wide ? 54 : 82, '#0E121400');
-            scrim.end = '#0E1214AD';
+            const scrim = rect(0, H - (wide ? 62 : 96), 300, wide ? 62 : 96, '#080B1000');
+            scrim.end = '#080B10CC';
             scrim.layer = 2;
         }
         else {
-            rect(wide ? 178 : 78, wide ? 18 : 116, wide ? 104 : 144, wide ? 114 : 124, s.accent, 72).opacity = .22;
-            const hint = text('选择照片开启景深画报', wide ? 172 : 30, wide ? 66 : 168, wide ? 11 : 14, wide ? 116 : 240, 'center');
-            hint.opacity = .72;
+            const aurora1 = rect(0, 0, 300, H, '#2D5A88', 0);
+            aurora1.end = s.background + '00';
+            aurora1.radial = true;
+            aurora1.fx = 0.25;
+            aurora1.fy = 0.25;
+            const aurora2 = rect(0, 0, 300, H, s.accent + '88', 0);
+            aurora2.end = s.background + '00';
+            aurora2.radial = true;
+            aurora2.fx = 0.72;
+            aurora2.fy = 0.72;
+            const hint = text('轻点选图 · 景深画报', wide ? 168 : 30, wide ? 66 : 158, wide ? 11 : 13, wide ? 116 : 240, 'center');
+            hint.weight = 500;
+            hint.opacity = .74;
         }
         const ink = t.clockInk || (photo ? '#FFFFFF' : s.ink);
-        const clock = text(hh + ':' + mm, wide ? 18 : 20, wide ? 42 : 46, wide ? 58 : 78, wide ? 146 : 260, wide ? 'left' : 'center', 'digits');
+        const clock = text(hh + ':' + mm, wide ? 18 : 20, wide ? 36 : 40, wide ? 54 : 76, wide ? 148 : 260, wide ? 'left' : 'center', 'sans-serif');
+        clock.weight = 700;
         clock.layer = 2;
         clock.color = ink;
+        if (photo) {
+            clock.shadowBlur = 10;
+            clock.shadowY = 2;
+            clock.shadowColor = '#00000048';
+        }
     }
     else if (id === 'face-portrait-date') {
         const hasPhoto = card.elements.some(e => e.kind === 'image' && e.src.length > 0), ink = card.template?.clockInk || (hasPhoto ? '#FFFFFF' : s.ink);
-        const m = text(date + ' · ' + week, 0, 0, Math.min(20, H / 1.25), 300, H < 40 && card.w < 180 ? 'left' : 'center');
+        const m = text(date + ' · ' + week, 0, 0, Math.min(18, H / 1.2), 300, H < 36 && card.w < 180 ? 'left' : 'center');
+        m.weight = 600;
         m.layer = 2;
         m.color = ink;
-        m.opacity = .9;
+        m.opacity = .92;
+        if (hasPhoto) {
+            m.shadowBlur = 6;
+            m.shadowY = 1;
+            m.shadowColor = '#00000045';
+        }
     }
     else if (id === 'face-portrait-agenda') {
         const event = (0, CapabilityData_1.agendaItems)(cap, tick)[0], hasPhoto = card.elements.some(e => e.kind === 'image' && e.src.length > 0);
-        const when = text(event ? (0, CapabilityData_1.eventWhen)(event, tick) : '今日留白', 0, 0, Math.min(15, H * .36), 300);
+        const bar = rect(2, H * .14, 4, H * .72, hasPhoto ? '#FFCC8A' : s.accent, 2);
+        bar.layer = 2;
+        const when = text(event ? (0, CapabilityData_1.eventWhen)(event, tick) : '今日日程', 14, H * .10, Math.min(13, H * .28), 282);
+        when.weight = 600;
         when.layer = 2;
-        when.color = hasPhoto ? '#FFD29D' : s.accent;
-        const topY = Math.min(H * .45, H - 14);
-        const title = text(event?.title || '自在度过今天', 0, topY, Math.min(19, H * .43), 300, 'left', 'sans-serif', 1, Math.max(2, H - topY));
+        when.color = hasPhoto ? '#FFCC8A' : s.accent;
+        const topY = Math.min(H * .46, H - 14);
+        const title = text(event?.title || '自在度过今天', 14, topY, Math.min(17, H * .36), 282, 'left', 'sans-serif', 1, Math.max(2, H - topY - 2));
+        title.weight = 600;
         title.layer = 2;
         title.color = hasPhoto ? '#FFFFFF' : s.ink;
+        if (hasPhoto) {
+            title.shadowBlur = 6;
+            title.shadowY = 1;
+            title.shadowColor = '#00000055';
+        }
     }
     return s;
 }
@@ -6274,4 +6741,4 @@ exports.creationDimension = creationDimension;
 function creationAspect(dimension) { return dimension === '2*4' ? 2 : 1; }
 exports.creationAspect = creationAspect;
 
-}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"2ec084c05c26fc386ac29d0b6cc718d1450889876750dce4cce6c35d087594bc"};})(globalThis);
+}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"8a9389fc7ed90bec8b6e817ac24bb2c83056dd9b71d63c8aedb51c83ab8e98be"};})(globalThis);

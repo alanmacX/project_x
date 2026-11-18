@@ -16,9 +16,9 @@ import { CARD_TEMPLATES, TemplateDefinition, templateDefinition, copyCardTemplat
 import { makeTemplateCards } from '../model/TemplateFactory';
 import { cardCapabilities, replaceCardCapability } from '../model/TemplateSources';
 import { capabilityDescriptor } from '../model/CapabilityCatalog';
-import { templateColors, templateContrastInk } from '../model/TemplateScene';
+import { templateColors } from '../model/TemplateScene';
 import { cardViewSnapshot } from '../model/CardViewSnapshot';
-import { PhotoCameraGesture, PhotoGesturePoint, isDepthClockTemplate, photoControlRegion, photoCompositionViewport, recommendPhotoClock, autoFramePhotoDepth, PhotoSamples, photoClockDepthAllowed } from '../model/TemplatePhotoComposition';
+import { PhotoCameraGesture, PhotoGesturePoint, isDepthClockTemplate, photoControlRegion, photoCompositionViewport, encodeDepthGrid, recommendPhotoClock, autoFramePhotoDepth, PhotoSamples, photoClockDepthAllowed } from '../model/TemplatePhotoComposition';
 import { CardFace } from './CardFace';
 import { CapabilitySettings } from './CapabilitySettings';
 import { TimeCapabilitySettings } from './TimeCapabilitySettings';
@@ -157,6 +157,14 @@ export struct CardCustomizer {
       this.assetsReady = true;
       const asset = this.library.match(photo?.src ?? '');
       this.toneIndex = Math.max(0, asset?.tones.indexOf(photo?.src ?? '') ?? 0);
+      if (photo?.depthForeground && this.face.template && !this.face.template.depthGrid) {
+        const samples = await readPhotoSamples(photo.depthForeground);
+        if (this.alive && samples.width > 0 && this.face.template) {
+          this.face.template.depthGrid = encodeDepthGrid(samples);
+          constrainTemplatePhotoCover(this.face);
+          this.publishFace();
+        }
+      }
     } catch (e) {
       this.error = (e as Error).message;
       this.toast('素材库读取失败，请重试');
@@ -421,15 +429,17 @@ export struct CardCustomizer {
     const photo = card.elements.find((e: CanvasElement): boolean => e.kind === 'image'), t = card.template;
     if (!photo || !t || (!isDepthClockTemplate(t.id) && t.id !== 'mix-portrait')) return;
     try {
+      constrainTemplatePhotoCover(card);
       const subject = photo.depthForeground ? await readPhotoSamples(photo.depthForeground) : new PhotoSamples();
       const original = await readPhotoSamples(photo.src);
+      if (subject.width > 0) t.depthGrid = encodeDepthGrid(subject);
       if (isDepthClockTemplate(t.id)) {
         t.depth = !!photo.depthForeground;
         t.clockAuto = true;
+        t.clockPosition = 'top';
         if (photo.depthForeground && autoFramePhotoDepth(card)) {
-          const bg = templateColors(card)[0];
-          const choice = recommendPhotoClock(card, subject, original, bg);
-          t.clockInk = t.offsetY > 0.05 ? templateContrastInk(bg) : choice.ink;
+          const choice = recommendPhotoClock(card, subject, original, templateColors(card)[0]);
+          t.clockInk = choice.ink || '#FFFFFF';
         } else {
           const choice = recommendPhotoClock(card, subject, original, templateColors(card)[0]);
           t.clockPosition = choice.position;
@@ -442,9 +452,8 @@ export struct CardCustomizer {
     } catch (_) {
       if (isDepthClockTemplate(t.id)) {
         t.clockPosition = 'top';
-        if (photo.depthForeground) autoFramePhotoDepth(card);
       }
-      t.clockInk = templateContrastInk(templateColors(card)[0]);
+      t.clockInk = '#FFFFFF';
       t.depth = !!photo.depthForeground;
     }
   }
@@ -548,7 +557,7 @@ export struct CardCustomizer {
   }
 
   private clampPhoto(): void {
-    constrainTemplatePhotoCover(this.face, true);
+    constrainTemplatePhotoCover(this.face);
   }
 
   private tapClockZone(localX: number, localY: number): void {

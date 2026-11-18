@@ -31,10 +31,10 @@
     "htmlTemplateVersion": 1
   },
   "identity": {
-    "models": "2ec084c05c26fc386ac29d0b6cc718d1450889876750dce4cce6c35d087594bc",
+    "models": "8a9389fc7ed90bec8b6e817ac24bb2c83056dd9b71d63c8aedb51c83ab8e98be",
     "materials": "6d8e88bb47c640df4d872e472f3e5c578e04efc21bedc564d9d86c0ea7daf723",
-    "browserAdapter": "507731dcc08792ea8f7e0e3658960c4356296047eb49e356cd0431f80c75c4b1",
-    "nativeViews": "5a46879a47229315857468fdc99c2f2c178da3374ed3db011d55c3a8d0ec0bdb"
+    "browserAdapter": "06a9c148059a29d79fd392245afb9efb17c246b521d4284cd4bc737581ade133",
+    "nativeViews": "3f858133774c437ea2e546c284d0dbb8f68265e24503bcea6b25df406acbb7ea"
   },
   "coordinates": {
     "boardWidth": 344,
@@ -566,20 +566,20 @@
               "id": "face-night-agenda",
               "kind": "agenda",
               "role": "夜间日程",
-              "x": 24,
-              "y": 170,
-              "w": 252,
-              "h": 60,
+              "x": 20,
+              "y": 162,
+              "w": 260,
+              "h": 66,
               "primary": false
             },
             {
               "id": "face-night-battery",
               "kind": "battery",
               "role": "充电与电量",
-              "x": 24,
-              "y": 242,
-              "w": 252,
-              "h": 36,
+              "x": 20,
+              "y": 238,
+              "w": 260,
+              "h": 42,
               "primary": false
             }
           ],
@@ -601,20 +601,20 @@
                 "id": "face-night-agenda",
                 "kind": "agenda",
                 "role": "夜间日程",
-                "x": 178,
-                "y": 18,
-                "w": 104,
-                "h": 70,
+                "x": 174,
+                "y": 16,
+                "w": 110,
+                "h": 72,
                 "primary": false
               },
               {
                 "id": "face-night-battery",
                 "kind": "battery",
                 "role": "充电与电量",
-                "x": 178,
-                "y": 102,
-                "w": 104,
-                "h": 32,
+                "x": 174,
+                "y": 98,
+                "w": 110,
+                "h": 36,
                 "primary": false
               }
             ]
@@ -639,20 +639,20 @@
               "id": "face-duo-countdown",
               "kind": "countdown",
               "role": "倒数日",
-              "x": 22,
-              "y": 136,
-              "w": 108,
-              "h": 142,
+              "x": 20,
+              "y": 144,
+              "w": 112,
+              "h": 136,
               "primary": false
             },
             {
               "id": "face-duo-calendar",
               "kind": "calendar",
               "role": "当月日历",
-              "x": 142,
-              "y": 136,
-              "w": 138,
-              "h": 142,
+              "x": 144,
+              "y": 144,
+              "w": 136,
+              "h": 136,
               "primary": false
             }
           ],
@@ -674,20 +674,20 @@
                 "id": "face-duo-countdown",
                 "kind": "countdown",
                 "role": "倒数日",
-                "x": 18,
-                "y": 108,
-                "w": 134,
-                "h": 28,
+                "x": 160,
+                "y": 14,
+                "w": 122,
+                "h": 24,
                 "primary": false
               },
               {
                 "id": "face-duo-calendar",
                 "kind": "calendar",
                 "role": "当月日历",
-                "x": 166,
-                "y": 16,
-                "w": 116,
-                "h": 118,
+                "x": 160,
+                "y": 44,
+                "w": 122,
+                "h": 92,
                 "primary": false
               }
             ]
@@ -712,20 +712,20 @@
               "id": "face-portrait-date",
               "kind": "date",
               "role": "刊头日期",
-              "x": 22,
+              "x": 24,
               "y": 18,
-              "w": 256,
-              "h": 22,
+              "w": 252,
+              "h": 20,
               "primary": false
             },
             {
               "id": "face-portrait-agenda",
               "kind": "agenda",
               "role": "底部日程",
-              "x": 22,
-              "y": 246,
-              "w": 256,
-              "h": 36,
+              "x": 24,
+              "y": 238,
+              "w": 252,
+              "h": 44,
               "primary": false
             }
           ],
@@ -748,9 +748,9 @@
                 "kind": "date",
                 "role": "刊头日期",
                 "x": 18,
-                "y": 16,
-                "w": 146,
-                "h": 20,
+                "y": 14,
+                "w": 148,
+                "h": 18,
                 "primary": false
               },
               {
@@ -758,9 +758,9 @@
                 "kind": "agenda",
                 "role": "底部日程",
                 "x": 18,
-                "y": 108,
-                "w": 146,
-                "h": 28,
+                "y": 102,
+                "w": 148,
+                "h": 34,
                 "primary": false
               }
             ]

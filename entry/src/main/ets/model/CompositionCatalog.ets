@@ -18,18 +18,18 @@ export interface CompositionDefinition {
 export const COMPOSITIONS: CompositionDefinition[] = [
     { id: 'mix-nightstand', revision: 1, name: '床头夜光', slots: [
             { id: 'face-night-clock', kind: 'clock', role: '主时间', x: 0, y: 0, w: 300, h: 300, primary: true },
-            { id: 'face-night-agenda', kind: 'agenda', role: '夜间日程', x: 24, y: 170, w: 252, h: 60, primary: false },
-            { id: 'face-night-battery', kind: 'battery', role: '充电与电量', x: 24, y: 242, w: 252, h: 36, primary: false }
+            { id: 'face-night-agenda', kind: 'agenda', role: '夜间日程', x: 20, y: 162, w: 260, h: 66, primary: false },
+            { id: 'face-night-battery', kind: 'battery', role: '充电与电量', x: 20, y: 238, w: 260, h: 42, primary: false }
         ] },
     { id: 'mix-duo', revision: 1, name: '双栏看板', slots: [
             { id: 'face-duo-clock', kind: 'clock', role: '主时间', x: 0, y: 0, w: 300, h: 300, primary: true },
-            { id: 'face-duo-countdown', kind: 'countdown', role: '倒数日', x: 22, y: 136, w: 108, h: 142, primary: false },
-            { id: 'face-duo-calendar', kind: 'calendar', role: '当月日历', x: 142, y: 136, w: 138, h: 142, primary: false }
+            { id: 'face-duo-countdown', kind: 'countdown', role: '倒数日', x: 20, y: 144, w: 112, h: 136, primary: false },
+            { id: 'face-duo-calendar', kind: 'calendar', role: '当月日历', x: 144, y: 144, w: 136, h: 136, primary: false }
         ] },
     { id: 'mix-portrait', revision: 1, name: '人物画报', slots: [
             { id: 'face-portrait-clock', kind: 'clock', role: '景深时间与照片', x: 0, y: 0, w: 300, h: 300, primary: true },
-            { id: 'face-portrait-date', kind: 'date', role: '刊头日期', x: 22, y: 18, w: 256, h: 22, primary: false },
-            { id: 'face-portrait-agenda', kind: 'agenda', role: '底部日程', x: 22, y: 246, w: 256, h: 36, primary: false }
+            { id: 'face-portrait-date', kind: 'date', role: '刊头日期', x: 24, y: 18, w: 252, h: 20, primary: false },
+            { id: 'face-portrait-agenda', kind: 'agenda', role: '底部日程', x: 24, y: 238, w: 252, h: 44, primary: false }
         ] },
     { id: 'mix-standby', revision: 1, name: '桌边', slots: [
             { id: 'face-desk-clock', kind: 'clock', role: '主时间', x: 0, y: 0, w: 300, h: 300, primary: true },
@@ -70,11 +70,11 @@ export function compositionColors(id: string, palette: string): string[] {
     if (palette === 'ink')
         return ['#131A1E', '#F1EDE4', '#B9D889'];
     if (id === 'mix-nightstand')
-        return ['#0D0F12', '#FF643B', '#FF9F47'];
+        return ['#060709', '#FF4D2E', '#FF9538'];
     if (id === 'mix-duo')
-        return ['#181D26', '#F4F0E6', '#5F8FF2'];
+        return ['#0C0E12', '#F5F2EA', '#FF6B2C'];
     if (id === 'mix-portrait')
-        return ['#242C28', '#F6F2E9', '#DF9D67'];
+        return ['#162230', '#F7F4EC', '#E59560'];
     if (id === 'mix-modular')
         return ['#111B22', '#F5F0E5', '#BBDD88'];
     if (id === 'mix-travel')
@@ -97,7 +97,7 @@ export function compositionLayout(face: CompositionDefinition, aspect: number): 
     const output: CompositionSlot[] = face.slots.map((s: CompositionSlot): CompositionSlot => ({ id: s.id, kind: s.kind, role: s.role, x: s.x, y: s.y, w: s.w, h: s.h, primary: s.primary }));
     if (!output.length) return { width: 300, height: 150, slots: [] };
     output[0].h = 150;
-    const boxes: number[][] = face.id === 'mix-nightstand' ? [[178, 18, 104, 70], [178, 102, 104, 32]] : face.id === 'mix-duo' ? [[18, 108, 134, 28], [166, 16, 116, 118]] : face.id === 'mix-portrait' ? [[18, 16, 146, 20], [18, 108, 146, 28]] : face.id === 'mix-standby' ? [[176, 16, 104, 120]] : face.id === 'mix-modular' ? [[180, 18, 100, 67], [180, 103, 100, 30]] : face.id === 'mix-study' ? [[156, 18, 124, 88], [18, 119, 262, 18]] : face.id === 'mix-travel' ? [[174, 46, 104, 80]] : face.id === 'mix-memory' ? [[18, 14, 130, 22], [18, 128, 130, 12]] : [];
+    const boxes: number[][] = face.id === 'mix-nightstand' ? [[174, 16, 110, 72], [174, 98, 110, 36]] : face.id === 'mix-duo' ? [[160, 14, 122, 24], [160, 44, 122, 92]] : face.id === 'mix-portrait' ? [[18, 14, 148, 18], [18, 102, 148, 34]] : face.id === 'mix-standby' ? [[176, 16, 104, 120]] : face.id === 'mix-modular' ? [[180, 18, 100, 67], [180, 103, 100, 30]] : face.id === 'mix-study' ? [[156, 18, 124, 88], [18, 119, 262, 18]] : face.id === 'mix-travel' ? [[174, 46, 104, 80]] : face.id === 'mix-memory' ? [[18, 14, 130, 22], [18, 128, 130, 12]] : [];
     if (boxes.length !== output.length - 1) return { width: 300, height: 150, slots: [] };
     boxes.forEach((b, i) => { output[i + 1].x = b[0]; output[i + 1].y = b[1]; output[i + 1].w = b[2]; output[i + 1].h = b[3]; });
     return { width: 300, height: 150, slots: output };
