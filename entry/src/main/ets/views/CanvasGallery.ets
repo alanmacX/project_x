@@ -55,7 +55,6 @@ export struct CanvasGallery {
   onShare: (id: string) => void = () => {};
   onDelete: (id: string) => void = () => {};
   onImport: () => void = () => {};
-  onSpace:()=>void=()=>{};
   onRecovery: () => void = () => {};
   onExportBackup: () => void = () => {};
   onImportBackup: () => void = () => {};
@@ -472,7 +471,6 @@ export struct CanvasGallery {
       HdsNavigation() {
       Scroll(this.scroller) {
         Column({ space: 20 }) {
-          Button('新建冰箱门空间  ›',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(44).fontSize(15).fontColor(AppDesign.text(this.appDark)).backgroundColor(AppDesign.control(this.appDark)).enabled(!this.busy).onClick(()=>this.onSpace())
           Scroll() {
             Row({ space: 8 }) {
               ForEach(['', '4*4', '2*4', '2*2'], (dimension: string) => {
@@ -520,8 +518,8 @@ export struct CanvasGallery {
       Column().width(1).height(1).position({ x: this.viewportWidth - 24, y: this.safeTop + 60 }).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
         .bindMenu(this.toolsOpen, [
           { value: '恢复作品', action: () => { this.toolsOpen = false; this.onRecovery(); } },
-          { value: '导出完整备份', action: () => { this.toolsOpen = false; this.onExportBackup(); } },
-          { value: '导入完整备份', action: () => { this.toolsOpen = false; this.onImportBackup(); } },
+          { value: '导出备份', action: () => { this.toolsOpen = false; this.onExportBackup(); } },
+          { value: '导入备份', action: () => { this.toolsOpen = false; this.onImportBackup(); } },
           { value: '创作 Skill · Gitee', action: () => { this.toolsOpen = false; this.onSkill('https://gitee.com/alanmac/fridge-signing-system'); } },
           { value: '创作 Skill · GitHub', action: () => { this.toolsOpen = false; this.onSkill('https://github.com/alanmacX/fridge-creating-skill'); } }],
           { systemMaterial: chromeMaterial(this.appDark), backgroundColor: AppDesign.popup(this.appDark), onDisappear: () => this.toolsOpen = false })

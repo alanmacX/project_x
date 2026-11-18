@@ -167,7 +167,7 @@ export struct CardCustomizer {
     if(target==='album'){
       this.busy=true;
       try{await this.library.prepareAlbum(item);if(!this.alive||this.screen!=='edit'||this.face.id!==owner||this.materialTarget!==target)return;
-        if(!bindMaterialAlbum(this.face,index,item)){this.toast('封面库最多保留 12 张，请先移除一张');return;}
+        if(!bindMaterialAlbum(this.face,index,item)){this.toast('最多添加 12 张封面');return;}
       }catch(e){this.toast((e as Error).message);return;}finally{this.busy=false;}
     }else{this.attachPhoto(this.face,item,false);this.toneIndex=0;this.camera.reset();this.smartClock();}
     this.assets=this.library.items.slice();this.publishFace();this.closeSheet();
@@ -246,7 +246,7 @@ export struct CardCustomizer {
     try{this.objects.init(this.context);this.collectedObjects=this.objects.items.slice();this.objectError='';}catch(e){this.objectError=(e as Error).message;}
   }
   private removeObject(id:string):void{
-    this.getUIContext().showAlertDialog({title:'从素材库移除？',message:'已贴在画布上的成品会保留。',primaryButton:{value:'取消',action:()=>{}},secondaryButton:{value:'移除',action:()=>{
+    this.getUIContext().showAlertDialog({title:'移出素材库？',message:'画布上正在使用的卡片不受影响。',primaryButton:{value:'取消',action:()=>{}},secondaryButton:{value:'移出',action:()=>{
       try{this.objects.remove(id);this.collectedObjects=this.objects.items.slice();}catch(e){this.toast((e as Error).message);}
     }}});
   }
@@ -256,8 +256,8 @@ export struct CardCustomizer {
       if(this.objectError){Text(this.objectError).fontColor('#E4BDB3');Button('重新读取').onClick(()=>this.loadObjects())}
       if(!this.collectedObjects.length){
         Column({space:12}){
-          Text('留住做好的样子').fontSize(20).fontColor('#EEF1E8')
-          Text('拿起画布上的物件，存入素材库。\n照片、文字、排版和背面留言会一起保留。').fontSize(14).fontColor('#A5AA9F').lineHeight(23).textAlign(TextAlign.Center)
+          Text('还没有收藏的卡片').fontSize(20).fontColor('#EEF1E8')
+          Text('在图层菜单中打开“背面留言与收藏”，\n可以把做好的卡片收进这里。').fontSize(14).fontColor('#A5AA9F').lineHeight(23).textAlign(TextAlign.Center)
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       }else{
         Grid(){
@@ -314,7 +314,7 @@ export struct CardCustomizer {
   }
   @Builder editorControls(){
     Column(){
-      Text(this.editTab===0?'左右切换外观':this.editTab===1?(this.photoTemplate()?'背景色调 · 保留主体原色':'选择喜欢的配色'):this.face.template?.id==='portrait'?(this.face.template.depth&&!photoClockDepthAllowed(this.face)&&!!this.currentPhoto()?.depthForeground?'遮挡过多，时间自动显示在前':'拖动照片 · 双指缩放'):'轻点画面，修改内容').fontSize(12).fontColor('#969B8B').height(32).opacity(this.entranceChrome)
+      Text(this.editTab===0?'左右切换外观':this.editTab===1?(this.photoTemplate()?'背景色调 · 保留主体原色':'选择喜欢的配色'):this.face.template?.id==='portrait'?(this.face.template.depth&&!photoClockDepthAllowed(this.face)&&!!this.currentPhoto()?.depthForeground?'主体遮挡较多，时间已移至前方':'拖动照片 · 双指缩放'):'轻点画面，修改内容').fontSize(12).fontColor('#969B8B').height(32).opacity(this.entranceChrome)
       Row({space:8}){ForEach(this.contentAvailable()?['外观','色彩','内容']:['外观','色彩'],(label:string,index:number)=>{Button(label,{buttonStyle:ButtonStyleMode.NORMAL}).height(40).layoutWeight(1).fontColor(this.editTab===index?GREEN:'#909787').fontWeight(this.editTab===index?FontWeight.Bold:FontWeight.Normal).backgroundColor(this.editTab===index?'#262C20':Color.Transparent).borderRadius(20).onClick(()=>{this.editTab=index;this.camera.reset();})})}.width('100%').padding({left:44,right:44}).opacity(this.entranceChrome)
       Swiper(){this.styleControls();this.colorControls();if(this.contentAvailable()){this.contentControls()}}.index(this.editTab).loop(false).indicator(false).onChange((index:number)=>{this.editTab=index;this.camera.reset();}).width('100%').height(this.wideEditor()?200:188).opacity(this.entranceChrome)
     }.width('100%')

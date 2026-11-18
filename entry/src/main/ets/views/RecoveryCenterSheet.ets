@@ -5,7 +5,7 @@ import { CanvasBackdrop } from './CanvasBackdrop';
 import { CardFace } from './CardFace';
 import { SettingsSegmented } from './SettingsSegmented';
 
-const FILTER_LABELS: string[] = ['全部', '冲突草稿', '已删除', '自动备份'];
+const FILTER_LABELS: string[] = ['全部', '草稿', '最近删除', '自动备份'];
 
 function formatRecoveryTime(timestamp: number): string {
   if (!timestamp || !Number.isFinite(timestamp)) return '最近保存';
@@ -15,8 +15,8 @@ function formatRecoveryTime(timestamp: number): string {
 }
 
 function sourceBadgeText(kind: string): string {
-  if (kind === 'draft') return '冲突草稿';
-  if (kind === 'trash') return '已删除';
+  if (kind === 'draft') return '未保存草稿';
+  if (kind === 'trash') return '最近删除';
   if (kind === 'checkpoint') return '历史备份';
   return '自动备份';
 }
@@ -118,15 +118,17 @@ export struct RecoveryCenterSheet {
           .fontSize(12)
           .fontColor(AppDesign.muted(this.appDark))
           .width('100%')
-        Text(sourceBadgeText(item.sourceKind) + ' · ' + item.dimension.replace('*', '×') + ' · ' + item.cardCount + ' 张卡片')
+        Text(sourceBadgeText(item.sourceKind) + ' · ' + item.dimension.replace('*', '×') + ' · ' + item.cardCount + ' 张')
           .fontSize(12)
           .fontColor(AppDesign.muted(this.appDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
         if (item.missingAssets > 0) {
-          Text('缺少 ' + item.missingAssets + ' 个原图文件，其余内容可完整恢复')
+          Text('有 ' + item.missingAssets + ' 张配图缺失')
             .fontSize(11)
             .fontColor('#B86B28')
-            .maxLines(2)
+            .maxLines(1)
             .width('100%')
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -160,11 +162,6 @@ export struct RecoveryCenterSheet {
           .onClick(() => this.onClose())
       }.width('100%')
 
-      Text('恢复只会新建独立副本，不会替换或覆盖当前正在使用的画布。')
-        .fontSize(12)
-        .fontColor(AppDesign.muted(this.appDark))
-        .width('100%')
-
       SettingsSegmented({
         labels: FILTER_LABELS,
         selectedIndex: this.filterIndex,
@@ -174,11 +171,11 @@ export struct RecoveryCenterSheet {
 
       if (this.loading) {
         Column({ space: 10 }) {
-          Text('正在校验本地备份快照…').fontSize(14).fontColor(AppDesign.muted(this.appDark))
+          Text('正在读取…').fontSize(14).fontColor(AppDesign.muted(this.appDark))
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       } else if (this.loadError.length > 0) {
         Column({ space: 12 }) {
-          Text('读取备份记录未完成：' + this.loadError).fontSize(14).fontColor(AppDesign.muted(this.appDark))
+          Text('暂时无法读取恢复记录').fontSize(14).fontColor(AppDesign.muted(this.appDark))
           Button('重试', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
             .height(44)
             .fontColor(AppDesign.text(this.appDark))
@@ -187,8 +184,8 @@ export struct RecoveryCenterSheet {
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       } else if (this.filteredItems().length === 0) {
         Column({ space: 8 }) {
-          Text('当前分类下暂无可恢复记录').fontSize(16).fontColor(AppDesign.text(this.appDark))
-          Text('编辑或删除作品后，系统会在本机保留自动快照与回收副本').fontSize(13).fontColor(AppDesign.muted(this.appDark))
+          Text(this.filterIndex === 1 ? '暂无未保存草稿' : this.filterIndex === 2 ? '暂无最近删除的作品' : '暂无备份记录').fontSize(16).fontColor(AppDesign.text(this.appDark))
+          Text('编辑或删除过的作品会留在这里').fontSize(13).fontColor(AppDesign.muted(this.appDark))
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       } else {
         List({ space: 10 }) {

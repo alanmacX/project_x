@@ -112,7 +112,7 @@ class LibrarySession implements LibraryPreferences {
         for (const key of batch.keys()) if (artworkKey(key)) {
           const current = await transaction.querySql('SELECT value FROM library_values WHERE key=?', [key]); let raw: string | null = null;
           try { if (current.goToFirstRow()) raw = current.getString(0); } finally { current.close(); }
-          if (raw !== (this.observed.get(key) ?? null)) throw new Error('画布已由其他操作更新，已停止覆盖，请重新打开画布');
+          if (raw !== (this.observed.get(key) ?? null)) throw new Error('画布已由其他操作更新，请重新打开画布');
         }
         for (const key of batch.keys()) {
           const value = batch.get(key);

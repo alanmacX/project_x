@@ -229,7 +229,7 @@ export async function loadRecoveryCatalog(context: Context): Promise<RecoveryWor
             item.sourceKind = 'draft';
             item.draftId = draft.id;
             item.canvasId = cid;
-            item.name = catalogNames.get(cid) ?? '冲突草稿';
+            item.name = catalogNames.get(cid) ?? '未命名画布';
             item.dimension = state.canvasDimension;
             item.timestamp = draft.createdAt;
             item.cardCount = state.cards.length;
@@ -245,7 +245,7 @@ export async function loadRecoveryCatalog(context: Context): Promise<RecoveryWor
             item.sourceKind = 'draft';
             item.draftId = draft.id;
             item.canvasId = state.canvasId;
-            item.name = '冲突草稿';
+            item.name = '未命名画布';
             item.dimension = state.canvasDimension;
             item.timestamp = draft.createdAt;
             item.cardCount = state.cards.length;
