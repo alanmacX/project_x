@@ -88,7 +88,7 @@
   let out=card.template.fill||!scene.surface?'':`<rect width="${card.w}" height="${card.h}" fill="${scene.background}"/>`,defs='';
   for(const layer of [0,1,2,3]){
    let marks='';scene.marks.forEach((m,index)=>{if(m.layer!==layer)return;let fill=m.color,shape='';const key=id+'mark'+index;
-    if(m.end){defs+=`<linearGradient id="${key}" x2="1" y2="1"><stop stop-color="${m.color}"/><stop offset="1" stop-color="${m.end}"/></linearGradient>`;fill=`url(#${key})`;}
+    if(m.end){const vFade=m.color.length===9||m.end.length===9,stop=(h,off)=>`<stop${off?' offset="1"':''} stop-color="${h.slice(0,7)}"${h.length===9?` stop-opacity="${(parseInt(h.slice(7,9),16)/255).toFixed(3)}"`:''}/>`;defs+=`<linearGradient id="${key}"${vFade?' x1="0" y1="0" x2="0" y2="1"':' x2="1" y2="1"'}>${stop(m.color,false)}${stop(m.end,true)}</linearGradient>`;fill=`url(#${key})`;}
     if(m.kind==='rect')shape=`<rect x="${m.x}" y="${m.y}" width="${Math.max(0,m.w)}" height="${Math.max(0,m.h)}" rx="${m.r}" fill="${m.stroke?'none':fill}" stroke="${m.stroke?m.color:'none'}" stroke-width="${m.stroke}"/>`;
     else if(m.kind==='circle')shape=`<ellipse cx="${m.x+m.w/2}" cy="${m.y+m.h/2}" rx="${m.w/2}" ry="${m.h/2}" fill="${fill}"/>`;
     else if(m.kind==='line')shape=`<path d="M${m.x} ${m.y}L${m.w} ${m.h}" fill="none" stroke="${m.color}" stroke-width="${m.stroke}" stroke-linecap="round"/>`;

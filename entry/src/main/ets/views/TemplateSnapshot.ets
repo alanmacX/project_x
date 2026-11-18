@@ -12,6 +12,7 @@ export struct TemplateSnapshot {
   private scene:TemplateScene=new TemplateScene();
   aboutToAppear():void {this.scene=cardTemplateScene(this.card,this.tick);try{this.getUIContext().getFont().registerFont({familyName:'TemplateDigits',familySrc:$rawfile('template-digits.ttf')});}catch(_){}}
   private unit():number{return Math.min(this.card.w/this.scene.width,this.card.h/this.scene.height)*this.scaleFactor;}
+  private arkColor(hex:string):string{return hex.length===9?'#'+hex.slice(7,9)+hex.slice(1,7):hex;}
   private x(m:TemplateMark):number{return (this.card.w*this.scaleFactor-this.scene.width*this.unit())/2+m.x*this.unit();}
   private y(m:TemplateMark):number{return (this.card.h*this.scaleFactor-this.scene.height*this.unit())/2+m.y*this.unit();}
   private textCache:Map<TemplateMark,TemplateTextLayout>=new Map();
@@ -37,9 +38,9 @@ export struct TemplateSnapshot {
     }else if(m.kind==='circle'){
       Ellipse().fill(m.color).width(m.w*this.unit()).height(m.h*this.unit()).position({x:this.x(m),y:this.y(m)})
     }else{
-      Column().width(m.w*this.unit()).height(m.h*this.unit()).backgroundColor(m.stroke?Color.Transparent:m.color)
-        .linearGradient({angle:135,colors:m.end?[[m.color,0],[m.end,1]]:[[m.stroke?'#00000000':m.color,0],[m.stroke?'#00000000':m.color,1]]})
-        .borderRadius(m.r*this.unit()).border({width:m.stroke*this.unit(),color:m.color})
+      Column().width(m.w*this.unit()).height(m.h*this.unit()).backgroundColor(m.stroke||m.end?Color.Transparent:this.arkColor(m.color))
+        .linearGradient({angle:m.color.length===9||m.end.length===9?180:135,colors:m.end?[[this.arkColor(m.color),0],[this.arkColor(m.end),1]]:[[m.stroke?'#00000000':this.arkColor(m.color),0],[m.stroke?'#00000000':this.arkColor(m.color),1]]})
+        .borderRadius(m.r*this.unit()).border({width:m.stroke*this.unit(),color:this.arkColor(m.color)})
         .rotate({angle:m.angle}).position({x:this.x(m),y:this.y(m)})
     }
   }

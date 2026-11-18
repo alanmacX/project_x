@@ -16,8 +16,8 @@ export struct TemplateSettings {
   onPhoto:()=>void=()=>{};
   onPhotoEdit:()=>void=()=>{};
   onCutout:()=>void=()=>{};
-  private photographic():boolean{return ['portrait','anniversary-photo','face-memory-photo','mix-memory'].includes(this.card.template?.id??'');}
-  private supportsDepth():boolean{return ['portrait','face-memory-photo','mix-memory'].includes(this.card.template?.id??'');}
+  private photographic():boolean{return ['portrait','portrait-magazine','anniversary-photo','face-memory-photo','mix-memory','face-portrait-clock','mix-portrait'].includes(this.card.template?.id??'');}
+  private supportsDepth():boolean{return ['portrait','portrait-magazine','face-memory-photo','mix-memory','face-portrait-clock','mix-portrait'].includes(this.card.template?.id??'');}
   private hasPhoto():boolean{return this.card.elements.some(e=>e.kind==='image'&&e.src.length>0);}
   private hasSubject():boolean{return this.card.elements.some(e=>e.kind==='image'&&e.depthEnabled&&e.depthForeground.length>0);}
   private paletteColors(p:string):string[]{const card=new FridgeCard();card.template=newCardTemplate(this.card.template?.id??'');card.template.palette=p;return templateColors(card);}
@@ -36,7 +36,7 @@ export struct TemplateSettings {
           if(this.processing){LoadingProgress().width(20).height(20);Text('处理主体中').fontSize(13).fontColor(AppDesign.text(this.appDark))}
           else if(this.supportsDepth()&&this.hasPhoto()&&!this.hasSubject()){Button('提取主体',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).fontColor(AppDesign.text(this.appDark)).backgroundColor(AppDesign.control(this.appDark)).onClick(()=>this.onCutout())}
         }.width('100%')
-        if(this.supportsDepth()&&this.hasPhoto()){Button(this.card.template?.id==='portrait'?'调整照片与时间':'调整照片',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).fontColor(AppDesign.text(this.appDark)).backgroundColor(AppDesign.control(this.appDark)).enabled(!this.processing).onClick(()=>this.onPhotoEdit())}
+        if(this.supportsDepth()&&this.hasPhoto()){Button(['portrait','portrait-magazine'].includes(this.card.template?.id??'')?'调整照片与时间':'调整照片',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).fontColor(AppDesign.text(this.appDark)).backgroundColor(AppDesign.control(this.appDark)).enabled(!this.processing).onClick(()=>this.onPhotoEdit())}
       }
       Row({space:12}){Text('配色').fontSize(15).fontColor(AppDesign.text(this.appDark));ForEach(['','cream','cobalt','ink'],(p:string,index:number)=>{
         Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}){if((this.card.template?.palette??'')===p){SymbolGlyph($r('sys.symbol.checkmark')).fontSize(14).fontColor([this.paletteColors(p)[1]])}}

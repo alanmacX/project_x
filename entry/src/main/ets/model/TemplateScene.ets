@@ -22,6 +22,20 @@ export function templateColors(card: FridgeCard): string[] {
         return ['#EFE7D8', '#40382C', '#B75C3D'];
     if (p === 'ink')
         return ['#16191C', '#EEE8D8', '#B8CD85'];
+    if (id === 'clock-duo')
+        return ['#141619', '#F4F0E6', '#FF6442'];
+    if (id === 'clock-solar')
+        return ['#121C2D', '#F5EFE4', '#F49D52'];
+    if (id === 'clock-california')
+        return ['#192332', '#F3E7CF', '#D98245'];
+    if (id === 'portrait-magazine')
+        return ['#23282E', '#F7F4EC', '#E09F67'];
+    if (id === 'day-rings')
+        return ['#111317', '#F4F1E8', '#FF4D6D'];
+    if (id === 'lunar-phase')
+        return ['#101726', '#F4EFE4', '#E5B96E'];
+    if (id === 'album-standby')
+        return ['#EFECE4', '#262826', '#E05A3A'];
     if (['standby', 'calendar-month', 'flip', 'countdown-orbit', 'mix-modular'].includes(id))
         return ['#17191D', '#F0EEE5', '#DFA471'];
     if (['day-timeline', 'world-duo', 'lunar-night'].includes(id))
@@ -128,20 +142,102 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         text(hh + ':' + mm, 16, 104, 82, s.ink, 268, 'center', 200);
         date();
     }
+    else if (id === 'clock-duo') {
+        rect(24, 28, 4, 34, s.accent, 2);
+        text(month + '月', 22, 74, 13, s.ink, 48, 'left', 600).opacity = .72;
+        text(day + '日', 22, 95, 13, s.ink, 48, 'left', 600).opacity = .72;
+        text(['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()], 22, 250, 12, s.accent, 48, 'left', 600);
+        rect(72, 18, 210, 126, s.ink, 24).opacity = .06;
+        const topH = text(hh, 72, 18, 110, s.ink, 210, 'right', 800); topH.font = 'digits'; topH.h = 132;
+        const botM = text(mm, 72, 152, 110, s.accent, 210, 'right', 800); botM.font = 'digits'; botM.h = 132;
+    }
+    else if (id === 'clock-solar') {
+        const dialInk = personal.palette === '' ? '#F6F1E7' : s.ink;
+        if (personal.palette === '') {
+            const skyA = hour >= 5 && hour < 8 ? '#352D4D' : hour >= 8 && hour < 17 ? '#1C4875' : hour >= 17 && hour < 20 ? '#2A2342' : '#0E1626';
+            const skyB = hour >= 5 && hour < 8 ? '#D6846B' : hour >= 8 && hour < 17 ? '#5B9BD0' : hour >= 17 && hour < 20 ? '#CC7852' : '#213454';
+            const dome = rect(18, 18, 264, 264, skyA, 132); dome.end = skyB; dome.opacity = .94;
+        }
+        else {
+            rect(18, 18, 264, 264, s.ink, 132).opacity = .05;
+        }
+        for (let i = 0; i < 60; i++) {
+            const a = i * Math.PI / 30, inner = 126 - (i % 5 === 0 ? 8 : 3.5);
+            line(150 + Math.sin(a) * inner, 150 - Math.cos(a) * inner, 150 + Math.sin(a) * 126, 150 - Math.cos(a) * 126, dialInk, i % 5 === 0 ? 1.4 : .6).opacity = i % 5 === 0 ? .76 : .3;
+        }
+        arc(150, 150, 93, 180, 180, s.accent, 2.2).opacity = .62;
+        arc(150, 150, 93, 0, 180, dialInk, 1.3).opacity = .2;
+        line(46, 150, 254, 150, dialInk, .7).opacity = .22;
+        const solarRad = (dayP * 2 + 1) * Math.PI, sx = 150 + Math.sin(solarRad) * 93, sy = 150 - Math.cos(solarRad) * 93;
+        add('circle', sx - 12, sy - 12, 24, 24, s.accent).opacity = .28;
+        const sun = rect(sx - 6.5, sy - 6.5, 13, 13, '#FFF7DF', 6.5); sun.end = s.accent;
+        text(hour >= 5 && hour < 8 ? '破晓' : hour >= 8 && hour < 17 ? '白昼' : hour >= 17 && hour < 20 ? '暮色' : '星夜', 105, 74, 12, dialInk, 90, 'center').opacity = .76;
+        rect(94, 182, 112, 38, '#0D121B', 19).opacity = personal.palette === 'cream' ? .08 : .34;
+        text(hh + ':' + mm, 98, 188, 22, dialInk, 104, 'center', 700).font = 'digits';
+        const solarHand = (deg: number, len: number, width: number): void => { const r = deg * Math.PI / 180; line(150, 150, 150 + Math.sin(r) * len, 150 - Math.cos(r) * len, dialInk, width); };
+        solarHand((hour % 12) * 30 + minute / 2, 56, 5.5);
+        solarHand(minute * 6, 82, 3.2);
+        add('circle', 146, 146, 8, 8, s.accent);
+    }
+    else if (id === 'clock-california') {
+        add('circle', 16, 16, 268, 268, s.ink).opacity = .04;
+        arc(150, 150, 130, 0, 360, s.ink, .8).opacity = .32;
+        arc(150, 150, 122, 0, 360, s.ink, .6).opacity = .2;
+        for (let i = 0; i < 60; i++) {
+            const a = i * Math.PI / 30;
+            line(150 + Math.sin(a) * 122, 150 - Math.cos(a) * 122, 150 + Math.sin(a) * 130, 150 - Math.cos(a) * 130, s.ink, i % 5 === 0 ? 1.5 : .55).opacity = i % 5 === 0 ? .78 : .32;
+        }
+        const crest = rect(143, 44, 14, 14, s.accent, 2.5); crest.angle = 45;
+        [[1, 'I'], [2, 'II'], [10, 'X'], [11, 'XI']].forEach((pair) => {
+            const idx = pair[0] as number, lbl = pair[1] as string, a = idx * Math.PI / 6;
+            text(lbl, 150 + Math.sin(a) * 95 - 18, 150 - Math.cos(a) * 95 - 11, 18, s.ink, 36, 'center').font = 'serif';
+        });
+        [[4, '4'], [5, '5'], [7, '7'], [8, '8']].forEach((pair) => {
+            const idx = pair[0] as number, lbl = pair[1] as string, a = idx * Math.PI / 6;
+            text(lbl, 150 + Math.sin(a) * 95 - 18, 150 - Math.cos(a) * 95 - 11, 19, s.ink, 36, 'center', 700).font = 'digits';
+        });
+        rect(236, 147.5, 20, 5, s.ink, 2.5);
+        rect(44, 147.5, 20, 5, s.ink, 2.5);
+        rect(147.5, 238, 5, 18, s.ink, 2.5);
+        text(week, 105, 84, 11, s.ink, 90, 'center').opacity = .56;
+        const win = rect(132, 192, 36, 26, s.ink, 6); win.stroke = 1; win.opacity = .32;
+        text(String(day), 132, 196, 15, s.accent, 36, 'center', 700).font = 'digits';
+        const calHand = (deg: number, len: number, width: number, col: string): void => { const r = deg * Math.PI / 180; line(150 - Math.sin(r) * 8, 150 + Math.cos(r) * 8, 150 + Math.sin(r) * len, 150 - Math.cos(r) * len, col, width); };
+        calHand((hour % 12) * 30 + minute / 2, 58, 6.2, s.ink);
+        calHand(minute * 6, 86, 3.4, s.ink);
+        add('circle', 145.5, 145.5, 9, 9, s.accent);
+        add('circle', 148, 148, 4, 4, s.background);
+    }
     else if (id === 'flip') {
         [hh, mm].forEach((v, i) => { const x = 15 + i * 141; rect(x, 54, 128, 190, '#30322F', 12).end = '#212320'; text(v, x, 80, 100, '#F0EEE5', 128, 'center', 800).font = 'digits'; line(x, 149, x + 128, 149, '#121412', 2); });
         date();
     }
-    else if (id === 'portrait') {
+    else if (id === 'portrait' || id === 'portrait-magazine') {
         s.height=300*card.h/card.w;
         const subject=photo?.depthEnabled&&!!photo.depthForeground,subjectMode=subject&&personal.photoMode!=='photo',safeDepth=photoClockDepthAllowed(card);
         if(photo){
           const frame=portraitPhotoFrame(card,photo);
           if(subjectMode){image(photo.depthForeground,frame.x,frame.y,frame.w,frame.h,safeDepth?3:1);}
-          else{image(photo.src,frame.x,frame.y,frame.w,frame.h);if(subject&&personal.depth){const box=templateSubjectBox(photo,frame);image(photo.depthForeground,box.x,box.y,box.w,box.h,safeDepth?3:1);}}
+          else{
+            image(photo.src,frame.x,frame.y,frame.w,frame.h);
+            if(frame.y>.5){
+              const capH=Math.min(s.height,frame.y+1);
+              const sky=rect(0,0,300,capH,s.background);sky.layer=2;
+              const mistY=Math.max(0,frame.y-1),mistH=Math.min(54,Math.max(0,s.height-mistY));
+              if(mistH>1){const mist=rect(0,mistY,300,mistH,s.background);mist.end=s.background+'00';mist.layer=2;}
+            }
+            if(subject&&personal.depth){const box=templateSubjectBox(photo,frame);image(photo.depthForeground,box.x,box.y,box.w,box.h,safeDepth?3:1);}
+          }
+        }else if(id==='portrait-magazine'){
+          const wash=rect(0,0,300,s.height,s.background);wash.end=s.accent;wash.opacity=.22;
+          rect(84,Math.min(118,s.height*.42),132,Math.max(20,Math.min(132,s.height*.44)),s.accent,66).opacity=.22;
+          text('选择照片生成杂志景深',24,Math.min(184,Math.max(2,s.height-26)),Math.min(18,Math.max(10,s.height*.16)),s.ink,252,'center');
         }else text('选择你的照片',24,Math.min(174,s.height-28),22,s.ink,252,'center');
-        const clock=photoClockLayout(300,s.height,personal.clockPosition??'top'),ink=personal.clockInk||s.ink;
-        if(clock.stacked){const hour=text(hh,clock.x,clock.y,clock.size,ink,clock.w,'center',800);hour.layer=2;hour.font='digits';const minute=text(mm,clock.x,clock.y+clock.size*1.04,clock.size,ink,clock.w,'center',800);minute.layer=2;minute.font='digits';}
+        const pos=personal.clockPosition??'top',clock=photoClockLayout(300,s.height,pos,id),ink=personal.clockInk||(id==='portrait-magazine'&&photo?'#FFFFFF':s.ink);
+        if(id==='portrait-magazine'&&!clock.stacked&&!pos.startsWith('bottom')&&s.height>=140){
+          const issue=text(month+'月'+day+'日 · '+week,18,Math.max(4,clock.y-18),11,ink,264,'center',600);issue.layer=2;issue.opacity=.86;
+        }
+        if(clock.stacked){const hourMark=text(hh,clock.x,clock.y,clock.size,ink,clock.w,'center',800);hourMark.layer=2;hourMark.font='digits';const minuteMark=text(mm,clock.x,clock.y+clock.size*1.04,clock.size,ink,clock.w,'center',800);minuteMark.layer=2;minuteMark.font='digits';}
         else{const t=text(hh+':'+mm,clock.x,clock.y,clock.size,ink,clock.w,'center',800);t.layer=2;t.font='digits';}
     }
     else if (id === 'anniversary-photo') {
@@ -218,7 +314,27 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
     }
     else if (id.startsWith('day-')) {
         const p = Math.floor(dayP * 100);
-        if (id === 'day-dial') {
+        if (id === 'day-rings') {
+            const weekIdx = (now.getDay() + 6) % 7, pWeek = Math.max(0, Math.min(1, (weekIdx + dayP) / 7));
+            const daysInM = new Date(year, month, 0).getDate(), pMonth = Math.max(0, Math.min(1, (day - 1 + dayP) / Math.max(1, daysInM)));
+            const c1 = s.accent;
+            const c2 = personal.palette === 'cream' ? '#4F8A6B' : personal.palette === 'cobalt' ? '#7FE0B5' : personal.palette === 'ink' ? '#7CD9B1' : '#3CE39A';
+            const c3 = personal.palette === 'cream' ? '#4A74A8' : personal.palette === 'cobalt' ? '#95C8FF' : personal.palette === 'ink' ? '#7CC4F8' : '#38BDF8';
+            const rings: [number, number, string][] = [[84, dayP, c1], [65, pWeek, c2], [46, pMonth, c3]];
+            rings.forEach((entry) => {
+                arc(150, 114, entry[0], 0, 360, entry[2], 14).opacity = .16;
+                arc(150, 114, entry[0], -90, Math.max(4, entry[1] * 360), entry[2], 14);
+            });
+            text(p + '%', 114, 102, 20, s.ink, 72, 'center', 800).font = 'digits';
+            const cols: [string, string, string][] = [['今日', p + '%', c1], ['本周', Math.floor(pWeek * 100) + '%', c2], ['本月', Math.floor(pMonth * 100) + '%', c3]];
+            cols.forEach((col, idx) => {
+                const bx = 22 + idx * 88;
+                add('circle', bx, 231, 7, 7, col[2]);
+                text(col[0], bx + 12, 227, 12, s.ink, 62).opacity = .72;
+                text(col[1], bx, 248, 22, s.ink, 78, 'left', 700).font = 'digits';
+            });
+        }
+        else if (id === 'day-dial') {
             for (let i = 0; i < 24; i++) {
                 arc(150, 146, 103, i * 15 - 88, 11, s.ink, 12).opacity = .12;
                 const f = Math.max(0, Math.min(1, dayP * 24 - i));
@@ -357,35 +473,104 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
     }
     else if (id.startsWith('lunar-')) {
         const l = lunarReading(tick), parts = l.date.split(' ');
-        text(l.year, 24, 22, 16);
-        if (id === 'lunar-seal') {
-            (parts[0] ?? '').split('').forEach((letter, index) => { text(letter, 27, 85 + index * 29, 24, s.ink, 60, 'center'); });
-            text(parts[1] ?? '', 114, 57, 65, s.ink, 150).font = 'serif';
+        if (id === 'lunar-phase') {
+            const lunarNames: string[] = ['', '初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十', '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十', '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十'];
+            const found = lunarNames.indexOf(parts[1] ?? '十五'), lDay = found > 0 ? found : 15;
+            const phaseName = lDay === 1 || lDay === 30 ? '朔月' : lDay <= 6 ? '蛾眉月' : lDay <= 9 ? '上弦月' : lDay <= 14 ? '盈凸月' : lDay <= 16 ? '望月' : lDay <= 21 ? '亏凸月' : lDay <= 24 ? '下弦月' : '残月';
+            text(l.year, 24, 20, 13, s.ink, 130).opacity = .72;
+            text(phaseName, 176, 20, 13, s.accent, 100, 'right', 600);
+            const cosmos = personal.palette === 'cream' ? '#232B3A' : '#151E30';
+            arc(150, 122, 76, 0, 360, s.accent, .8).opacity = .3;
+            add('circle', 78, 50, 144, 144, cosmos);
+            [[98, 78], [198, 74], [94, 156], [202, 160]].forEach((pt) => { add('circle', pt[0], pt[1], 2.4, 2.4, '#FFF6E0').opacity = .48; });
+            const moon = rect(104, 76, 92, 92, '#FAF4E4', 46); moon.end = '#E4CD9E';
+            if (lDay === 1 || lDay === 30) {
+                rect(103, 75, 47, 94, cosmos);
+                add('circle', 108, 75.5, 84, 93, cosmos);
+            }
+            else if (lDay < 15) {
+                rect(103, 75, 47, 94, cosmos);
+                const k = Math.cos((lDay / 15) * Math.PI);
+                if (k > .04) add('circle', 150 - 46 * k, 75.5, 92 * k, 93, cosmos);
+                else if (k < -.04) add('circle', 150 + 46 * k, 76, -92 * k, 92, '#F5ECD8');
+                if (lDay >= 6) {
+                    add('circle', 160, 102, 16, 13, '#8E8068').opacity = .1;
+                    add('circle', 155, 132, 20, 16, '#8E8068').opacity = .08;
+                }
+            }
+            else if (lDay > 16) {
+                rect(150, 75, 47, 94, cosmos);
+                const k = Math.cos(((30 - lDay) / 14) * Math.PI);
+                if (k > .04) add('circle', 150 - 46 * k, 75.5, 92 * k, 93, cosmos);
+                else if (k < -.04) add('circle', 150 + 46 * k, 76, -92 * k, 92, '#F5ECD8');
+                if (lDay <= 24) {
+                    add('circle', 120, 100, 18, 14, '#8E8068').opacity = .1;
+                    add('circle', 126, 134, 16, 13, '#8E8068').opacity = .08;
+                }
+            }
+            else {
+                add('circle', 122, 96, 22, 18, '#8E8068').opacity = .11;
+                add('circle', 152, 124, 28, 22, '#8E8068').opacity = .09;
+                add('circle', 128, 136, 16, 14, '#8E8068').opacity = .08;
+            }
+            text(l.date, 24, 218, 28, s.ink, 252, 'center').font = 'serif';
+            text(month + '月' + day + '日 · ' + week, 40, 266, 12, s.ink, 220, 'center').opacity = .64;
         }
         else {
-            text(parts[0] ?? '', 24, 80, 52, s.ink, 252).font = 'serif';
-            text(parts[1] ?? '', 24, 160, 52, s.ink, 252).font = 'serif';
+            text(l.year, 24, 22, 16);
+            if (id === 'lunar-seal') {
+                (parts[0] ?? '').split('').forEach((letter, index) => { text(letter, 27, 85 + index * 29, 24, s.ink, 60, 'center'); });
+                text(parts[1] ?? '', 114, 57, 65, s.ink, 150).font = 'serif';
+            }
+            else {
+                text(parts[0] ?? '', 24, 80, 52, s.ink, 252).font = 'serif';
+                text(parts[1] ?? '', 24, 160, 52, s.ink, 252).font = 'serif';
+            }
+            date();
         }
-        date();
     }
     else if (id.startsWith('album-')) {
         const album = activeAlbum(cap, tick), cover = album.cover;
-        if (id === 'album-record') {
-            add('circle', 99, 30, 183, 183, '#252724');
-            for (let i = 0; i < 12; i++)
-                arc(190, 121, 40 + i * 4, 0, 360, '#52584C', .4);
-            if(!cover)rect(22,42,164,164,'#EFE7D8',3);image(cover, 22, 42, 164, 164);
+        if (id === 'album-standby') {
+            rect(16, 18, 268, 194, s.ink, 22).opacity = .05;
+            add('circle', 110, 38, 152, 152, '#1E201F');
+            for (let i = 0; i < 8; i++)
+                arc(186, 114, 34 + i * 5, 0, 360, '#4C504D', .45);
+            add('circle', 166, 94, 40, 40, s.accent);
+            add('circle', 183, 111, 6, 6, '#F4F0E6');
+            add('circle', 252, 34, 16, 16, s.ink).opacity = .22;
+            add('circle', 256, 38, 8, 8, s.ink);
+            line(260, 42, 248, 148, s.ink, 2.2);
+            rect(243, 145, 9, 15, s.accent, 3);
+            add('circle', 257, 186, 6.5, 6.5, s.accent);
+            rect(24, 36, 148, 148, '#DFD8C8', 14);
+            if (cover) {
+                const img = add('image', 24, 36, 148, 148); img.src = cover; img.layer = 1; img.r = 14;
+            }
+            else {
+                text('选择本地封面', 34, 100, 15, '#40382C', 128, 'center');
+            }
+            text(album.title || '黑胶电台', 24, 232, 20, s.ink, 252, 'left', 600);
+            text(album.artist || '本地音乐封面轮播', 24, 265, 12, s.ink, 252).opacity = .6;
         }
-        else if (id === 'album-sleeve') {
-            rect(42, 21, 216, 203, '#DCD3BE', 3);
-            image(cover, 62, 39, 176, 150);
+        else {
+            if (id === 'album-record') {
+                add('circle', 99, 30, 183, 183, '#252724');
+                for (let i = 0; i < 12; i++)
+                    arc(190, 121, 40 + i * 4, 0, 360, '#52584C', .4);
+                if(!cover)rect(22,42,164,164,'#EFE7D8',3);image(cover, 22, 42, 164, 164);
+            }
+            else if (id === 'album-sleeve') {
+                rect(42, 21, 216, 203, '#DCD3BE', 3);
+                image(cover, 62, 39, 176, 150);
+            }
+            else
+                image(cover, 18, 18, 264, 206);
+            if (!cover)
+                text('选择本地封面', id==='album-record'?28:45, 100, id==='album-record'?16:20, id==='album-record'||id==='album-sleeve'?'#40382C':s.ink, id==='album-record'?152:210, 'center');
+            text(album.title || '专辑名称', 24, 243, 20, s.ink, 252, 'left', 600);
+            text(album.artist || '', 24, 272, 12, s.ink, 252).opacity = .6;
         }
-        else
-            image(cover, 18, 18, 264, 206);
-        if (!cover)
-            text('选择本地封面', id==='album-record'?28:45, 100, id==='album-record'?16:20, id==='album-record'||id==='album-sleeve'?'#40382C':s.ink, id==='album-record'?152:210, 'center');
-        text(album.title || '专辑名称', 24, 243, 20, s.ink, 252, 'left', 600);
-        text(album.artist || '', 24, 272, 12, s.ink, 252).opacity = .6;
     }
     else
         drawDial();

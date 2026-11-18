@@ -145,7 +145,15 @@ function templatePixel(card:FridgeCard,marks:TemplateMark[],images:Map<string,Co
       const r=Math.min(m.r,m.w/2,m.h/2),cx=Math.max(r-px,0,px-(m.w-r)),cy=Math.max(r-py,0,py-(m.h-r));if(cx*cx+cy*cy>r*r)continue;
       if(m.stroke&&px>m.stroke&&py>m.stroke&&px<m.w-m.stroke&&py<m.h-m.stroke)continue;
     }
-    let color=rgb(m.color);if(m.end){const end=rgb(m.end),q=Math.max(0,Math.min(1,(px/m.w+py/m.h)/2));color=color.map((c:number,i:number)=>i===3?255:c+(end[i]-c)*q);}
-    out=over(out,color,m.opacity);
+    let color=rgb(m.color.slice(0,7)),alphaScale=m.color.length===9?parseInt(m.color.slice(7,9),16)/255:1;
+    if(m.end){
+      if(m.color.length===9||m.end.length===9){
+        const endC=rgb(m.end.slice(0,7)),endA=m.end.length===9?parseInt(m.end.slice(7,9),16)/255:1,q=Math.max(0,Math.min(1,py/Math.max(1,m.h)));
+        color=color.map((c:number,i:number)=>i===3?255:c+(endC[i]-c)*q);alphaScale=alphaScale+(endA-alphaScale)*q;
+      }else{
+        const end=rgb(m.end),q=Math.max(0,Math.min(1,(px/m.w+py/m.h)/2));color=color.map((c:number,i:number)=>i===3?255:c+(end[i]-c)*q);
+      }
+    }
+    out=over(out,color,m.opacity*alphaScale);
   }return out;
 }

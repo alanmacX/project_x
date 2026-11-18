@@ -31,10 +31,10 @@
     "htmlTemplateVersion": 1
   },
   "identity": {
-    "models": "caa5dd83eb8db4739066c204270bb9b96284b08c0650b8098a81f29d692d383d",
+    "models": "2ec084c05c26fc386ac29d0b6cc718d1450889876750dce4cce6c35d087594bc",
     "materials": "6d8e88bb47c640df4d872e472f3e5c578e04efc21bedc564d9d86c0ea7daf723",
-    "browserAdapter": "afe78ed60496701d0b5d0517ad28a7e3f2dbf4afa528f9b991e51be53c5672d5",
-    "nativeViews": "c83370b884f439b17eb78480fd6c620a97a0f6a7d823ec714c41e70000e756ec"
+    "browserAdapter": "507731dcc08792ea8f7e0e3658960c4356296047eb49e356cd0431f80c75c4b1",
+    "nativeViews": "5a46879a47229315857468fdc99c2f2c178da3374ed3db011d55c3a8d0ec0bdb"
   },
   "coordinates": {
     "boardWidth": 344,
@@ -74,6 +74,30 @@
           ]
         },
         {
+          "id": "clock-duo",
+          "kind": "clock",
+          "name": "双叠",
+          "sources": [
+            "clock"
+          ]
+        },
+        {
+          "id": "clock-solar",
+          "kind": "clock",
+          "name": "晨昏",
+          "sources": [
+            "clock"
+          ]
+        },
+        {
+          "id": "clock-california",
+          "kind": "clock",
+          "name": "加州",
+          "sources": [
+            "clock"
+          ]
+        },
+        {
           "id": "dial",
           "kind": "clock",
           "name": "色盘",
@@ -93,6 +117,14 @@
           "id": "portrait",
           "kind": "clock",
           "name": "景深照片",
+          "sources": [
+            "clock"
+          ]
+        },
+        {
+          "id": "portrait-magazine",
+          "kind": "clock",
+          "name": "杂志景深",
           "sources": [
             "clock"
           ]
@@ -183,6 +215,14 @@
           "name": "记忆",
           "sources": [
             "anniversary"
+          ]
+        },
+        {
+          "id": "day-rings",
+          "kind": "dayprogress",
+          "name": "三环",
+          "sources": [
+            "dayprogress"
           ]
         },
         {
@@ -330,6 +370,14 @@
           ]
         },
         {
+          "id": "lunar-phase",
+          "kind": "lunar",
+          "name": "月相",
+          "sources": [
+            "lunar"
+          ]
+        },
+        {
           "id": "lunar-paper",
           "kind": "lunar",
           "name": "东方日历",
@@ -354,6 +402,14 @@
           ]
         },
         {
+          "id": "album-standby",
+          "kind": "album",
+          "name": "黑胶电台",
+          "sources": [
+            "album"
+          ]
+        },
+        {
           "id": "album-record",
           "kind": "album",
           "name": "唱片",
@@ -375,6 +431,36 @@
           "name": "唱片袋",
           "sources": [
             "album"
+          ]
+        },
+        {
+          "id": "mix-nightstand",
+          "kind": "ensemble",
+          "name": "床头夜光",
+          "sources": [
+            "clock",
+            "agenda",
+            "battery"
+          ]
+        },
+        {
+          "id": "mix-duo",
+          "kind": "ensemble",
+          "name": "双栏看板",
+          "sources": [
+            "clock",
+            "countdown",
+            "calendar"
+          ]
+        },
+        {
+          "id": "mix-portrait",
+          "kind": "ensemble",
+          "name": "人物画报",
+          "sources": [
+            "clock",
+            "date",
+            "agenda"
           ]
         },
         {
@@ -461,6 +547,225 @@
         ]
       },
       "compositions": [
+        {
+          "id": "mix-nightstand",
+          "revision": 1,
+          "name": "床头夜光",
+          "slots": [
+            {
+              "id": "face-night-clock",
+              "kind": "clock",
+              "role": "主时间",
+              "x": 0,
+              "y": 0,
+              "w": 300,
+              "h": 300,
+              "primary": true
+            },
+            {
+              "id": "face-night-agenda",
+              "kind": "agenda",
+              "role": "夜间日程",
+              "x": 24,
+              "y": 170,
+              "w": 252,
+              "h": 60,
+              "primary": false
+            },
+            {
+              "id": "face-night-battery",
+              "kind": "battery",
+              "role": "充电与电量",
+              "x": 24,
+              "y": 242,
+              "w": 252,
+              "h": 36,
+              "primary": false
+            }
+          ],
+          "wide": {
+            "width": 300,
+            "height": 150,
+            "slots": [
+              {
+                "id": "face-night-clock",
+                "kind": "clock",
+                "role": "主时间",
+                "x": 0,
+                "y": 0,
+                "w": 300,
+                "h": 150,
+                "primary": true
+              },
+              {
+                "id": "face-night-agenda",
+                "kind": "agenda",
+                "role": "夜间日程",
+                "x": 178,
+                "y": 18,
+                "w": 104,
+                "h": 70,
+                "primary": false
+              },
+              {
+                "id": "face-night-battery",
+                "kind": "battery",
+                "role": "充电与电量",
+                "x": 178,
+                "y": 102,
+                "w": 104,
+                "h": 32,
+                "primary": false
+              }
+            ]
+          }
+        },
+        {
+          "id": "mix-duo",
+          "revision": 1,
+          "name": "双栏看板",
+          "slots": [
+            {
+              "id": "face-duo-clock",
+              "kind": "clock",
+              "role": "主时间",
+              "x": 0,
+              "y": 0,
+              "w": 300,
+              "h": 300,
+              "primary": true
+            },
+            {
+              "id": "face-duo-countdown",
+              "kind": "countdown",
+              "role": "倒数日",
+              "x": 22,
+              "y": 136,
+              "w": 108,
+              "h": 142,
+              "primary": false
+            },
+            {
+              "id": "face-duo-calendar",
+              "kind": "calendar",
+              "role": "当月日历",
+              "x": 142,
+              "y": 136,
+              "w": 138,
+              "h": 142,
+              "primary": false
+            }
+          ],
+          "wide": {
+            "width": 300,
+            "height": 150,
+            "slots": [
+              {
+                "id": "face-duo-clock",
+                "kind": "clock",
+                "role": "主时间",
+                "x": 0,
+                "y": 0,
+                "w": 300,
+                "h": 150,
+                "primary": true
+              },
+              {
+                "id": "face-duo-countdown",
+                "kind": "countdown",
+                "role": "倒数日",
+                "x": 18,
+                "y": 108,
+                "w": 134,
+                "h": 28,
+                "primary": false
+              },
+              {
+                "id": "face-duo-calendar",
+                "kind": "calendar",
+                "role": "当月日历",
+                "x": 166,
+                "y": 16,
+                "w": 116,
+                "h": 118,
+                "primary": false
+              }
+            ]
+          }
+        },
+        {
+          "id": "mix-portrait",
+          "revision": 1,
+          "name": "人物画报",
+          "slots": [
+            {
+              "id": "face-portrait-clock",
+              "kind": "clock",
+              "role": "景深时间与照片",
+              "x": 0,
+              "y": 0,
+              "w": 300,
+              "h": 300,
+              "primary": true
+            },
+            {
+              "id": "face-portrait-date",
+              "kind": "date",
+              "role": "刊头日期",
+              "x": 22,
+              "y": 18,
+              "w": 256,
+              "h": 22,
+              "primary": false
+            },
+            {
+              "id": "face-portrait-agenda",
+              "kind": "agenda",
+              "role": "底部日程",
+              "x": 22,
+              "y": 246,
+              "w": 256,
+              "h": 36,
+              "primary": false
+            }
+          ],
+          "wide": {
+            "width": 300,
+            "height": 150,
+            "slots": [
+              {
+                "id": "face-portrait-clock",
+                "kind": "clock",
+                "role": "景深时间与照片",
+                "x": 0,
+                "y": 0,
+                "w": 300,
+                "h": 150,
+                "primary": true
+              },
+              {
+                "id": "face-portrait-date",
+                "kind": "date",
+                "role": "刊头日期",
+                "x": 18,
+                "y": 16,
+                "w": 146,
+                "h": 20,
+                "primary": false
+              },
+              {
+                "id": "face-portrait-agenda",
+                "kind": "agenda",
+                "role": "底部日程",
+                "x": 18,
+                "y": 108,
+                "w": 146,
+                "h": 28,
+                "primary": false
+              }
+            ]
+          }
+        },
         {
           "id": "mix-standby",
           "revision": 1,

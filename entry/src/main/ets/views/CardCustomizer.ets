@@ -7,6 +7,7 @@ import { FrameCallback, SymbolGlyphModifier } from '@kit.ArkUI';
 import { SceneRect } from '../model/SceneLayout';
 import { motionFrameRate } from '../model/MotionPolicy';
 import { CUSTOMIZER_ENTER_DURATION, CUSTOMIZER_EXIT_DURATION, customizerEntrancePose } from '../model/CustomizerTransition';
+import { toggleTemplateCanvasFill } from '../model/TemplateCanvasPlacement';
 import { constrainTemplatePhotoCover } from '../model/TemplatePhotoCover';
 import { readPhotoSamples } from '../model/TemplatePhotoAnalysis';
 import { common } from '@kit.AbilityKit';
@@ -15,9 +16,9 @@ import { CARD_TEMPLATES, TemplateDefinition, templateDefinition, copyCardTemplat
 import { makeTemplateCards } from '../model/TemplateFactory';
 import { cardCapabilities, replaceCardCapability } from '../model/TemplateSources';
 import { capabilityDescriptor } from '../model/CapabilityCatalog';
-import { templateColors } from '../model/TemplateScene';
+import { templateColors, templateContrastInk } from '../model/TemplateScene';
 import { cardViewSnapshot } from '../model/CardViewSnapshot';
-import { PhotoCameraGesture, PhotoGesturePoint, photoControlRegion, PHOTO_CLOCK_POSITIONS, recommendPhotoClock, PhotoSamples, photoClockDepthAllowed } from '../model/TemplatePhotoComposition';
+import { PhotoCameraGesture, PhotoGesturePoint, isDepthClockTemplate, photoControlRegion, photoCompositionViewport, recommendPhotoClock, autoFramePhotoDepth, PhotoSamples, photoClockDepthAllowed } from '../model/TemplatePhotoComposition';
 import { CardFace } from './CardFace';
 import { CapabilitySettings } from './CapabilitySettings';
 import { TimeCapabilitySettings } from './TimeCapabilitySettings';
@@ -86,8 +87,13 @@ export struct CardCustomizer {
   @State contentIndex: number = 0;
   @State toneIndex: number = 0;
   @State subjectMaterial: boolean = false;
+  @State extractingSubject: boolean = false;
   @State donePressed: boolean = false;
   @State tick: number = Date.now();
+  private touchStartX: number = 0;
+  private touchStartY: number = 0;
+  private touchStartMs: number = 0;
+  private touchMoved: boolean = false;
   private context: common.UIAbilityContext | null = null;
   private library: MaterialAssets = new MaterialAssets();
   private previews: Map<string, FridgeCard> = new Map();
@@ -121,6 +127,10 @@ export struct CardCustomizer {
     this.context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.face = cardViewSnapshot(this.initialCard);
     this.document = JSON.parse(JSON.stringify(this.initialDocument)) as FridgeState;
+    if (this.supportsDepthSubject() && !this.currentPhoto()?.src && this.face.template) {
+      this.face.template.photoMode = 'photo';
+      this.face.template.photoFraming = 'cover';
+    }
     for (const definition of CARD_TEMPLATES) {
       const c = makeTemplateCards(definition.id, 1, () => definition.id)[0];
       if (c) this.previews.set(definition.id, c);
@@ -204,7 +214,6 @@ export struct CardCustomizer {
 
   private requestExit(): void {
     if (this.sheet) { this.closeSheet(); return; }
-    if (this.photoPanel === 'clock') { this.photoPanel = 'source'; return; }
     this.cancelFace();
   }
 
@@ -322,52 +331,121 @@ export struct CardCustomizer {
   }
 
   private photoTemplate(): boolean {
-    return ['portrait', 'anniversary-photo', 'mix-memory'].includes(this.face.template?.id ?? '');
+    return ['portrait', 'portrait-magazine', 'anniversary-photo', 'mix-memory', 'mix-portrait'].includes(this.face.template?.id ?? '');
+  }
+
+  private depthClockTemplate(): boolean {
+    return isDepthClockTemplate(this.face.template?.id ?? '');
+  }
+
+  private supportsDepthSubject(): boolean {
+    return ['portrait', 'portrait-magazine', 'mix-memory', 'mix-portrait'].includes(this.face.template?.id ?? '');
+  }
+
+  private supportsPhotoCamera(): boolean {
+    return ['portrait', 'portrait-magazine', 'mix-memory', 'mix-portrait'].includes(this.face.template?.id ?? '');
+  }
+
+  private isDepthStudio(): boolean {
+    return this.supportsDepthSubject() && !!this.currentPhoto()?.src;
   }
 
   private contentAvailable(): boolean {
     return this.face.elements.length > 0 || this.photoTemplate() || cardCapabilities(this.face).some((c: CapBlock): boolean => ['countdown', 'anniversary', 'worldclock', 'timetable', 'agenda', 'album'].includes(c.k));
   }
 
-  private attachPhoto(card: FridgeCard, item: MaterialAsset, subject: boolean): void {
-    bindMaterialPhoto(card, item, subject);
+  private directImportFacePhoto(): void {
+    if (this.busy || !this.assetsReady) return;
+    this.materialReturnSheet = '';
+    this.materialTarget = 'face';
+    this.materialCapabilityIndex = 0;
+    this.materialOwner = this.face.id;
+    this.subjectMaterial = false;
+    this.importPhoto();
   }
 
-  private async extractCurrentPhoto(): Promise<void> {
-    const item = this.library.match(this.currentPhoto()?.src ?? '');
-    if (!item || this.busy) return;
+  private toggleFillInCustomizer(): void {
+    if (!this.face.template) return;
+    toggleTemplateCanvasFill(this.face, this.document.canvasAspect || 1);
+    this.camera.reset();
+    this.clampPhoto();
+    if (this.depthClockTemplate() && this.face.template.clockAuto) this.smartClock();
+    this.publishFace();
+  }
+
+  private attachPhoto(card: FridgeCard, item: MaterialAsset, subject: boolean): void {
+    bindMaterialPhoto(card, item, subject);
+    constrainTemplatePhotoCover(card);
+    if (this.supportsDepthSubject()) {
+      this.editTab = 2;
+      if (!item.subject) {
+        this.autoExtractSubject(item.id);
+      }
+    }
+  }
+
+  private async autoExtractSubject(assetId: string): Promise<void> {
+    if (this.extractingSubject || !this.alive) return;
     const owner = this.face.id, src = this.currentPhoto()?.src;
-    this.busy = true;
+    if (!src) return;
+    this.extractingSubject = true;
     try {
-      await this.library.cutout(item.id);
-      if (!this.alive || this.screen !== 'edit' || this.face.id !== owner || this.currentPhoto()?.src !== src) return;
+      await this.library.cutout(assetId);
+      const item = this.library.items.find((a: MaterialAsset): boolean => a.id === assetId);
+      if (!this.alive || this.screen !== 'edit' || this.face.id !== owner || this.currentPhoto()?.src !== src || !item?.subject) return;
       const photo = this.currentPhoto()!;
       photo.depthForeground = item.subject;
       photo.depthCrop = JSON.parse(JSON.stringify(item.crop)) as ElementBox;
       photo.depthSourceAspect = item.aspect;
       photo.depthEnabled = true;
-      this.face.template!.depth = true;
+      if (this.face.template) this.face.template.depth = true;
       this.assets = this.library.items.slice();
       this.publishFace();
       await this.smartClock();
-    } catch (e) { this.toast((e as Error).message); } finally { this.busy = false; }
+    } catch (_) {
+    } finally {
+      this.extractingSubject = false;
+    }
+  }
+
+  private async extractCurrentPhoto(): Promise<void> {
+    const item = this.library.match(this.currentPhoto()?.src ?? '');
+    if (!item || this.busy || this.extractingSubject) return;
+    await this.autoExtractSubject(item.id);
+    if (this.alive && !this.currentPhoto()?.depthForeground) {
+      this.toast('未识别到清晰前景主体');
+    }
   }
 
   private async suggestClock(card: FridgeCard): Promise<void> {
     const photo = card.elements.find((e: CanvasElement): boolean => e.kind === 'image'), t = card.template;
-    if (!photo || !t || t.id !== 'portrait') return;
+    if (!photo || !t || (!isDepthClockTemplate(t.id) && t.id !== 'mix-portrait')) return;
     try {
       const subject = photo.depthForeground ? await readPhotoSamples(photo.depthForeground) : new PhotoSamples();
       const original = await readPhotoSamples(photo.src);
-      const choice = recommendPhotoClock(card, subject, original, templateColors(card)[0]);
-      t.clockPosition = choice.position;
-      t.clockInk = choice.ink;
-      t.clockAuto = true;
-      t.depth = !!photo.depthForeground;
+      if (isDepthClockTemplate(t.id)) {
+        t.depth = !!photo.depthForeground;
+        t.clockAuto = true;
+        if (photo.depthForeground && autoFramePhotoDepth(card)) {
+          const bg = templateColors(card)[0];
+          const choice = recommendPhotoClock(card, subject, original, bg);
+          t.clockInk = t.offsetY > 0.05 ? templateContrastInk(bg) : choice.ink;
+        } else {
+          const choice = recommendPhotoClock(card, subject, original, templateColors(card)[0]);
+          t.clockPosition = choice.position;
+          t.clockInk = choice.ink;
+        }
+      } else {
+        t.depth = !!photo.depthForeground;
+        if (photo.depthForeground) autoFramePhotoDepth(card);
+      }
     } catch (_) {
-      t.clockPosition = 'bottom-left';
-      t.clockInk = '#FFFFFF';
-      t.depth = false;
+      if (isDepthClockTemplate(t.id)) {
+        t.clockPosition = 'top';
+        if (photo.depthForeground) autoFramePhotoDepth(card);
+      }
+      t.clockInk = templateContrastInk(templateColors(card)[0]);
+      t.depth = !!photo.depthForeground;
     }
   }
 
@@ -437,13 +515,14 @@ export struct CardCustomizer {
     this.face.template = copyCardTemplate(old);
     this.face.template!.id = id;
     this.photoPanel = 'source';
-    if (id === 'portrait') {
+    if (isDepthClockTemplate(id) || id === 'mix-portrait') {
       this.face.template!.photoMode = 'photo';
       this.face.template!.photoFraming = 'cover';
+      this.clampPhoto();
     }
     if (!this.contentAvailable() && this.editTab === 2) this.editTab = 0;
     this.publishFace();
-    if (id === 'portrait') this.smartClock();
+    if (isDepthClockTemplate(id) || id === 'mix-portrait') this.smartClock();
   }
 
   private setCap(cap: CapBlock, index: number): void {
@@ -464,34 +543,71 @@ export struct CardCustomizer {
     this.face.template.offsetX = 0;
     this.face.template.offsetY = 0;
     this.camera.reset();
+    this.clampPhoto();
     this.publishFace();
   }
 
   private clampPhoto(): void {
-    constrainTemplatePhotoCover(this.face);
+    constrainTemplatePhotoCover(this.face, true);
+  }
+
+  private tapClockZone(localX: number, localY: number): void {
+    const t = this.face.template;
+    if (!t || !this.depthClockTemplate()) return;
+    const w = Math.max(1, this.faceWidth()), h = Math.max(1, this.face.h * w / Math.max(1, this.face.w));
+    const u = localX / w, v = localY / h;
+    const col = u < 0.34 ? 'left' : u > 0.66 ? 'right' : 'center';
+    const row = v < 0.5 ? 'top' : 'bottom';
+    t.clockPosition = col === 'center' ? row : row + '-' + col;
+    t.clockAuto = false;
+    this.publishFace();
   }
 
   private photoTouch(event: TouchEvent): void {
-    if (this.editTab !== 2 || this.face.template?.id !== 'portrait') return;
+    if (!this.supportsPhotoCamera() || !this.currentPhoto()?.src || !this.face.template) return;
     event.stopPropagation();
     const t = this.face.template;
     if (event.type === TouchType.Cancel) { this.camera.reset(); return; }
+    if (event.type === TouchType.Down && event.touches.length === 1) {
+      this.touchStartX = event.touches[0].x;
+      this.touchStartY = event.touches[0].y;
+      this.touchStartMs = Date.now();
+      this.touchMoved = false;
+    } else if (event.touches.length > 1) {
+      this.touchMoved = true;
+    } else if (event.type === TouchType.Move && event.touches.length === 1) {
+      if (Math.hypot(event.touches[0].x - this.touchStartX, event.touches[0].y - this.touchStartY) > 7) {
+        this.touchMoved = true;
+      }
+    }
     const excluded = event.type === TouchType.Up ? event.changedTouches.map((p: TouchObject): number => p.id) : [];
-    const unit = this.faceWidth() / 300;
+    const scale = this.faceWidth() / Math.max(1, this.face.w);
+    const viewport = photoCompositionViewport(this.face, scale);
     const points: PhotoGesturePoint[] = event.touches.filter((p: TouchObject): boolean => !excluded.includes(p.id))
-      .map((p: TouchObject): PhotoGesturePoint => ({ id: p.id, x: p.x / unit, y: p.y / unit }));
+      .map((p: TouchObject): PhotoGesturePoint => ({ id: p.id, x: (p.x - viewport.offsetX) / viewport.unit, y: (p.y - viewport.offsetY) / viewport.unit }));
     const pose = this.camera.update(points, t, photoControlRegion(this.face));
     t.zoom = pose.zoom;
     t.offsetX = pose.offsetX;
     t.offsetY = pose.offsetY;
     this.clampPhoto();
+    if (event.type === TouchType.Up && event.touches.length <= 1 && !this.touchMoved && Date.now() - this.touchStartMs < 260) {
+      if (this.editTab === 2 && this.depthClockTemplate()) {
+        this.tapClockZone(this.touchStartX, this.touchStartY);
+        return;
+      }
+      if (this.editTab === 2 && !this.depthClockTemplate()) {
+        this.openContent();
+        return;
+      }
+    }
     this.publishFace();
   }
 
   private wideEditor(): boolean { return this.viewportW > this.viewportH; }
 
   private faceWidth(): number {
-    return Math.max(72, Math.min(this.wideEditor() ? this.viewportW * 0.5 - 48 : this.viewportW - 56, 396, (this.viewportH - this.safeTop - this.safeBottom - (this.wideEditor() ? 100 : 336)) * this.face.w / this.face.h));
+    const chromeReserve = this.wideEditor() ? 116 : (this.isDepthStudio() ? 392 : 352);
+    return Math.max(72, Math.min(this.wideEditor() ? this.viewportW * 0.5 - 48 : this.viewportW - 56, 396, (this.viewportH - this.safeTop - this.safeBottom - chromeReserve) * this.face.w / this.face.h));
   }
 
   private filteredAssets(): MaterialAsset[] {
@@ -806,68 +922,173 @@ export struct CardCustomizer {
   }
 
   @Builder
+  miniPill(label: string, active: boolean, action: () => void, enabled: boolean = true) {
+    Button(label, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+      .height(34)
+      .fontSize(12)
+      .fontWeight(active ? FontWeight.Medium : FontWeight.Normal)
+      .padding({ left: 13, right: 13 })
+      .enabled(enabled)
+      .fontColor(AppDesign.choiceText(this.appDark, active))
+      .backgroundColor(AppDesign.choice(this.appDark, active))
+      .onClick(action)
+  }
+
+  @Builder
   editorPreview() {
-    Stack() {
-      Stack({ alignContent: Alignment.TopStart }) {
-        CardFace({ card: this.face, scaleFactor: this.faceWidth() / this.face.w, tick: this.tick, templateBackground: this.document.background })
-          .width('100%')
-          .height('100%')
-          .hitTestBehavior(HitTestMode.None)
-        if (this.photoTemplate() && !this.currentPhoto()?.src) {
-          Column() {
-            Button('选择照片', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED })
-              .height(44)
-              .padding({ left: 22, right: 22 })
-              .fontColor(AppDesign.onSelected(this.appDark))
-              .backgroundColor(AppDesign.selected(this.appDark))
-              .onClick(() => this.openMaterials('face'))
-          }.width('100%').height('100%').justifyContent(FlexAlign.Center)
-        }
-        if (this.editTab === 2) {
-          Column()
+    Column({ space: 10 }) {
+      if (this.face.template) {
+        Row({ space: 8 }) {
+          Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+            Row({ space: 5 }) {
+              SymbolGlyph(this.face.template.fill ? $r('sys.symbol.square_and_square') : $r('sys.symbol.fullscreen'))
+                .fontSize(14)
+                .fontColor([AppDesign.choiceText(this.appDark, this.face.template.fill)])
+              Text(this.face.template.fill ? '已铺满画布' : '铺满画布')
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(AppDesign.choiceText(this.appDark, this.face.template.fill))
+            }.hitTestBehavior(HitTestMode.None)
+          }
+          .height(32)
+          .padding({ left: 12, right: 12 })
+          .backgroundColor(AppDesign.choice(this.appDark, this.face.template.fill))
+          .onClick(() => this.toggleFillInCustomizer())
+
+          if (this.supportsDepthSubject() && !!this.currentPhoto()?.src) {
+            if (this.extractingSubject) {
+              Row({ space: 6 }) {
+                LoadingProgress().width(14).height(14).color(AppDesign.text(this.appDark))
+                Text('正在识别主体…').fontSize(11).fontColor(AppDesign.text(this.appDark))
+              }
+              .height(32)
+              .padding({ left: 12, right: 12 })
+              .borderRadius(16)
+              .backgroundColor(AppDesign.control(this.appDark))
+            } else if (this.currentPhoto()?.depthForeground) {
+              Button(
+                this.face.template.depth === false ? '景深已关闭'
+                  : photoClockDepthAllowed(this.face) ? '✦ 主体景深生效'
+                  : '时间前置保护中',
+                { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }
+              )
+                .height(32)
+                .padding({ left: 12, right: 12 })
+                .fontSize(11)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.face.template.depth !== false && photoClockDepthAllowed(this.face) ? AppDesign.onSelected(this.appDark) : AppDesign.text(this.appDark))
+                .backgroundColor(this.face.template.depth !== false && photoClockDepthAllowed(this.face) ? AppDesign.selected(this.appDark) : AppDesign.control(this.appDark))
+                .onClick(() => {
+                  this.face.template!.depth = this.face.template!.depth === false;
+                  this.publishFace();
+                })
+            } else {
+              Button('提取主体景深', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                .height(32)
+                .padding({ left: 12, right: 12 })
+                .fontSize(11)
+                .fontColor(AppDesign.text(this.appDark))
+                .backgroundColor(AppDesign.control(this.appDark))
+                .onClick(() => this.extractCurrentPhoto())
+            }
+          }
+        }.opacity(this.entranceChrome)
+      }
+
+      Stack() {
+        Stack({ alignContent: Alignment.TopStart }) {
+          CardFace({ card: this.face, scaleFactor: this.faceWidth() / this.face.w, tick: this.tick, templateBackground: this.document.background })
             .width('100%')
             .height('100%')
-            .backgroundColor('#01000000')
-            .borderRadius(24)
-            .border({ width: 1, color: this.appDark ? '#36FFFFFF' : '#22000000' })
-            .onTouch((e: TouchEvent) => this.photoTouch(e))
-            .onClick(() => {
-              if (this.photoTemplate() && !this.currentPhoto()?.src) this.openMaterials('face');
-              else if (this.face.template?.id !== 'portrait') this.openContent();
-            })
+            .hitTestBehavior(HitTestMode.None)
+
+          if (this.supportsPhotoCamera() && !!this.currentPhoto()?.src) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundColor('#01000000')
+              .onTouch((e: TouchEvent) => this.photoTouch(e))
+              .accessibilityText('照片构图：单指拖动，双指缩放')
+          } else if (this.editTab === 2 && (!this.photoTemplate() || !!this.currentPhoto()?.src)) {
+            Column()
+              .width('100%')
+              .height('100%')
+              .backgroundColor('#01000000')
+              .onClick(() => this.openContent())
+          }
+
+          if (this.photoTemplate() && !this.currentPhoto()?.src) {
+            Column() {
+              Column({ space: 10 }) {
+                Row({ space: 8 }) {
+                  Button('从相册选图', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED })
+                    .height(42)
+                    .padding({ left: 18, right: 18 })
+                    .fontSize(13)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(AppDesign.onSelected(this.appDark))
+                    .backgroundColor(AppDesign.selected(this.appDark))
+                    .enabled(this.assetsReady && !this.busy)
+                    .onClick(() => this.directImportFacePhoto())
+                  Button('素材库', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                    .height(42)
+                    .padding({ left: 16, right: 16 })
+                    .fontSize(13)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(AppDesign.text(this.appDark))
+                    .backgroundColor(this.appDark ? '#CC262420' : '#E6F6F2E9')
+                    .onClick(() => this.openMaterials('face'))
+                }
+              }
+              .padding(10)
+              .borderRadius(28)
+              .backgroundColor(this.appDark ? '#B81C1B18' : '#CCF6F2E9')
+              .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR)
+            }.width('100%').height('100%').justifyContent(FlexAlign.Center)
+          }
         }
-      }
-      .width(this.faceWidth())
-      .height(this.face.h * this.faceWidth() / this.face.w)
-      .borderRadius(24)
-      .border({ width: 0.5, color: this.appDark ? '#24FFFFFF' : '#14000000' })
-      .shadow({ radius: 32, color: this.appDark ? '#66000000' : '#20000000', offsetY: 14 })
-      .clip(true)
-      .onAreaChange((_before: Area, after: Area) => this.measureEntrance(after))
-      .scale({ x: this.entranceScale, y: this.entranceScale })
-      .rotate({ angle: this.entranceAngle })
-      .translate({ x: this.entranceX, y: this.entranceY })
-      .opacity(this.entranceVisible ? 1 : 0)
-    }.width('100%').height('100%')
+        .width(this.faceWidth())
+        .height(this.face.h * this.faceWidth() / this.face.w)
+        .borderRadius(24)
+        .border({ width: 0.5, color: this.appDark ? '#24FFFFFF' : '#14000000' })
+        .shadow({ radius: 32, color: this.appDark ? '#66000000' : '#20000000', offsetY: 14 })
+        .clip(true)
+        .onAreaChange((_before: Area, after: Area) => this.measureEntrance(after))
+        .scale({ x: this.entranceScale, y: this.entranceScale })
+        .rotate({ angle: this.entranceAngle })
+        .translate({ x: this.entranceX, y: this.entranceY })
+        .opacity(this.entranceVisible ? 1 : 0)
+      }.layoutWeight(1).width('100%')
+    }.width('100%').height('100%').justifyContent(FlexAlign.Center)
   }
 
   @Builder
   editorControls() {
-    Column({ space: 10 }) {
+    Column({ space: 8 }) {
       Text(
-        this.editTab === 0 ? '左右切换版式外观'
-          : this.editTab === 1 ? (this.photoTemplate() ? '背景色调 · 保留主体原色' : '选择喜欢的主题配色')
-          : this.face.template?.id === 'portrait'
-            ? (this.face.template.depth && !photoClockDepthAllowed(this.face) && !!this.currentPhoto()?.depthForeground ? '主体遮挡较多，时间已移至前方' : '单指拖动构图 · 双指缩放')
-            : '轻点上方卡片或下方按钮编辑内容'
+        this.editTab === 0
+          ? (this.supportsPhotoCamera() && !!this.currentPhoto()?.src ? '左右切换版式 · 直接拖动卡片可调整照片' : '左右切换版式外观')
+          : this.editTab === 1
+            ? (this.photoTemplate() && !!this.currentPhoto()?.src ? '切换照片胶片影调与底色' : '选择喜欢的主题配色')
+            : this.depthClockTemplate() && !!this.currentPhoto()?.src
+              ? (this.face.template?.depth !== false && !!this.currentPhoto()?.depthForeground && !photoClockDepthAllowed(this.face)
+                ? '主体遮挡较多已前置时间 · 轻拖照片微调即可恢复穿插景深'
+                : '单指拖移、双指缩放 · 轻点画面方位可直接挪动时间')
+              : this.supportsPhotoCamera() && !!this.currentPhoto()?.src
+                ? '单指拖移构图 · 双指或滑杆调节缩放'
+                : '轻点上方卡片或下方按钮编辑内容'
       )
         .fontSize(12)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontColor(AppDesign.muted(this.appDark))
 
       Column({ space: 12 }) {
         Column() {
           SettingsSegmented({
-            labels: this.contentAvailable() ? ['外观', '色彩', '内容'] : ['外观', '色彩'],
+            labels: this.contentAvailable()
+              ? (this.supportsDepthSubject() ? ['外观', '色彩', '构图'] : ['外观', '色彩', '内容'])
+              : ['外观', '色彩'],
             selectedIndex: this.editTab,
             appDark: this.appDark,
             onSelect: (index: number) => {
@@ -892,7 +1113,7 @@ export struct CardCustomizer {
           this.camera.reset();
         })
         .width('100%')
-        .height(this.wideEditor() ? 186 : 168)
+        .height(this.isDepthStudio() ? (this.wideEditor() ? 216 : 204) : (this.wideEditor() ? 186 : 168))
       }
       .width('100%')
       .padding({ top: 14, bottom: 14 })
@@ -1033,17 +1254,20 @@ export struct CardCustomizer {
 
   @Builder
   colorControls() {
-    Column({ space: 14 }) {
+    Column({ space: 12 }) {
       if (this.photoTemplate() && !this.currentPhoto()?.src) {
-        this.chip('选择照片', true, () => this.openMaterials('face'))
+        Row({ space: 10 }) {
+          this.chip('从相册选图', true, () => this.directImportFacePhoto())
+          this.chip('素材库', false, () => this.openMaterials('face'))
+        }
       } else if (this.photoTemplate() && this.currentPhoto()) {
         Scroll() {
           Row({ space: 12 }) {
             ForEach(['自然', '暖光', '冷蓝', '玫瑰', '黑白'], (name: string, index: number) => {
-              Column({ space: 8 }) {
+              Column({ space: 6 }) {
                 Button({ type: ButtonType.Circle }) {}
-                  .width(44)
-                  .height(44)
+                  .width(42)
+                  .height(42)
                   .backgroundColor(['#AFBB8D', '#CEB293', '#A3B8CE', '#C59FAF', '#858780'][index])
                   .accessibilityText(name + '色调')
                   .border({
@@ -1056,10 +1280,30 @@ export struct CardCustomizer {
                   .fontSize(11)
                   .fontWeight(this.toneIndex === index ? FontWeight.Medium : FontWeight.Normal)
                   .fontColor(this.toneIndex === index ? AppDesign.text(this.appDark) : AppDesign.muted(this.appDark))
-              }.width(54)
+              }.width(52)
             }, (name: string): string => name)
           }.padding({ left: 16, right: 16 })
         }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
+
+        if (this.face.template && (this.face.template.photoMode !== 'photo' || !this.depthClockTemplate())) {
+          Row({ space: 10 }) {
+            Text('底色').fontSize(12).fontColor(AppDesign.muted(this.appDark))
+            ForEach(['', 'cream', 'cobalt', 'ink'], (color: string, index: number) => {
+              Button({ type: ButtonType.Circle }) {}
+                .width(28)
+                .height(28)
+                .backgroundColor(['#CED6C5', '#EDE1C8', '#2855BC', '#202520'][index])
+                .border({
+                  width: this.face.template?.palette === color ? 2.5 : 1,
+                  color: this.face.template?.palette === color ? AppDesign.selected(this.appDark) : AppDesign.border(this.appDark)
+                })
+                .onClick(() => {
+                  this.face.template!.palette = color;
+                  this.publishFace();
+                })
+            }, (color: string): string => color || 'default')
+          }
+        }
       } else {
         Row({ space: 16 }) {
           ForEach(
@@ -1087,38 +1331,172 @@ export struct CardCustomizer {
             (color: string): string => color || 'default'
           )
         }
-        Text(this.face.template ? '整套卡片同步切换配色' : '底板色彩')
-          .fontSize(12)
-          .fontColor(AppDesign.muted(this.appDark))
+        if (this.face.template?.fill) {
+          Row({ space: 8 }) {
+            Button('模板底色', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+              .height(34).fontSize(12).padding({ left: 14, right: 14 })
+              .fontColor(AppDesign.choiceText(this.appDark, this.face.template.background !== 'smart'))
+              .backgroundColor(AppDesign.choice(this.appDark, this.face.template.background !== 'smart'))
+              .onClick(() => { this.face.template!.background = 'template'; this.publishFace(); })
+            Button('智能多色', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+              .height(34).fontSize(12).padding({ left: 14, right: 14 })
+              .fontColor(AppDesign.choiceText(this.appDark, this.face.template.background === 'smart'))
+              .backgroundColor(AppDesign.choice(this.appDark, this.face.template.background === 'smart'))
+              .onClick(() => { this.face.template!.background = 'smart'; this.publishFace(); })
+          }
+        } else {
+          Text(this.face.template ? '整套卡片同步切换配色' : '底板色彩')
+            .fontSize(12)
+            .fontColor(AppDesign.muted(this.appDark))
+        }
       }
     }.width('100%').height('100%').justifyContent(FlexAlign.Center)
   }
 
   @Builder
   contentControls() {
-    Column({ space: 12 }) {
-      if (this.face.template?.id === 'portrait' && this.photoPanel === 'clock') {
-        this.photoClockControls()
-      } else if (this.face.template?.id === 'portrait') {
-        Row({ space: 8 }) {
-          this.chip('照片库', false, () => this.openMaterials('face'))
-          this.chip('原图', this.face.template?.photoMode === 'photo', () => this.setPhotoMode(false))
-          if (this.currentPhoto()?.depthForeground) {
-            this.chip('主体', this.face.template?.photoMode !== 'photo', () => this.setPhotoMode(true))
+    Column({ space: 10 }) {
+      if (this.supportsDepthSubject()) {
+        if (!this.currentPhoto()?.src) {
+          Row({ space: 10 }) {
+            this.chip('从相册选图', true, () => this.directImportFacePhoto())
+            this.chip('素材库', false, () => this.openMaterials('face'))
+            if (!this.depthClockTemplate()) {
+              this.chip('编辑内容', false, () => this.openContent())
+            }
           }
-        }
-        Row({ space: 10 }) {
-          this.chip('时间位置', false, () => { this.photoPanel = 'clock'; })
-          Text('景深遮挡').fontSize(13).fontColor(AppDesign.text(this.appDark))
-          Toggle({ type: ToggleType.Switch, isOn: !!this.currentPhoto()?.depthForeground && this.face.template?.depth !== false })
-            .enabled(!!this.currentPhoto()?.depthForeground)
-            .onChange((value: boolean) => {
-              this.face.template!.depth = value;
-              this.publishFace();
+        } else {
+          Scroll() {
+            Row({ space: 6 }) {
+              Button('相册', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                .height(34).fontSize(12).padding({ left: 12, right: 12 })
+                .enabled(this.assetsReady && !this.busy)
+                .fontColor(AppDesign.choiceText(this.appDark, false))
+                .backgroundColor(AppDesign.choice(this.appDark, false))
+                .onClick(() => this.directImportFacePhoto())
+              Button('素材', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                .height(34).fontSize(12).padding({ left: 12, right: 12 })
+                .enabled(!this.busy)
+                .fontColor(AppDesign.choiceText(this.appDark, false))
+                .backgroundColor(AppDesign.choice(this.appDark, false))
+                .onClick(() => this.openMaterials('face'))
+              if (this.currentPhoto()?.depthForeground) {
+                Button('壁纸', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(34).fontSize(12).fontWeight(this.face.template?.photoMode === 'photo' ? FontWeight.Medium : FontWeight.Normal).padding({ left: 12, right: 12 })
+                  .fontColor(AppDesign.choiceText(this.appDark, this.face.template?.photoMode === 'photo'))
+                  .backgroundColor(AppDesign.choice(this.appDark, this.face.template?.photoMode === 'photo'))
+                  .onClick(() => this.setPhotoMode(false))
+                Button('抠图', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(34).fontSize(12).fontWeight(this.face.template?.photoMode !== 'photo' ? FontWeight.Medium : FontWeight.Normal).padding({ left: 12, right: 12 })
+                  .fontColor(AppDesign.choiceText(this.appDark, this.face.template?.photoMode !== 'photo'))
+                  .backgroundColor(AppDesign.choice(this.appDark, this.face.template?.photoMode !== 'photo'))
+                  .onClick(() => this.setPhotoMode(true))
+                Button('景深', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(34).fontSize(12).fontWeight(this.face.template?.depth !== false ? FontWeight.Medium : FontWeight.Normal).padding({ left: 12, right: 12 })
+                  .fontColor(AppDesign.choiceText(this.appDark, this.face.template?.depth !== false))
+                  .backgroundColor(AppDesign.choice(this.appDark, this.face.template?.depth !== false))
+                  .onClick(() => {
+                    this.face.template!.depth = this.face.template!.depth === false;
+                    this.publishFace();
+                  })
+              } else {
+                Button(this.extractingSubject ? '识别中…' : '提取主体', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(34).fontSize(12).padding({ left: 12, right: 12 })
+                  .enabled(!this.extractingSubject)
+                  .fontColor(AppDesign.choiceText(this.appDark, false))
+                  .backgroundColor(AppDesign.choice(this.appDark, false))
+                  .onClick(() => this.extractCurrentPhoto())
+              }
+              Button('复位', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                .height(34).fontSize(12).padding({ left: 12, right: 12 })
+                .fontColor(AppDesign.choiceText(this.appDark, false))
+                .backgroundColor(AppDesign.choice(this.appDark, false))
+                .onClick(() => {
+                  this.face.template!.zoom = 1;
+                  this.face.template!.offsetX = 0;
+                  this.face.template!.offsetY = 0;
+                  this.camera.reset();
+                  this.clampPhoto();
+                  this.publishFace();
+                })
+            }.padding({ left: 16, right: 16 })
+          }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
+
+          Row({ space: 8 }) {
+            SymbolGlyph($r('sys.symbol.minus')).fontSize(13).fontColor([AppDesign.muted(this.appDark)])
+            Slider({
+              value: this.face.template?.zoom ?? 1,
+              min: this.face.template?.photoMode === 'photo' ? 1 : 0.35,
+              max: 4,
+              step: 0.02
             })
-        }
-        if (this.currentPhoto()?.src && !this.currentPhoto()?.depthForeground) {
-          this.chip('提取主体', false, () => this.extractCurrentPhoto())
+              .layoutWeight(1)
+              .onChange((value: number) => {
+                if (!this.face.template) return;
+                this.camera.reset();
+                this.face.template.zoom = value;
+                this.clampPhoto();
+                this.publishFace();
+              })
+            SymbolGlyph($r('sys.symbol.plus')).fontSize(13).fontColor([AppDesign.muted(this.appDark)])
+            Text((this.face.template?.zoom ?? 1).toFixed(1) + '×')
+              .fontSize(11)
+              .width(34)
+              .textAlign(TextAlign.End)
+              .fontColor(AppDesign.muted(this.appDark))
+          }.width('100%').height(32).padding({ left: 16, right: 16 })
+
+          Scroll() {
+            Row({ space: 6 }) {
+              if (this.depthClockTemplate()) {
+                Button('智能景深', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(34).fontSize(12).fontWeight(this.face.template?.clockAuto ? FontWeight.Medium : FontWeight.Normal).padding({ left: 13, right: 13 })
+                  .fontColor(AppDesign.choiceText(this.appDark, !!this.face.template?.clockAuto))
+                  .backgroundColor(AppDesign.choice(this.appDark, !!this.face.template?.clockAuto))
+                  .onClick(() => this.smartClock())
+                ForEach(['top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'], (pos: string, idx: number) => {
+                  Button(['上方', '下方', '左上', '右上', '左下', '右下'][idx], { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                    .height(34).fontSize(12)
+                    .fontWeight(!this.face.template?.clockAuto && (this.face.template?.clockPosition ?? 'top') === pos ? FontWeight.Medium : FontWeight.Normal)
+                    .padding({ left: 13, right: 13 })
+                    .fontColor(AppDesign.choiceText(this.appDark, !this.face.template?.clockAuto && (this.face.template?.clockPosition ?? 'top') === pos))
+                    .backgroundColor(AppDesign.choice(this.appDark, !this.face.template?.clockAuto && (this.face.template?.clockPosition ?? 'top') === pos))
+                    .onClick(() => {
+                      this.face.template!.clockPosition = pos;
+                      this.face.template!.clockAuto = false;
+                      this.publishFace();
+                    })
+                }, (pos: string): string => pos + ':' + String(this.face.template?.clockAuto) + ':' + (this.face.template?.clockPosition ?? 'top'))
+              }
+              if (this.depthClockTemplate() || this.face.template?.id === 'mix-portrait') {
+                Button('浅字', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(34).fontSize(12).padding({ left: 13, right: 13 })
+                  .fontColor(AppDesign.choiceText(this.appDark, this.face.template?.clockInk !== '#202222'))
+                  .backgroundColor(AppDesign.choice(this.appDark, this.face.template?.clockInk !== '#202222'))
+                  .onClick(() => {
+                    this.face.template!.clockInk = '#FFFFFF';
+                    this.face.template!.clockAuto = false;
+                    this.publishFace();
+                  })
+                Button('深字', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(34).fontSize(12).padding({ left: 13, right: 13 })
+                  .fontColor(AppDesign.choiceText(this.appDark, this.face.template?.clockInk === '#202222'))
+                  .backgroundColor(AppDesign.choice(this.appDark, this.face.template?.clockInk === '#202222'))
+                  .onClick(() => {
+                    this.face.template!.clockInk = '#202222';
+                    this.face.template!.clockAuto = false;
+                    this.publishFace();
+                  })
+              }
+              if (!this.depthClockTemplate()) {
+                Button('编辑日程与文字', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(34).fontSize(12).padding({ left: 14, right: 14 })
+                  .fontColor(AppDesign.choiceText(this.appDark, true))
+                  .backgroundColor(AppDesign.choice(this.appDark, true))
+                  .onClick(() => this.openContent())
+              }
+            }.padding({ left: 16, right: 16 })
+          }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
         }
       } else {
         Row({ space: 8 }) {
@@ -1126,7 +1504,8 @@ export struct CardCustomizer {
             this.chip('封面库', false, () => this.openMaterials('album'))
           }
           if (this.photoTemplate() || this.currentPhoto()) {
-            this.chip('照片库', false, () => this.openMaterials('face'))
+            this.chip('相册换图', true, () => this.directImportFacePhoto())
+            this.chip('素材库', false, () => this.openMaterials('face'))
           }
           if (this.face.elements.some((e: CanvasElement): boolean => e.kind === 'text') && !this.face.template) {
             this.chip('编辑文字', true, () => { this.sheetType = 'text'; this.sheet = true; })
@@ -1137,80 +1516,6 @@ export struct CardCustomizer {
         }
       }
     }.width('100%').height('100%').justifyContent(FlexAlign.Center)
-  }
-
-  @Builder
-  photoClockControls() {
-    Column({ space: 10 }) {
-      Row({ space: 8 }) {
-        Button('返回', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-          .height(36)
-          .fontSize(13)
-          .fontColor(AppDesign.text(this.appDark))
-          .backgroundColor(AppDesign.control(this.appDark))
-          .onClick(() => { this.photoPanel = 'source'; })
-        Blank()
-        Button('智能选位', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-          .height(36)
-          .fontSize(13)
-          .fontColor(AppDesign.choiceText(this.appDark, !!this.face.template?.clockAuto))
-          .backgroundColor(AppDesign.choice(this.appDark, !!this.face.template?.clockAuto))
-          .onClick(() => this.smartClock())
-        Button('复位', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-          .height(36)
-          .fontSize(13)
-          .fontColor(AppDesign.text(this.appDark))
-          .backgroundColor(AppDesign.control(this.appDark))
-          .onClick(() => {
-            this.face.template!.zoom = 1;
-            this.face.template!.offsetX = 0;
-            this.face.template!.offsetY = 0;
-            this.publishFace();
-          })
-      }.width('100%')
-
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
-        ForEach(PHOTO_CLOCK_POSITIONS, (p: string, index: number) => {
-          Button(['左上', '上方', '右上', '左下', '下方', '右下'][index], { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-            .width('31%')
-            .height(36)
-            .fontSize(13)
-            .margin({ bottom: 6 })
-            .backgroundColor(AppDesign.choice(this.appDark, this.face.template?.clockPosition === p))
-            .fontColor(AppDesign.choiceText(this.appDark, this.face.template?.clockPosition === p))
-            .onClick(() => {
-              this.face.template!.clockPosition = p;
-              this.face.template!.clockAuto = false;
-              this.publishFace();
-            })
-        }, (p: string): string => p)
-      }.width('100%')
-
-      Row({ space: 8 }) {
-        Button('浅色文字', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-          .height(36)
-          .layoutWeight(1)
-          .fontSize(13)
-          .backgroundColor(AppDesign.choice(this.appDark, this.face.template?.clockInk !== '#202222'))
-          .fontColor(AppDesign.choiceText(this.appDark, this.face.template?.clockInk !== '#202222'))
-          .onClick(() => {
-            this.face.template!.clockInk = '#FFFFFF';
-            this.face.template!.clockAuto = false;
-            this.publishFace();
-          })
-        Button('深色文字', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-          .height(36)
-          .layoutWeight(1)
-          .fontSize(13)
-          .backgroundColor(AppDesign.choice(this.appDark, this.face.template?.clockInk === '#202222'))
-          .fontColor(AppDesign.choiceText(this.appDark, this.face.template?.clockInk === '#202222'))
-          .onClick(() => {
-            this.face.template!.clockInk = '#202222';
-            this.face.template!.clockAuto = false;
-            this.publishFace();
-          })
-      }.width('100%')
-    }.width('100%').padding({ left: 16, right: 16 })
   }
 
   private removeAlbum(cap: CapBlock, index: number, id: string): void {

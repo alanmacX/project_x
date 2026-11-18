@@ -3,7 +3,8 @@ import { FridgeCard, CanvasBackground } from '../model/CardSchema';
 import { CardTemplate } from '../model/CardTemplate';
 import { cardViewSnapshot } from '../model/CardViewSnapshot';
 import { templateColors } from '../model/TemplateScene';
-import { PhotoCameraGesture, PhotoGesturePoint, PhotoSamples, PHOTO_CLOCK_POSITIONS, photoControlRegion, photoCompositionViewport, recommendPhotoClock } from '../model/TemplatePhotoComposition';
+import { PhotoCameraGesture, PhotoGesturePoint, PhotoSamples, PHOTO_CLOCK_POSITIONS, isDepthClockTemplate, photoControlRegion, photoCompositionViewport, recommendPhotoClock, autoFramePhotoDepth } from '../model/TemplatePhotoComposition';
+import { constrainTemplatePhotoCover } from '../model/TemplatePhotoCover';
 import { readPhotoSamples } from '../model/TemplatePhotoAnalysis';
 import { AppDesign } from '../model/AppDesign';
 import { navigationChrome } from '../model/NavigationChrome';
@@ -53,22 +54,22 @@ export struct TemplatePhotoEditor {
  private wide():boolean{return this.viewportWidth>=480&&this.viewportWidth>this.viewportHeight;}
  private photoScale():number{return Math.max(.001,Math.min(Math.max(1,this.stageW-32)/this.draft.w,Math.max(1,this.stageH-32)/this.draft.h));}
  private hasSubject():boolean{return this.draft.elements.some(e=>e.kind==='image'&&e.depthEnabled&&!!e.depthForeground);}
- private portrait():boolean{return this.draft.template?.id==='portrait';}
+ private portrait():boolean{return isDepthClockTemplate(this.draft.template?.id??'');}
  private change(key:string,value:string|number|boolean):void{const t=this.live.template;if(!t)return;this.camera.reset();
   if(key==='mode'){t.photoMode=String(value);t.zoom=1;t.offsetX=0;t.offsetY=0;t.photoFraming=value==='photo'?'cover':'fit';}
   if(key==='depth')t.depth=value===true;
-  if(key==='zoom')t.zoom=Number(value);
+  if(key==='zoom'){t.zoom=Number(value);constrainTemplatePhotoCover(this.live,true);}
   if(key==='position'){t.clockPosition=String(value);t.clockAuto=false;}
-  if(key==='reset'){t.zoom=1;t.offsetX=0;t.offsetY=0;}
+  if(key==='reset'){t.zoom=1;t.offsetX=0;t.offsetY=0;constrainTemplatePhotoCover(this.live,true);}
   if(t.clockAuto)this.recommend(false);this.publish();
  }
- private recommend(publish:boolean=true):void{if(!this.live.template)return;const choice=recommendPhotoClock(this.live,this.subject,this.original,templateColors(this.live)[0]);this.live.template.clockPosition=choice.position;this.live.template.clockInk=choice.ink;this.live.template.clockAuto=true;if(publish)this.publish();}
+ private recommend(publish:boolean=true):void{if(!this.live.template)return;const choice=recommendPhotoClock(this.live,this.subject,this.original,templateColors(this.live)[0]);this.live.template.clockPosition=choice.position;this.live.template.clockInk=choice.ink;this.live.template.clockAuto=true;autoFramePhotoDepth(this.live);if(publish)this.publish();}
  private touch(event:TouchEvent):void{
   event.stopPropagation();const t=this.live.template;if(!t)return;
   if(event.type===TouchType.Cancel){this.camera.reset();this.publish();return;}
   const excluded=event.type===TouchType.Up?event.changedTouches.map(p=>p.id):[];
   const viewport=photoCompositionViewport(this.live,this.photoScale()),points:PhotoGesturePoint[]=event.touches.filter(p=>!excluded.includes(p.id)).map((p:TouchObject):PhotoGesturePoint=>({id:p.id,x:(p.x-viewport.offsetX)/viewport.unit,y:(p.y-viewport.offsetY)/viewport.unit}));
-  const pose=this.camera.update(points,t,photoControlRegion(this.live));t.zoom=pose.zoom;t.offsetX=pose.offsetX;t.offsetY=pose.offsetY;
+  const pose=this.camera.update(points,t,photoControlRegion(this.live));t.zoom=pose.zoom;t.offsetX=pose.offsetX;t.offsetY=pose.offsetY;constrainTemplatePhotoCover(this.live,true);
   if(event.type===TouchType.Up){if(t.clockAuto)this.recommend(false);this.publish();}else this.repaint();
  }
  private finish():void{this.publish();if(this.live.template)this.onDone(this.live.template);}

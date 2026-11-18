@@ -1389,8 +1389,21 @@ struct Index {
     const old=this.store.findCard(this.customizationCard);
     if(old&&this.store.state.canvasId===this.customizationCanvas&&next.id===old.id){
       const i=this.store.state.cards.findIndex(c=>c.id===old.id);
-      next.x=old.x;next.y=old.y;next.w=old.w;next.h=old.h;next.rot=old.rot;next.z=old.z;next.groupId=old.groupId;next.hidden=old.hidden;next.inDoor=old.inDoor;
-      this.store.state.cards[i]=cardViewSnapshot(next);this.templateCanvasBackground(false);
+      const fillChanged=!!old.template&&!!next.template&&old.template.fill!==next.template.fill;
+      if(!fillChanged){
+        next.x=old.x;next.y=old.y;next.w=old.w;next.h=old.h;next.rot=old.rot;
+      }else{
+        if(next.template!.fill&&!this.store.state.fillBackground)this.store.state.fillBackground=normalizeBackground(this.canvasBackground);
+        this.clamp(next);
+      }
+      next.z=old.z;next.groupId=old.groupId;next.hidden=old.hidden;next.inDoor=old.inDoor;
+      this.store.state.cards[i]=cardViewSnapshot(next);
+      if(fillChanged){
+        enforceSingleTemplateFill(this.store.state.cards,this.canvasAspect,next.id);
+        if(next.template!.fill)this.templateCanvasBackground(true);else this.restoreFillBackground();
+      }else{
+        this.templateCanvasBackground(false);
+      }
       if(this.customizerFromCanvas){this.history.record(next,'local-customization-'+Date.now(),compositionPaletteState(next,this.store.state.cards),this.canvasBackground,templateFillState(this.store.state.cards));this.undoAvailable=this.history.canUndo();this.redoAvailable=this.history.canRedo();}
       this.change('local-customization-'+Date.now());this.syncFields();
     }
@@ -1852,9 +1865,9 @@ struct Index {
   private async templatePhotoPick():Promise<void>{
     if(this.busy)return;const card=this.current(),el=this.templatePhotoElement();if(!el||!card)return;const old=el.src;
     await this.pickImage();if(this.current()!==card)return;
-    if(el.src&&el.src!==old){card.template!.zoom=1;card.template!.offsetX=0;card.template!.offsetY=0;this.change();if(!el.animated&&['portrait','mix-memory','face-memory-photo'].includes(card.template!.id))await this.setElementDepth(true);}
+    if(el.src&&el.src!==old){card.template!.zoom=1;card.template!.offsetX=0;card.template!.offsetY=0;this.change();if(!el.animated&&['portrait','portrait-magazine','mix-memory','face-memory-photo','mix-portrait','face-portrait-clock'].includes(card.template!.id))await this.setElementDepth(true);}
     if(!el.src)card.elements=card.elements.filter(e=>e!==el);this.layerId='';this.syncFields();
-    if(this.current()===card&&el.src&&el.src!==old&&['portrait','mix-memory','face-memory-photo'].includes(card.template!.id))this.openPhotoEditor();
+    if(this.current()===card&&el.src&&el.src!==old&&['portrait','portrait-magazine','mix-memory','face-memory-photo','mix-portrait','face-portrait-clock'].includes(card.template!.id))this.openPhotoEditor();
   }
   private async templateCutout():Promise<void>{if(this.busy)return;const card=this.current(),el=this.templatePhotoElement();if(!el||!card)return;if(!el.src)await this.pickImage();if(this.current()!==card)return;if(el.src)await this.setElementDepth(true);else card.elements=card.elements.filter(e=>e!==el);if(this.current()===card){this.layerId='';this.syncFields();}}
   private templateBrightness(hex:string):number{return parseInt(hex.slice(1,3),16)*.2126+parseInt(hex.slice(3,5),16)*.7152+parseInt(hex.slice(5,7),16)*.0722;}

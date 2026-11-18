@@ -2,7 +2,7 @@ process.env.TZ='Asia/Shanghai';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('previewer/shared-models.js','utf8'),ctx);
 const load=n=>ctx.FridgeCore.load(n),s=load('CardSchema'),t=load('CardTemplate'),f=load('TemplateFactory'),r=load('TemplateScene'),snap=load('CardViewSnapshot'),p=load('TemplatePackage'),layout=load('CanvasLayout');
-const singles=t.CARD_TEMPLATES.filter(t=>t.kind!=='ensemble');assert.equal(singles.length,39);assert.equal(t.CARD_TEMPLATES.length,44);
+const singles=t.CARD_TEMPLATES.filter(t=>t.kind!=='ensemble');assert.equal(singles.length,46);assert.equal(t.CARD_TEMPLATES.length,54);
 let id=0;const now=Date.parse('2026-11-01T10:08:00+08:00');
 for(const item of t.CARD_TEMPLATES){
  for(const aspect of [0.3,0.9,1,2,3]){
@@ -21,7 +21,7 @@ for(const item of t.CARD_TEMPLATES){
 const dial=f.makeTemplateCards('dial',1,()=>String(++id),now)[0],marks=r.cardTemplateScene(dial,now).marks,rects=marks.filter(m=>m.kind==='rect');assert.equal(rects.length,2);assert.equal(marks.filter(m=>m.kind==='text').length,0);assert.equal(rects[0].angle,48);assert.equal(rects[1].angle,304);assert.ok(rects.every(m=>m.end&&m.h>m.w));
 const photo=f.makeTemplateCards('portrait',1,()=>String(++id),now)[0],el=new s.CanvasElement();Object.assign(el,{kind:'image',src:'file:///photo.webp',depthForeground:'file:///subject.png',depthEnabled:true,depthSourceAspect:1});photo.elements=[el];photo.template.offsetY=.2;let scene=r.cardTemplateScene(photo,now);assert.ok(scene.marks.some(m=>m.layer===3&&m.src===el.depthForeground));photo.template.depth=false;assert.ok(!r.cardTemplateScene(photo,now).marks.some(m=>m.layer===3));
 const state=s.defaultState();state.cards=[new s.FridgeCard()];assert.equal(p.packageScene(JSON.stringify(state),'').version,1);assert.equal(s.normalizeState(state).cards[0].template,undefined);
-console.log('Native card templates: 39 designs / 5 recipes, 5 canvas ratios, round trips, palette axes, depth layering passed');
+console.log('Native card templates: 46 designs / 8 recipes, 5 canvas ratios, round trips, palette axes, depth layering passed');
 
 const modelRoot=require('node:path').resolve('entry/src/main/ets/model'),ts=require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript'),moduleCache=new Map();
 function nativeLoad(name){if(moduleCache.has(name))return moduleCache.get(name).exports;const mod={exports:{}};moduleCache.set(name,mod);const code=ts.transpileModule(fs.readFileSync(modelRoot+'/'+name+'.ets','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;vm.runInThisContext('(function(require,module,exports){'+code+'\n})')(key=>nativeLoad(key.replace('./','')),mod,mod.exports);return mod.exports;}

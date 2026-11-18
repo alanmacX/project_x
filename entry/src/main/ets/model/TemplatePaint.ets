@@ -1,5 +1,11 @@
 import { layoutTemplateText } from './TemplateTextLayout';
 import { TemplateScene, TemplateMark } from './TemplateScene';
+function cssColor(hex: string): string {
+    if (hex.length === 9) {
+        return 'rgba(' + parseInt(hex.slice(1, 3), 16) + ',' + parseInt(hex.slice(3, 5), 16) + ',' + parseInt(hex.slice(5, 7), 16) + ',' + (parseInt(hex.slice(7, 9), 16) / 255) + ')';
+    }
+    return hex;
+}
 function rounded(ctx: CanvasRenderingContext2D, m: TemplateMark): void {
     const r = Math.min(m.r, m.w / 2, m.h / 2);
     ctx.beginPath();
@@ -34,14 +40,17 @@ export function paintTemplate(ctx: CanvasRenderingContext2D, scene: TemplateScen
             ctx.rotate(m.angle * Math.PI / 180);
             ctx.translate(-m.x - m.w / 2, -m.y - m.h / 2);
         }
-        ctx.fillStyle = m.color;
-        ctx.strokeStyle = m.color;
+        ctx.fillStyle = cssColor(m.color);
+        ctx.strokeStyle = cssColor(m.color);
         ctx.lineWidth = m.stroke;
         ctx.lineCap = 'round';
         if (m.end) {
-            const gradient = ctx.createLinearGradient(m.x, m.y, m.x + m.w, m.y + m.h);
-            gradient.addColorStop(0, m.color);
-            gradient.addColorStop(1, m.end);
+            const verticalFade = m.color.length === 9 || m.end.length === 9;
+            const gradient = verticalFade
+                ? ctx.createLinearGradient(m.x, m.y, m.x, m.y + m.h)
+                : ctx.createLinearGradient(m.x, m.y, m.x + m.w, m.y + m.h);
+            gradient.addColorStop(0, cssColor(m.color));
+            gradient.addColorStop(1, cssColor(m.end));
             ctx.fillStyle = gradient;
         }
         if (m.kind === 'rect') {
