@@ -8,7 +8,7 @@ export class PetFlight {
   roomLift: number = -0.22;
 }
 
-export type PetReaction = 'spin' | 'shy' | 'groove';
+export type PetReaction = 'spin' | 'shy' | 'groove' | 'hop' | 'bounce' | 'peek' | 'stretch' | 'celebrate';
 export type PetStageTarget = 'pet' | 'lamp' | 'vinyl' | 'plant' | 'frame' | 'room';
 
 export function easePose(value: number): number {
@@ -22,6 +22,126 @@ function wave(t: number, period: number): number {
 
 function envelope(t: number, duration: number, attack: number, release: number): number {
   return easePose(t / attack) * easePose((duration - t) / release);
+}
+
+function ramp(t: number, start: number, end: number): number {
+  return easePose((t - start) / (end - start));
+}
+
+function smoothBlend(u: number): number {
+  const c = Math.max(0, Math.min(1, u));
+  return c * c * (3 - 2 * c);
+}
+
+// Shortest angular path so a mid-spin interrupt blends forward, never unwinding.
+function shortestYaw(from: number, to: number): number {
+  const twoPi = Math.PI * 2;
+  const d = to - from - twoPi * Math.round((to - from) / twoPi);
+  return from + d;
+}
+
+function reactionDuration(kind: PetReaction): number {
+  if (kind === 'hop') return 1.30;
+  if (kind === 'bounce') return 1.20;
+  if (kind === 'spin') return 1.15;
+  if (kind === 'shy') return 1.25;
+  if (kind === 'groove') return 1.40;
+  if (kind === 'peek') return 1.45;
+  if (kind === 'stretch') return 1.30;
+  return 1.50;
+}
+
+// Channels match idleClip: lateral, lift, pitch, yaw, roll, eyelid, stretch, wink.
+// Every reaction is authored to start and end at zero so enters/exits never snap;
+// the blend window in sampleReactions covers interrupts mid-flight.
+function reactionClip(kind: PetReaction, a: number, out: number[]): void {
+  for (let i = 0; i < 8; i++) out[i] = 0;
+  if (a < 0) return;
+  if (kind === 'hop') {
+    const crouch = ramp(a, 0, .20) * (1 - ramp(a, .20, .34));
+    const hopGate = ramp(a, .20, .27) * (1 - ramp(a, .88, .96));
+    const hop = Math.abs(Math.sin((a - .20) * Math.PI / .34)) * hopGate;
+    const dip = ramp(a, .96, 1.08) * (1 - ramp(a, 1.08, 1.30));
+    out[1] = -.042 * crouch + .150 * hop - .050 * dip;
+    out[6] = -.090 * crouch + .070 * hop - .058 * dip;
+    out[2] = .105 * crouch - .060 * hop + .030 * dip;
+    out[3] = .060 * hop * wave(a, .60);
+    out[5] = .25 * dip;
+  } else if (kind === 'bounce') {
+    const gate = ramp(a, 0, .10) * (1 - ramp(a, 1.02, 1.20));
+    const decay = Math.exp(-2.1 * a);
+    const bounce = Math.abs(Math.sin(a * Math.PI / .285)) * decay;
+    out[1] = .115 * bounce * gate;
+    out[6] = .075 * bounce * gate;
+    out[2] = .050 * bounce * gate;
+    out[4] = .085 * gate * wave(a, .56);
+    out[3] = .055 * gate * wave(a - .05, .84);
+  } else if (kind === 'spin') {
+    const wind = ramp(a, 0, .18) * (1 - ramp(a, .18, .30));
+    const u = Math.max(0, Math.min(1, (a - .18) / .70));
+    const liftGate = ramp(a, .18, .25) * (1 - ramp(a, .80, .88));
+    const lift = Math.sin(Math.PI * u) * liftGate;
+    const settle = ramp(a, .88, 1.15);
+    out[3] = 2 * Math.PI * easePose(u) + .12 * Math.sin(Math.PI * settle);
+    out[1] = -.055 * wind + .100 * lift;
+    out[6] = -.060 * wind + .050 * lift;
+    out[2] = .090 * wind - .040 * lift;
+    out[4] = -.040 * wind + .050 * Math.sin(Math.PI * settle);
+  } else if (kind === 'shy') {
+    const tuck = ramp(a, 0, .20) * (1 - ramp(a, .78, .98));
+    const tilt = ramp(a, .20, .38) * (1 - ramp(a, .80, 1.00));
+    const wig = wave(a, .46) * ramp(a, .30, .42) * (1 - ramp(a, .72, .86));
+    out[1] = -.075 * tuck;
+    out[6] = -.075 * tuck;
+    out[2] = .160 * tuck - .050 * Math.sin(Math.PI * ramp(a, .95, 1.25));
+    out[3] = -.220 * tilt;
+    out[4] = -.140 * tilt + .030 * wig;
+    out[5] = .35 * tuck;
+  } else if (kind === 'groove') {
+    const gate = ramp(a, 0, .14) * (1 - ramp(a, 1.26, 1.40));
+    const sway = wave(a, .70);
+    const beat = Math.abs(Math.sin(a * Math.PI / .35));
+    out[0] = .080 * sway * gate;
+    out[4] = -.155 * sway * gate;
+    out[3] = .110 * wave(a - .12, .70) * gate;
+    out[2] = .040 * wave(a - .06, .70) * gate;
+    out[1] = .032 * beat * gate;
+    out[6] = .040 * beat * gate;
+  } else if (kind === 'peek') {
+    const left = ramp(a, .05, .30) * (1 - ramp(a, .62, .72));
+    const right = ramp(a, .72, .95) * (1 - ramp(a, 1.15, 1.30));
+    out[0] = -.045 * left;
+    out[2] = -.110 * left + .050 * right;
+    out[3] = .210 * left - .190 * right;
+    out[4] = .100 * left - .090 * right;
+    out[6] = .040 * left - .030 * right;
+    out[5] = .18 * left;
+    out[1] = .020 * Math.sin(Math.PI * ramp(a, 1.30, 1.45));
+  } else if (kind === 'stretch') {
+    const up = ramp(a, .06, .42) * (1 - ramp(a, .52, .62));
+    const exhale = ramp(a, .62, .86) * (1 - ramp(a, .98, 1.30));
+    out[6] = .135 * up - .085 * exhale;
+    out[1] = .045 * up - .035 * exhale;
+    out[2] = -.100 * up + .055 * exhale;
+    out[5] = .22 * up + .30 * exhale;
+    out[4] = .020 * wave(a, .90) * up;
+    out[0] = .015 * wave(a, .90) * up;
+  } else {
+    const crouch = ramp(a, .02, .24) * (1 - ramp(a, .24, .34));
+    const u = Math.max(0, Math.min(1, (a - .30) / .52));
+    const air = Math.sin(Math.PI * u) * ramp(a, .30, .36) * (1 - ramp(a, .78, .82));
+    const dq = a - .56;
+    const apex = Math.exp(-dq * dq / .012);
+    const land = ramp(a, .82, .96) * (1 - ramp(a, .96, 1.14));
+    const rebound = Math.sin(Math.PI * ramp(a, 1.14, 1.50));
+    out[1] = -.055 * crouch + .170 * air - .060 * land + .025 * rebound;
+    out[6] = -.075 * crouch + .060 * air - .060 * land + .030 * rebound;
+    out[2] = .120 * crouch - .080 * air + .080 * land;
+    out[3] = .150 * Math.sin((a - .30) * Math.PI / .075) * apex;
+    out[4] = -.110 * Math.sin((a - .30) * Math.PI / .075) * apex;
+    out[5] = .50 * Math.max(land, apex);
+    out[7] = .35 * apex;
+  }
 }
 
 export function poseRotation(pitch: number, yaw: number, roll: number): number[] {
@@ -218,7 +338,11 @@ export class PetPoseEngine {
   private idleStart: number = -100;
   private idleOrder: number[] = [];
   private lastIdle: number = -1;
+  private tapOrder: PetReaction[] = [];
   private reactions: Tap<PetReaction>[] = [];
+  private blendDuration: number = 0.16;
+  private lastPose: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+  private lastPoseSample: number = -1;
   private taps: Tap<PetStageTarget>[] = [];
   private sampledPose: PetPose = new PetPose();
   private sampledFlight: PetFlight = new PetFlight();
@@ -274,11 +398,12 @@ export class PetPoseEngine {
   private updateFrameRate(): void {
     const sync = this.sync;
     const inFlight = this.springV !== 0 || this.springP !== this.springTarget;
-    const rate = inFlight || this.springTarget === 1 ? 120 : 60;
+    const activeReaction = this.reactions.length > 0;
+    const rate = inFlight || activeReaction ? 120 : (this.springTarget === 1 ? 60 : 30);
     if (!sync || rate === this.frameRate) return;
     this.frameRate = rate;
     try {
-      sync.setExpectedFrameRateRange({ expected: rate, min: rate === 120 ? 60 : 30, max: rate });
+      sync.setExpectedFrameRateRange({ expected: rate, min: rate === 120 ? 60 : (rate === 60 ? 30 : 20), max: rate });
     } catch (_) {}
   }
 
@@ -309,9 +434,73 @@ export class PetPoseEngine {
     return f;
   }
 
+  // PetStage3D passes its own random kind; the pool decides the actual non-repeating reaction.
+  // An in-progress reaction may be interrupted after 35% completion; its live contribution is
+  // captured first so the new motion cross-fades from the true current pose instead of snapping.
   react(kind: PetReaction): void {
-    if (this.reactions.length) return;
-    this.reactions.push(new Tap<PetReaction>(kind, this.time));
+    if (this.reactions.length) {
+      const active = this.reactions[0];
+      if (this.time - active.start < 0.35 * reactionDuration(active.kind)) return;
+      this.capturePose();
+      this.reactions.shift();
+    } else {
+      this.capturePose();
+    }
+    this.reactions.push(new Tap<PetReaction>(this.nextTapReaction(), this.time));
+    this.updateFrameRate();
+  }
+
+  private capturePose(): void {
+    const t = this.time;
+    for (let i = 0; i < 8; i++) this.lastPose[i] = 0;
+    for (const event of this.reactions) {
+      const clip: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+      reactionClip(event.kind, t - event.start, clip);
+      for (let i = 0; i < 8; i++) this.lastPose[i] += clip[i];
+    }
+    // Fold the captured yaw into (-pi, pi]: a mid-spin interrupt then cross-fades along the
+    // shortest arc (continuing the twirl forward past 50%), never unwinding a full 2*pi.
+    this.lastPose[3] = shortestYaw(0, this.lastPose[3]);
+    this.lastPoseSample = t;
+  }
+
+  private sampleReactions(p: PetPose, t: number): void {
+    while (this.reactions.length && t - this.reactions[0].start >= reactionDuration(this.reactions[0].kind)) {
+      this.reactions.shift();
+      if (this.reactions.length === 0) {
+        this.capturePose();
+        this.updateFrameRate();
+      }
+    }
+    if (this.reactions.length === 0) return;
+    const active = this.reactions[0];
+    const clip: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+    reactionClip(active.kind, t - active.start, clip);
+    const sinceCapture = this.lastPoseSample >= 0 ? t - this.lastPoseSample : this.blendDuration;
+    const blend = sinceCapture >= this.blendDuration ? 1 : smoothBlend(sinceCapture / this.blendDuration);
+    const keep = 1 - blend;
+    p.x += this.lastPose[0] * keep + clip[0] * blend;
+    p.y += this.lastPose[1] * keep + clip[1] * blend;
+    p.pitch += this.lastPose[2] * keep + clip[2] * blend;
+    p.yaw += this.lastPose[3] * keep + clip[3] * blend;
+    p.roll += this.lastPose[4] * keep + clip[4] * blend;
+    p.blink *= 1 - (this.lastPose[5] * keep + clip[5] * blend);
+    p.stretch += this.lastPose[6] * keep + clip[6] * blend;
+    p.blinkSkew += this.lastPose[7] * keep + clip[7] * blend;
+  }
+
+  private nextTapReaction(): PetReaction {
+    if (!this.tapOrder.length) {
+      const pool: PetReaction[] = ['hop', 'groove', 'shy', 'bounce', 'spin', 'peek', 'stretch', 'celebrate'];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const old = pool[i];
+        pool[i] = pool[j];
+        pool[j] = old;
+      }
+      this.tapOrder = pool;
+    }
+    return this.tapOrder.shift() ?? 'spin';
   }
 
   tap(target: PetStageTarget): void {
@@ -392,7 +581,7 @@ export class PetPoseEngine {
     if (mix<1) idleClip(this.previousIdle,t-this.previousIdleStart+this.previousIdlePhase,this.outgoingIdlePose);
     else for (let i=0;i<8;i++) this.outgoingIdlePose[i]=0;
     let reaction=0;
-    if (this.reactions.length>0) reaction=envelope(t-this.reactions[0].start,1.35,.24,.43);
+    if (this.reactions.length>0) reaction=envelope(t-this.reactions[0].start,reactionDuration(this.reactions[0].kind),.24,.43);
     const alpha=this.idleWeight*(1-.86*reaction)*(1-.25*p.vinyl);
     for (let i=0;i<8;i++) this.currentIdlePose[i]=alpha*
       (this.outgoingIdlePose[i]*(1-mix)+this.currentIdlePose[i]*mix);
@@ -430,27 +619,9 @@ export class PetPoseEngine {
       p.roll += 0.09 * p.vinyl * wave(v, 2.9);
       p.yaw += 0.11 * p.vinyl * wave(v, 2.9);
     }
-    while (this.reactions.length && t - this.reactions[0].start >= 1.35) this.reactions.shift();
     const step=this.lastIdleSample<0 ? 0 : Math.min(.20,Math.max(0,t-this.lastIdleSample));
     this.sampleIdle(p, t, roomActive);
-    for (const event of this.reactions) {
-      const a = t - event.start;
-      const w = envelope(a, 1.35, 0.22, 0.46);
-      if (event.kind === 'spin') {
-        // A full turn ends at the same orientation; the quintic makes both ends stationary.
-        p.yaw += 2 * Math.PI * easePose(a / 1.35);
-        p.y += 0.12 * w;
-      } else if (event.kind === 'shy') {
-        p.y -= 0.095 * w;
-        p.pitch += 0.18 * w;
-        p.yaw -= 0.21 * w;
-        p.roll -= 0.135 * w;
-      } else {
-        p.roll += 0.19 * w * wave(a, 0.58);
-        p.yaw += 0.17 * w * wave(a, 0.8);
-        p.y += 0.07 * w * (0.5 + 0.5 * wave(a, 0.36));
-      }
-    }
+    this.sampleReactions(p, t);
     while (this.taps.length && t - this.taps[0].start >= .52) this.taps.shift();
     for (const event of this.taps) {
       const a = t - event.start;

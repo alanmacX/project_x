@@ -147,6 +147,7 @@ export struct PetStage3D {
   private keyLight: Light | null = null;
   private fillLight: Light | null = null;
   private lampLight: SpotLight | null = null;
+  private wallLight: SpotLight | null = null;
   private windowGlass: MetallicRoughnessMaterial | null = null;
   private lampBulb: MetallicRoughnessMaterial | null = null;
   private albumMaterial: MetallicRoughnessMaterial | undefined;
@@ -248,6 +249,8 @@ export struct PetStage3D {
     this.engine.pause();
     if (this.lightingTimer >= 0) clearInterval(this.lightingTimer);
     this.lightingTimer = -1;
+    if (this.fallbackTimer >= 0) clearTimeout(this.fallbackTimer);
+    this.fallbackTimer = -1;
   }
 
   private startMotion(): void {
@@ -316,6 +319,7 @@ export struct PetStage3D {
     this.keyLight = null;
     this.fillLight = null;
     this.lampLight = null;
+    this.wallLight = null;
     this.lampBulb = null;
     this.windowGlass = null;
     this.nodes.clear();
@@ -687,16 +691,27 @@ export struct PetStage3D {
     if (!scene || this.lampRequested) return;
     this.lampRequested = true;
     try {
-      const light = await scene.getResourceFactory().createLight({ name: 'Xiaotie_ReadingLamp' }, LightType.SPOT);
+      const rf = scene.getResourceFactory();
+      const light = await rf.createLight({ name: 'Xiaotie_ReadingLamp' }, LightType.SPOT);
       if (this.ownedScene !== scene) return;
       this.lampLight = light as SpotLight;
-      light.position = { x: -0.865, y: 0.535, z: 0.54 };
-      light.rotation = lightRotation(-25, -67);
-      light.color = { r: 1, g: 0.69, b: 0.36, a: 1 };
+      light.position = { x: -0.95, y: 0.58, z: 0.50 };
+      light.rotation = lightRotation(-48, -52);
+      light.color = { r: 1, g: 0.74, b: 0.44, a: 1 };
       light.intensity = 0;
       light.shadowEnabled = false;
-      this.lampLight.innerAngle = 0.29;
-      this.lampLight.outerAngle = 0.94;
+      this.lampLight.innerAngle = 0.38;
+      this.lampLight.outerAngle = 1.28;
+      const wall = await rf.createLight({ name: 'Xiaotie_WallAccent' }, LightType.SPOT);
+      if (this.ownedScene !== scene) return;
+      this.wallLight = wall as SpotLight;
+      wall.position = { x: 0.35, y: 2.05, z: 0.45 };
+      wall.rotation = lightRotation(-28, 165);
+      wall.color = { r: 1, g: 0.86, b: 0.68, a: 1 };
+      wall.intensity = 0;
+      wall.shadowEnabled = false;
+      this.wallLight.innerAngle = 0.58;
+      this.wallLight.outerAngle = 1.38;
       this.applyLighting(Math.max(0, this.nightLevel));
       if (this.isStageActive()) scene.renderFrame?.();
     } catch (_) {
@@ -751,10 +766,24 @@ export struct PetStage3D {
     }
     if (this.lampLight) {
       this.lampLight.enabled = light && blend > .06;
-      this.lampLight.intensity = light ? .53 * day + 4.1 * evening : 0;
+      this.lampLight.intensity = light ? .45 * day + 2.85 * evening : 0;
+    }
+    if (this.wallLight) {
+      this.wallLight.enabled = blend > .06 && (this.showVinyl || this.showRoomDetails);
+      this.wallLight.intensity = .55 * day + 1.65 * evening + .45 * lit;
     }
     if (this.lampBulb) this.lampBulb.emissive.factor = light ? { x: blend, y: .61*blend, z: .26*blend, w: 1 } :
       { x: 0, y: 0, z: 0, w: 1 };
+    if (this.frameMaterial) {
+      const photoGlow = this.showRoomDetails ? (.16 * day + .68 * evening) : 0;
+      this.frameMaterial.emissive.image = this.frameMaterial.baseColor.image;
+      this.frameMaterial.emissive.factor = { x: photoGlow, y: photoGlow * .97, z: photoGlow * .91, w: 1 };
+    }
+    if (this.albumMaterial) {
+      const albumGlow = this.showVinyl ? (.18 * day + .72 * evening) : 0;
+      this.albumMaterial.emissive.image = this.albumMaterial.baseColor.image;
+      this.albumMaterial.emissive.factor = { x: albumGlow, y: albumGlow * .97, z: albumGlow * .90, w: 1 };
+    }
     if (this.keyLight) {
       const window = this.showRoomDetails ? day : .25*day;
       // The rim and cheek highlight come from the same side as the floor gobo.
@@ -764,8 +793,9 @@ export struct PetStage3D {
     }
     if (this.fillLight) {
       this.fillLight.enabled = blend > .01;
-      this.fillLight.color = { r: 1, g: .84-.14*night, b: .64-.21*night, a: 1 };
-      this.fillLight.intensity = .62*day + .14*lit;
+      this.fillLight.rotation = lightRotation(-6, -28);
+      this.fillLight.color = { r: 1, g: .86-.10*night, b: .68-.16*night, a: 1 };
+      this.fillLight.intensity = .62*day + .28*evening + .22*lit;
     }
   }
 

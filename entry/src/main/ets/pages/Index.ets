@@ -68,7 +68,7 @@ import lazy { EditorLayerTarget, EditorLayerHandles } from '../views/EditorLayer
 import { startupMark } from '../model/StartupTrace';
 import { image } from '@kit.ImageKit';
 import { assertCanvasCapacity, CANVAS_CARD_TARGET, CANVAS_CARD_LIMIT, canvasCapacityHint } from '../model/CanvasCapacity';
-import { SymbolGlyphModifier, FrameCallback, LengthMetrics } from '@kit.ArkUI';
+import { SymbolGlyphModifier, FrameCallback, LengthMetrics, curves } from '@kit.ArkUI';
 import { chromeMaterial, sheetBackground, menuBackground, immersiveChrome, opaqueChrome, prepareChromeMaterial } from '../model/ChromeMaterial';
 import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
 import lazy { TimeCapabilitySettings } from '../views/TimeCapabilitySettings';
@@ -190,6 +190,12 @@ struct Index {
   @State private fillAnimating: boolean = false;
   @State private fillBackdropOpacity: number = 0;
   @State private fillPreviousBackground: CanvasBackground | null = null;
+  @State private fillCardId: string = '';
+  @State private fillTx: number = 0;
+  @State private fillTy: number = 0;
+  @State private fillScaleX: number = 1;
+  @State private fillScaleY: number = 1;
+  @State private fillRot: number = 0;
   private galleryController: GalleryController = new GalleryController();
   private galleryFrameResolve: (()=>void)|null = null;
   @State galleryTransitioning: boolean = false;
@@ -2507,7 +2513,7 @@ struct Index {
   }
   private showCardActions(): boolean {
     return !this.spaceObjectOpen&&!this.homeToolsOpen&&!this.backgroundOpen&&!this.scheduleOpen&&!this.navMenuOpen&&!this.addCardOpen && !this.customizerOpen && !this.materialLibraryOpen && !this.galleryVisible && !this.galleryTransitioning && !this.canvasChanging && !this.editing && !this.viewing && !this.arriving &&
-      !this.heroActive && !this.activeBoardId && !this.groupSelecting && this.selectedGroup().length < 2 &&
+      !this.heroActive && !this.fillAnimating && !this.activeBoardId && !this.groupSelecting && this.selectedGroup().length < 2 &&
       !this.scheduledName && !this.scheduleTransition && !this.deletionId &&
       !!this.cardMap[this.selectedId] && !this.cardMap[this.selectedId].hidden;
   }
@@ -2529,19 +2535,35 @@ struct Index {
     const card = this.current();
     if (!card?.template || this.busy || this.fillAnimating || this.heroActive || this.customizerOpen ||
       this.scheduledName || this.canvasChanging) return;
+    const oldRect = this.transitionCardRect(card.id);
     this.fillAnimating = true;
     this.fillPreviousBackground = normalizeBackground(this.canvasBackground);
     this.fillBackdropOpacity = 1;
+    this.applyCanvasFill(card);
+    const newRect = this.transitionCardRect(card.id);
+    const uniformScale = Math.min(oldRect.w / Math.max(1, newRect.w), oldRect.h / Math.max(1, newRect.h));
+    const scaledW = newRect.w * uniformScale;
+    const scaledH = newRect.h * uniformScale;
+    this.fillCardId = card.id;
+    this.fillTx = (oldRect.x + (oldRect.w - scaledW) / 2) - newRect.x;
+    this.fillTy = (oldRect.y + (oldRect.h - scaledH) / 2) - newRect.y;
+    this.fillScaleX = uniformScale;
+    this.fillScaleY = uniformScale;
+    this.fillRot = oldRect.rot - newRect.rot;
     this.getUIContext().postFrameCallback(new PreparedTransition((): void => {
-      if (!this.alive || this.current()?.id !== card.id || this.canvasChanging) {
+      if (!this.alive || this.fillCardId !== card.id || this.canvasChanging) {
         this.finishFillAnimation();
         return;
       }
       this.getUIContext().animateTo({
-        duration: 360, curve: Curve.EaseOut,
+        curve: curves.interpolatingSpring(0, 1, 300, 34),
         expectedFrameRateRange: this.frameRate, onFinish: (): void => this.finishFillAnimation()
       }, (): void => {
-        this.applyCanvasFill(card);
+        this.fillTx = 0;
+        this.fillTy = 0;
+        this.fillScaleX = 1;
+        this.fillScaleY = 1;
+        this.fillRot = 0;
         this.fillBackdropOpacity = 0;
       });
     }));
@@ -2549,6 +2571,12 @@ struct Index {
 
   private finishFillAnimation(): void {
     this.fillAnimating = false;
+    this.fillCardId = '';
+    this.fillTx = 0;
+    this.fillTy = 0;
+    this.fillScaleX = 1;
+    this.fillScaleY = 1;
+    this.fillRot = 0;
     this.fillPreviousBackground = null;
     this.fillBackdropOpacity = 0;
   }
@@ -2617,11 +2645,12 @@ struct Index {
               onSelect: (id: string) => this.selectLayerCard(id), onHold:(id:string)=>this.holdBoardCard(id), onDelete: (id: string) => this.deleteCard(id),
               onEdit: (id: string) => this.openEditor(id), onInteraction: (active: boolean) => this.boardInteraction(id, active), onCommit: (updated: FridgeCard) => this.commitGeometry(updated) })
           }.width(this.sceneCard(renderId).w * this.boardScale + 48).height(this.sceneCard(renderId).h * this.boardScale + 48)
-            .scale({ x: this.sceneScale(id)*this.groupScale(id), y: this.sceneScale(id)*this.groupScale(id), centerX: this.groupPivotX(id), centerY: this.groupPivotY(id) })
-            .rotate({angle:this.boardMotion.transformIds.includes(id)?this.boardMotion.pose.angle:0,centerX:this.groupPivotX(id),centerY:this.groupPivotY(id)})
+            .scale({ x: this.sceneScale(id)*this.groupScale(id)*(id===this.fillCardId?this.fillScaleX:1), y: this.sceneScale(id)*this.groupScale(id)*(id===this.fillCardId?this.fillScaleY:1), centerX: this.groupPivotX(id), centerY: this.groupPivotY(id) })
+            .rotate({angle:(this.boardMotion.transformIds.includes(id)?this.boardMotion.pose.angle:0)+(id===this.fillCardId?this.fillRot:0),centerX:this.groupPivotX(id),centerY:this.groupPivotY(id)})
             .position({ x: 0, y: 0 })
-            .translate({ x: this.sceneX(id) - 24 - this.creationClipX(id) + this.arrivalX(id) + this.scheduleOffset(id,true),
-              y: this.sceneY(id) - 24 - this.creationClipY(id) + this.arrivalY(id) + this.scheduleOffset(id,false) })
+            .translate({ x: this.sceneX(id) - 24 - this.creationClipX(id) + this.arrivalX(id) + this.scheduleOffset(id,true) + (id===this.fillCardId?this.fillTx:0),
+              y: this.sceneY(id) - 24 - this.creationClipY(id) + this.arrivalY(id) + this.scheduleOffset(id,false) + (id===this.fillCardId?this.fillTy:0) })
+            .renderGroup(id === this.fillCardId)
             .hitTestBehavior(renderId!==id || this.editing || this.arriving || this.homeToolsMoving || this.scheduledName.length>0 || this.scheduleTransition ? HitTestMode.None : HitTestMode.Transparent)
           }.width(this.creationClip(id) ? this.transitionClipW : this.screenWidth)
             .height(this.creationClip(id) ? this.transitionClipH : this.screenHeight)

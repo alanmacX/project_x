@@ -1,5 +1,4 @@
 import { menuBackground } from '../model/ChromeMaterial';
-import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { AppDesign } from '../model/AppDesign';
@@ -306,24 +305,42 @@ export struct PetSpaceOverlay {
   }
 
   @Builder
-  private wardrobeControls() {
-    PetChoices({ appDark: this.appDark, labels: PET_TABS, selected: this.tab,
-      onSelect: (i: number): void => { this.tab = i; } })
-    if (this.tab === 0) {
-      PetChoices({ appDark: this.appDark, labels: SHAPE_LABELS, selected: this.shapeIndex(),
-        onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.species = SHAPE_IDS[i] ?? 'mochi-cat'; }) })
-    } else if (this.tab === 1) {
-      PetChoices({ appDark: this.appDark, labels: MATERIAL_LABELS, selected: this.materialIndex(),
-        onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.materialId = MATERIAL_IDS[i]; }) })
-    } else if (this.tab === 2) {
-      this.paletteControls()
-    } else if (this.tab === 3) {
-      PetChoices({ appDark: this.appDark, labels: HAT_LABELS, twoRows: true, selected: HAT_IDS.indexOf(this.profile.hat),
-        onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.hat = HAT_IDS[i]; }) })
-    } else {
-      PetChoices({ appDark: this.appDark, labels: EYEWEAR_LABELS, selected: EYEWEAR_IDS.indexOf(this.profile.eyewear),
-        onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.eyewear = EYEWEAR_IDS[i]; }) })
+  private wardrobeTabs() {
+    Row({ space: 2 }) {
+      ForEach(PET_TABS, (label: string, index: number): void => {
+        Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Text(label).fontSize(13).fontWeight(this.tab === index ? FontWeight.Medium : FontWeight.Regular)
+            .fontColor(this.tab === index ? AppDesign.onSelected(this.appDark) : AppDesign.muted(this.appDark)).maxLines(1)
+        }
+        .layoutWeight(1).height(34).padding(0)
+        .backgroundColor(this.tab === index ? AppDesign.selected(this.appDark) : Color.Transparent)
+        .onClick((): void => { if (this.tab !== index) { this.pulseHaptic(); this.tab = index; } })
+      }, (label: string): string => label)
     }
+    .width('100%').padding(3).borderRadius(999)
+    .backgroundColor(this.appDark ? '#33FFFFFF' : '#12000000')
+  }
+
+  @Builder
+  private wardrobeControls() {
+    Column({ space: 10 }) {
+      this.wardrobeTabs()
+      if (this.tab === 0) {
+        PetChoices({ appDark: this.appDark, labels: SHAPE_LABELS, selected: this.shapeIndex(),
+          onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.species = SHAPE_IDS[i] ?? 'mochi-cat'; }) })
+      } else if (this.tab === 1) {
+        PetChoices({ appDark: this.appDark, labels: MATERIAL_LABELS, selected: this.materialIndex(),
+          onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.materialId = MATERIAL_IDS[i]; }) })
+      } else if (this.tab === 2) {
+        this.paletteControls()
+      } else if (this.tab === 3) {
+        PetChoices({ appDark: this.appDark, labels: HAT_LABELS, twoRows: true, selected: HAT_IDS.indexOf(this.profile.hat),
+          onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.hat = HAT_IDS[i]; }) })
+      } else {
+        PetChoices({ appDark: this.appDark, labels: EYEWEAR_LABELS, selected: EYEWEAR_IDS.indexOf(this.profile.eyewear),
+          onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.eyewear = EYEWEAR_IDS[i]; }) })
+      }
+    }.width('100%')
   }
 
   @Builder
@@ -380,12 +397,18 @@ export struct PetSpaceOverlay {
 
   @Builder
   private focusPanel() {
-    Column({ space: 6 }) {
+    Column({ space: 10 }) {
       Row() {
         Text(this.focus === 'pet' ? '装扮' : (this.focus === 'room' ? '布置' : '挂画'))
           .fontSize(16).fontWeight(FontWeight.Bold).fontColor(AppDesign.text(this.appDark)).layoutWeight(1)
-        PetLightButton({ appDark: this.appDark, label: '返回全景', run: (): void => { this.sheetOpen = false; } })
-      }.width('100%')
+        Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+          SymbolGlyph($r('sys.symbol.xmark')).fontSize(16).fontColor([AppDesign.text(this.appDark)]).hitTestBehavior(HitTestMode.None)
+        }
+        .width(34).height(34).padding(0)
+        .backgroundColor(this.appDark ? '#26FFFFFF' : '#12000000')
+        .accessibilityText('返回全景')
+        .onClick((): void => { this.sheetOpen = false; })
+      }.width('100%').alignItems(VerticalAlign.Center)
       if (this.focus === 'pet') {
         this.wardrobeControls()
       } else if (this.focus === 'room') {
@@ -396,9 +419,12 @@ export struct PetSpaceOverlay {
         this.frameControls()
       }
     }
-    .width(Math.min(478, this.screenWidth - 24)).padding(12)
-    .borderRadius(24).backgroundColor(menuBackground(this.appDark))
-    .shadow({ radius: 20, color: '#330C0804', offsetY: 6 })
+    .width(Math.min(478, this.screenWidth - 24)).padding({ left: 16, right: 16, top: 14, bottom: 14 })
+    .borderRadius(28)
+    .backgroundColor(this.appDark ? '#CC24221E' : '#DCF6F2E9')
+    .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
+    .border({ width: 0.5, color: this.appDark ? '#30FFFFFF' : '#28FFFFFF' })
+    .shadow({ radius: 20, color: '#280C0804', offsetY: 6 })
     .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
   }
 
@@ -453,8 +479,11 @@ export struct PetSpaceOverlay {
           this.closeButton()
           Text(this.profile.name + '空间').fontSize(21).fontWeight(FontWeight.Bold).fontColor(AppDesign.text(this.appDark))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).hitTestBehavior(HitTestMode.None)
-            .padding({ left: 14, right: 14, top: 7, bottom: 7 }).borderRadius(14)
-            .backgroundColor(AppDesign.popup(this.appDark))
+            .height(44).padding({ left: 16, right: 16 }).borderRadius(999)
+            .backgroundColor(this.appDark ? '#B82D2B27' : '#CCF6F2E9')
+            .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
+            .border({ width: 0.5, color: this.appDark ? '#30FFFFFF' : '#28FFFFFF' })
+            .shadow({ radius: 12, color: this.appDark ? '#38000000' : '#14000000', offsetY: 4 })
         }
         .height(52).width(this.screenWidth - 32).zIndex(2).position({ x: 16, y: this.safeTop + 8 })
         .hitTestBehavior(HitTestMode.Default)
@@ -497,11 +526,16 @@ struct PetChoices {
   private choicesRow(labels: string[], offset: number) {
     Row({ space: 6 }) {
       ForEach(labels, (label: string, index: number): void => {
-        PetLightButton({ appDark: this.appDark, label: label,
-          highlighted: index + offset === this.selected,
-          run: (): void => { if (index + offset !== this.selected) this.onSelect(index + offset); } })
+        Button({ type: ButtonType.ROUNDED_RECTANGLE, buttonStyle: index + offset === this.selected ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL }) {
+          Text(label).fontSize(13).fontWeight(index + offset === this.selected ? FontWeight.Medium : FontWeight.Regular)
+            .fontColor(AppDesign.choiceText(this.appDark, index + offset === this.selected)).maxLines(1)
+        }
+        .layoutWeight(1).height(38).padding(0).borderRadius(12)
+        .backgroundColor(index + offset === this.selected ? AppDesign.selected(this.appDark) : (this.appDark ? '#24FFFFFF' : '#0E000000'))
+        .accessibilityText(label + (index + offset === this.selected ? '，已选中' : ''))
+        .onClick((): void => { if (index + offset !== this.selected) this.onSelect(index + offset); })
       }, (label: string): string => label)
-    }.height(44)
+    }.width('100%')
   }
 
   build() {
@@ -511,9 +545,7 @@ struct PetChoices {
         this.choicesRow(this.labels.slice(4), 4)
       }.width('100%')
     } else {
-      Scroll() {
-        this.choicesRow(this.labels, 0)
-      }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+      this.choicesRow(this.labels, 0)
     }
   }
 }
@@ -529,7 +561,6 @@ struct PetLightButton {
   @Prop swatch: string = '';
   @Prop swatchDark: boolean = false;
   @Prop disabled: boolean = false;
-  @State private pressed: boolean = false;
   run: () => void = () => {};
 
   private buttonWidth(): number {
@@ -541,7 +572,8 @@ struct PetLightButton {
   }
 
   build() {
-    Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+    Button({ type: this.iconOnly ? ButtonType.Circle : ButtonType.Capsule,
+      buttonStyle: this.highlighted ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL }) {
       Row({ space: 5 }) {
         if (this.hasIcon) SymbolGlyph(this.icon).fontSize(this.iconOnly ? 18 : 16).fontColor([this.ink()])
         if (!this.iconOnly) Text(this.label).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.ink()).maxLines(1)
@@ -549,16 +581,18 @@ struct PetLightButton {
         .padding({ left: this.iconOnly ? 0 : 8, right: this.iconOnly ? 0 : 8 })
         .hitTestBehavior(HitTestMode.None)
     }.width(this.buttonWidth()).height(44).padding(0)
-      .backgroundColor(this.swatch || (this.highlighted ? AppDesign.selected(this.appDark) : AppDesign.surface(this.appDark)))
-      .shadow({radius:this.highlighted?22:18,color:this.appDark?'#4C000000':'#18000000',offsetY:6})
-      .visualEffect(this.swatch ? undefined : (this.highlighted ?
-        ambientSourceLight(this.appDark,this.pressed) : illuminatedPillLight(this.pressed)))
+      .backgroundColor(this.swatch ? this.swatch :
+        (this.highlighted ? AppDesign.selected(this.appDark) : (this.appDark ? '#B82D2B27' : '#CCF6F2E9')))
+      .backgroundBlurStyle(this.swatch || this.highlighted ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK)
+      .border(this.swatch ?
+        { width: this.highlighted ? 2 : 0.5, color: this.highlighted ? AppDesign.selected(this.appDark) : '#28FFFFFF' } :
+        (this.highlighted ? { width: 0, color: Color.Transparent } :
+          { width: 0.5, color: this.appDark ? '#30FFFFFF' : '#28FFFFFF' }))
+      .shadow(this.swatch ? { radius: 0, color: Color.Transparent, offsetY: 0 } :
+        { radius: this.highlighted ? 10 : 12, color: this.appDark ? '#38000000' : '#14000000',
+          offsetY: this.highlighted ? 3 : 4 })
       .enabled(!this.disabled)
       .accessibilityText(this.label + (this.highlighted && !this.iconOnly ? '，已选中' : ''))
-      .onTouch((event:TouchEvent):void => {
-        if (event.type===TouchType.Down) this.pressed=true;
-        else if (event.type===TouchType.Up||event.type===TouchType.Cancel) this.pressed=false;
-      })
       .onClick(():void => this.run())
   }
 }

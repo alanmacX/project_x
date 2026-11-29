@@ -459,7 +459,7 @@ export struct CanvasGallery {
     Column({ space: 4 }) {
       Button({ type: ButtonType.ROUNDED_RECTANGLE, buttonStyle: ButtonStyleMode.NORMAL }) {
         Stack() {
-          if (item.preview) { Image(item.preview).syncLoad(true).width('100%').height('100%').objectFit(ImageFit.Contain).draggable(false).onComplete(()=>this.previewDecoded(item.id,item.preview)).onError(() => this.previewUnavailable(item.id, item.preview)) }
+          if (item.preview) { Image(item.preview).width('100%').height('100%').objectFit(ImageFit.Contain).draggable(false).onComplete(()=>this.previewDecoded(item.id,item.preview)).onError(() => this.previewUnavailable(item.id, item.preview)) }
           else {
             Column({ space: 10 }) {
               SymbolGlyph($r('sys.symbol.square_stack_3d')).fontSize(28).fontColor([AppDesign.muted(this.appDark)])

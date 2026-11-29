@@ -828,15 +828,18 @@ def make_scene(textures):
     box("Shelf_AccentBar",(.69,.013,.014),.004,filament,shelf_night,(.81,1.210,-.657))
     baked_light("Baked_PhotoSpill","baked_accent","FFF7E5",
         [(-.267,.355,.071),(.267,.355,.071),(-.267,-.36,.071),(.267,-.36,.071)],
-        photo_night,(0,0,1),(.46,.32,.18))
+        photo_night,(0,0,1),(.18,.13,.08))
     baked_light("Baked_RecordSpill","baked_accent","FFF8E9",
         [(.19,1.21,-.988),(1.43,1.21,-.988),(.19,.57,-.988),(1.43,.57,-.988)],
-        shelf_night,(0,0,1),(.64,.44,.22))
+        shelf_night,(0,0,1),(.42,.29,.15))
+    baked_light("Baked_RecordUpperSpill","baked_accent","FFF8E9",
+        [(.19,1.22,-.986),(1.43,1.22,-.986),(.19,1.88,-.986),(1.43,1.88,-.986)],
+        shelf_night,(0,0,1),(.86,.66,.40))
 
     amber = s.material("Mat_MusicNote", "E9B153", rough=.78)
     album_art = s.material("Mat_AlbumArt", "FFFFFF", rough=.88, metal=0.0)
     album_pbr = s.doc["materials"][album_art]["pbrMetallicRoughness"]
-    album_pbr["baseColorFactor"] = [0.76, 0.76, 0.76, 1.0]
+    album_pbr["baseColorFactor"] = [0.92, 0.92, 0.92, 1.0]
     album_pbr["baseColorTexture"] = dict(index=s.texture_ids["album_art"])
     note_home = np.array([1.10, 1.53, -.57])
     album_home = np.array([.74, 1.47, -.815])
