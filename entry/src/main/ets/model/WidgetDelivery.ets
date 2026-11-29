@@ -8,7 +8,7 @@ import { prepareWidgetPayload } from './WidgetPayload';
 
 /** Form binding also serializes the large scene; keep that native work off the UI thread. */
 @Concurrent
-export async function deliverWidget(formId: string, json: string, dim: string, sceneContext:string='', contourCache:string='', queuedAt:number=0, previousManifest:string=''): Promise<string> {
+export async function deliverWidget(formId: string, json: string, dim: string, sceneContext:string='', contourCache:string='', queuedAt:number=0, previousManifest:string='', petProfileJson:string=''): Promise<string> {
   const authored=JSON.parse(json) as FridgeState;
   if(authored.canvasId&&authored.canvasDimension!==dim)throw new Error('WIDGET_SIZE_MISMATCH');
   try{const native=await formProvider.getPublishedRunningFormInfoById(formId);const expected=native.dimension===2?'2*2':native.dimension===3?'2*4':native.dimension===4?'4*4':native.dimension===7?'6*4':'';if(expected&&expected!==dim)throw new Error('WIDGET_SIZE_MISMATCH');}catch(e){if((e as Error).message==='WIDGET_SIZE_MISMATCH')throw e as Error;}
@@ -23,7 +23,8 @@ export async function deliverWidget(formId: string, json: string, dim: string, s
     const revision=Date.now();
     const data: Record<string, Object> = {
       // One atomic scene, rather than four copies of all outlines and image references.
-      'scenePacket':JSON.stringify({cards:payload.cards,background:payload.background,canvasId:canvasId??'canvas_main',context:sceneContext,aspect:state.canvasAspect,rev:revision}),
+      'scenePacket':JSON.stringify({cards:payload.cards,background:payload.background,canvasId:canvasId??'canvas_main',context:sceneContext,aspect:state.canvasAspect,rev:revision,pet:state.pet}),
+      'petProfile':petProfileJson,
       'canvasId':canvasId??'canvas_main',
       'canvasWidth': canvasWidth, 'canvasHeight': canvasHeight, 'rev': revision, 'dim': dim, 'formId': formId
     };

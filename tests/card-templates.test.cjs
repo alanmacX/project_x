@@ -2,7 +2,7 @@ process.env.TZ='Asia/Shanghai';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('previewer/shared-models.js','utf8'),ctx);
 const load=n=>ctx.FridgeCore.load(n),s=load('CardSchema'),t=load('CardTemplate'),f=load('TemplateFactory'),r=load('TemplateScene'),snap=load('CardViewSnapshot'),p=load('TemplatePackage'),layout=load('CanvasLayout');
-const singles=t.CARD_TEMPLATES.filter(t=>t.kind!=='ensemble');assert.equal(singles.length,46);assert.equal(t.CARD_TEMPLATES.length,54);
+const singles=t.CARD_TEMPLATES.filter(t=>t.kind!=='ensemble');assert.equal(singles.length,62);assert.equal(t.CARD_TEMPLATES.length,70);
 let id=0;const now=Date.parse('2026-11-01T10:08:00+08:00');
 for(const item of t.CARD_TEMPLATES){
  for(const aspect of [0.3,0.9,1,2,3]){

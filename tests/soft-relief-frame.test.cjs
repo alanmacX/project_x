@@ -32,4 +32,5 @@ assert(fs.readFileSync('entry/src/main/ets/model/BackgroundWorker.ets','utf8').i
 const study=fs.readFileSync('previewer/frame-study.js','utf8');
 assert(study.includes('margin=0'),'production frame must not retain demo inset');
 assert(index.includes("width: this.canvasBackground.frameStyle==='none'?.5:0"),'frame owns the only visible outer boundary');
-assert(index.includes("(this.canvasBackground.frameStyle==='none'?24:BOARD_W*this.boardScale*31/600)).clip(true)"),'card scene clip must match the sculptural frame contour');
+assert.match(index,/this\.boardFrameMetrics\(\)\.radius\)\.clip\(true\)/,'card scene clip shares the visible canvas radius');
+assert.match(index,/cornerPercent:this\.boardFrameMetrics\(\)\.cornerPercent/,'sculptural corners share the visible canvas contour');

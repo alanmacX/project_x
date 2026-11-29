@@ -103,9 +103,10 @@
      shape=`<text dominant-baseline="text-before-edge" text-anchor="${m.align==='center'?'middle':m.align==='right'?'end':'start'}" font-size="${fit.fontSize}" font-weight="${wt}" font-family="${family}" fill="${m.color.slice(0,7)}" clip-path="url(#${key})"${flt}>`+fit.lines.map((line,row)=>`<tspan x="${x}" y="${m.y+row*fit.lineHeight}">${escape(line)}</tspan>`).join('')+'</text>';
     }
     else if(m.kind==='image')shape=image(media(m.src),m.x,m.y,m.w,m.h,m.r,key,m.fit==='contain'?'xMidYMid meet':'xMidYMid slice');
+    if(m.clipW>0&&m.clipH>0){defs+=`<clipPath id="${key}mc"><rect x="${m.clipX}" y="${m.clipY}" width="${m.clipW}" height="${m.clipH}"/></clipPath>`;shape=`<g clip-path="url(#${key}mc)">${shape}</g>`;}
     marks+=`<g opacity="${m.opacity}"${m.angle?` transform="rotate(${m.angle} ${m.x+m.w/2} ${m.y+m.h/2})"`:''}>${shape}</g>`;
    });out+=`<g transform="translate(${ox} ${oy}) scale(${unit})">${marks}</g>`;
-   if(layer===0&&/(paper|ledger|slips|sleeve)/.test(card.template.id)&&global.FridgeMaterials.template_paper)out+=`<image href="${global.FridgeMaterials.template_paper}" width="${card.w}" height="${card.h}" opacity=".09" preserveAspectRatio="xMidYMid slice"/>`;
+   if(layer===0&&/(paper|ledger|slips|sleeve|receipt)/.test(card.template.id)&&global.FridgeMaterials.template_paper)out+=`<image href="${global.FridgeMaterials.template_paper}" width="${card.w}" height="${card.h}" opacity=".09" preserveAspectRatio="xMidYMid slice"/>`;
   }
   return `<defs>${defs}<clipPath id="${id}template"><rect width="${card.w}" height="${card.h}" rx="${card.template.fill||!scene.surface?0:schema.cardCornerRadius(card)}"/></clipPath></defs><g clip-path="url(#${id}template)">${out}</g>`;
  }

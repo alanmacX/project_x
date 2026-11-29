@@ -9,7 +9,9 @@ const small=ctx.exports.widgetFrameMetrics(190,170),large=ctx.exports.widgetFram
 console.log('PASS widget frame: 2×2, 2×4 and 4×4 host masking, proportional tiles and nonnegative edge lengths.');
 
 const gallery=fs.readFileSync('entry/src/main/ets/views/CanvasGallery.ets','utf8'),widget=fs.readFileSync('entry/src/main/ets/widget/pages/FridgeWidgetCard.ets','utf8'),binding=fs.readFileSync('entry/src/main/ets/pages/WidgetBinding.ets','utf8');
-assert.match(gallery,/borderRadius\(this.previewRadius\(state\)\)\.clip\(true\)/,'snapshot clips artwork and texture together');
+const index=fs.readFileSync('entry/src/main/ets/pages/Index.ets','utf8');
+assert.match(gallery,/width\(BOARD_W\)\.height\(BOARD_W \/ this\.previewAspect\(state\)\)\.clip\(true\)/,'snapshot stays rectangular for the shared mask');
+assert.match(index,/borderRadius\(widgetFrameMetrics\(this\.galleryHeroW,this\.galleryHeroH\)\.radius\)\.clip\(true\)/,'flight uses the same proportional corner mask as the tile and landing');
 assert.doesNotMatch(widget,/CanvasFrame\(\{[^\n]+square:true/,'desktop keeps its original rounded frame');assert.doesNotMatch(gallery,/CanvasFrame\(\{[^\n]+square:true/,'preview keeps the same original rounded frame');
 assert.doesNotMatch(gallery,/backgroundColor\(AppDesign.surface\(this.appDark\)\)\.borderRadius\(16\)\.clip/,'no opaque thumbnail surface can peek through corners');
 assert.doesNotMatch(binding,/width\(44\)\.height\(44\)\.borderRadius/,'thumbnail does not add a second corner mask');

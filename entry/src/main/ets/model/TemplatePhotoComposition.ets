@@ -4,9 +4,15 @@ import { templatePhotoBox, templateSubjectBox } from './TemplatePhotoGeometry';
 export const PHOTO_CLOCK_POSITIONS:string[]=['top-left','top','top-right','bottom-left','bottom','bottom-right'];
 export function isDepthClockTemplate(id:string):boolean{return id==='portrait'||id==='portrait-magazine';}
 export function isPortraitEnsemble(id:string):boolean{return id==='mix-portrait'||id==='face-portrait-clock';}
+export function isDepthSubjectTemplate(id:string):boolean{
+ return id==='portrait'||id==='portrait-magazine'||id==='anniversary-zine'||id==='anniversary-photo'||id==='mix-portrait'||id==='mix-memory'||id==='face-portrait-clock'||id==='face-memory-photo';
+}
 export class PhotoClockLayout {x:number=0;y:number=0;w:number=0;h:number=0;size:number=0;stacked:boolean=false;}
 export function photoClockLayout(width:number,height:number,position:string='top',templateId:string='portrait'):PhotoClockLayout{
  const out=new PhotoClockLayout(),side=position.endsWith('-left')||position.endsWith('-right');out.stacked=side;
+ if(templateId==='anniversary-zine'){
+  out.size=height<180?68:106;out.w=width*.88;out.h=out.size*1.12;out.x=(width-out.w)/2;out.y=height<180?10:14;out.stacked=false;return out;
+ }
  if(templateId==='portrait-magazine'){
   out.size=side?Math.min(70,width*.24,height*.26):Math.min(76,width*.255,height*.30);
   out.w=side?width*.42:width*.90;out.h=out.size*(side?2.2:1.16);out.x=side?(position.endsWith('-right')?width-out.w-width*.04:width*.04):(width-out.w)/2;
@@ -23,6 +29,11 @@ export function photoControlRegion(card:FridgeCard):ElementBox{
   if(card.template!.photoFraming!=='cover'){box.y=box.h<180?44:74;box.h=Math.max(1,box.h-box.y);}
  }else if(id==='portrait-magazine'){
   if(card.template!.photoFraming!=='cover'){box.y=box.h<180?48:82;box.h=Math.max(1,box.h-box.y);}
+ }else if(id==='anniversary-zine'){
+  box.h=wide?150:300;
+  if(card.template!.photoFraming!=='cover'){box.y=wide?20:46;box.h=Math.max(1,box.h-box.y);}
+ }else if(id==='anniversary-photo'){
+  box.x=0;box.y=0;box.w=wide?156:300;box.h=wide?150:212;
  }else if(isPortraitEnsemble(id)){
   box.h=wide?150:300;
  }else{box.x=wide?148:138;box.y=wide?16:58;box.w=wide?134:140;box.h=wide?118:169;}
@@ -54,17 +65,16 @@ function sampleDepthGrid(grid:string,u:number,v:number):number {
  const col=Math.min(15,Math.floor(u*16)),row=Math.min(15,Math.floor(v*16));
  return parseInt(grid.charAt(row*16+col),16)/15;
 }
-/** Pixel-silhouette safety when depthGrid is present; conservative bounding-box fallback for legacy saved cards. */
-export function photoClockDepthAllowed(card:FridgeCard):boolean {
+function clockAlphaOverlap(card:FridgeCard):number[] {
  const photo=card.elements.find(e=>e.kind==='image'&&!!e.src),t=card.template;
- if(!photo||!t||!t.depth||!photo.depthEnabled||!photo.depthForeground)return false;
+ if(!photo||!t||!t.depth||!photo.depthEnabled||!photo.depthForeground)return [1,1];
  const id=t.id,wide=card.w/card.h>=1.5,sceneH=isDepthClockTemplate(id)?300*card.h/card.w:wide?150:300;
  const frame=portraitPhotoFrame(card,photo),front=t.photoMode!=='photo'?frame:templateSubjectBox(photo,frame);
  const clock=isPortraitEnsemble(id)?portraitEnsembleClockBox(wide):photoClockLayout(300,sceneH,t.clockPosition??'top',id);
  const rows=clock.stacked?2:1,columns=clock.stacked?2:5;
  const grid=t.depthGrid&&t.depthGrid.length===256?t.depthGrid:'';
  if(grid.length===256){
-  let totalAlpha=0;
+  let totalAlpha=0,maxCell=0;
   for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
    const x=clock.x+col*clock.w/columns,y=clock.y+row*clock.size*1.04,w=clock.w/columns,h=clock.size;
    let cellAlpha=0;
@@ -73,21 +83,30 @@ export function photoClockDepthAllowed(card:FridgeCard):boolean {
     cellAlpha+=sampleDepthGrid(grid,(px-front.x)/Math.max(1,front.w),(py-front.y)/Math.max(1,front.h));
    }
    const ratio=cellAlpha/16;
-   if(ratio>.60)return false;
+   if(ratio>maxCell)maxCell=ratio;
    totalAlpha+=ratio;
   }
-  return totalAlpha/(rows*columns)<=.46;
+  return [maxCell,totalAlpha/(rows*columns)];
  }
- let totalBox=0;
+ let totalBox=0,maxBox=0;
  for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
   const x=clock.x+col*clock.w/columns,y=clock.y+row*clock.size*1.04,w=clock.w/columns,h=clock.size;
   const overlapW=Math.max(0,Math.min(x+w,front.x+front.w)-Math.max(x,front.x));
   const overlapH=Math.max(0,Math.min(y+h,front.y+front.h)-Math.max(y,front.y));
   const ratio=overlapW*overlapH/(w*h);
-  if(ratio>.38)return false;
+  if(ratio>maxBox)maxBox=ratio;
   totalBox+=ratio;
  }
- return totalBox/(rows*columns)<=.32;
+ return [maxBox,totalBox/(rows*columns)];
+}
+/** Pixel-silhouette safety when depthGrid is present; conservative bounding-box fallback for legacy saved cards. */
+export function photoClockDepthAllowed(card:FridgeCard):boolean {
+ const photo=card.elements.find(e=>e.kind==='image'&&!!e.src),t=card.template;
+ if(!photo||!t||!t.depth||!photo.depthEnabled||!photo.depthForeground)return false;
+ if(t.id==='anniversary-zine'||t.id==='anniversary-photo'||t.id==='mix-memory'||t.id==='face-memory-photo')return true;
+ const metrics=clockAlphaOverlap(card),hasGrid=!!(t.depthGrid&&t.depthGrid.length===256);
+ if(hasGrid)return metrics[0]<=.76&&metrics[1]<=.58;
+ return metrics[0]<=.46&&metrics[1]<=.38;
 }
 function portraitEnsembleClockBox(wide:boolean):PhotoClockLayout{
  const out=new PhotoClockLayout();out.x=wide?18:20;out.y=wide?40:44;out.w=wide?146:260;out.size=wide?56:78;out.h=out.size*1.16;out.stacked=false;return out;
@@ -136,22 +155,39 @@ export function recommendPhotoClock(card:FridgeCard,subject:PhotoSamples,origina
   if(score<best){best=score;result.position=position;result.ink=mean>.56?'#202222':'#FFFFFF';}
  });return result;
 }
-/** Finds the best edge-to-edge camera framing (zero artificial ceiling) where the subject silhouette gently overlaps time. */
+/** Jointly optimizes zoom, offsetX, and offsetY so the subject silhouette gently overlaps typography (8%..34%) right on import. */
 export function autoFramePhotoDepth(card:FridgeCard):boolean{
  const photo=card.elements.find(e=>e.kind==='image'&&!!e.src),t=card.template;
  if(!photo||!t||!photo.depthEnabled||!photo.depthForeground||t.photoMode!=='photo')return false;
- const region=photoControlRegion(card),origin=newCardTemplate(t.id);origin.zoom=Math.max(1,t.zoom);
- const base=templatePhotoBox(photo,origin,region.w,region.h,true);
- const my=Math.max(0,(base.h-region.h)/2/region.h);
- const candidates:string[]=['top','top-left','top-right','bottom','bottom-left','bottom-right'];
- // Prefer top full-bleed framing near the upper edge of the real photograph (+my) so head/ears gently overlap top digits.
- for(const pos of candidates){
-  const prevPos=t.clockPosition,prevY=t.offsetY;t.clockPosition=pos;
-  for(let step=16;step>=0;step--){
-   t.offsetY=-my+2*my*(step/16);
-   if(photoClockDepthAllowed(card))return true;
+ const region=photoControlRegion(card);
+ const prevPos=t.clockPosition,prevZoom=t.zoom,prevX=t.offsetX,prevY=t.offsetY;
+ let bestScore=-999,bestPos=prevPos??'top',bestZ=Math.max(1,prevZoom),bestX=0,bestY=0,found=false;
+ const zooms:number[]=[1,1.12,1.24];
+ const positions:string[]=isDepthClockTemplate(t.id)?['top','top-left','top-right','bottom']:['top'];
+ for(const pos of positions){
+  t.clockPosition=pos;
+  for(const z of zooms){
+   t.zoom=z;
+   const origin=newCardTemplate(t.id);origin.zoom=z;
+   const base=templatePhotoBox(photo,origin,region.w,region.h,true);
+   const mx=Math.max(0,(base.w-region.w)/2/region.w),my=Math.max(0,(base.h-region.h)/2/region.h);
+   const xs:number[]=mx>.04?[0,-mx*.5,mx*.5]:[0];
+   for(const ox of xs){
+    t.offsetX=ox;
+    for(let step=12;step>=0;step--){
+     t.offsetY=-my+2*my*(step/12);
+     if(!photoClockDepthAllowed(card))continue;
+     const ov=clockAlphaOverlap(card)[1];
+     // Sweet spot: 8%..32% overlap creates vivid iOS-style depth without obscuring digits!
+     const sweet=ov>=.06&&ov<=.34?2.5-Math.abs(ov-.18)*4:(ov<.06?ov*8:1-ov);
+     const posBonus=pos==='top'?.4:0,zoomPenalty=(z-1)*.35;
+     const score=sweet+posBonus-zoomPenalty;
+     if(score>bestScore){bestScore=score;bestPos=pos;bestZ=z;bestX=ox;bestY=t.offsetY;found=true;}
+    }
+   }
   }
-  t.clockPosition=prevPos;t.offsetY=prevY;
  }
+ if(found){t.clockPosition=bestPos;t.zoom=bestZ;t.offsetX=bestX;t.offsetY=bestY;return true;}
+ t.clockPosition=prevPos;t.zoom=prevZoom;t.offsetX=prevX;t.offsetY=prevY;
  return photoClockDepthAllowed(card);
 }

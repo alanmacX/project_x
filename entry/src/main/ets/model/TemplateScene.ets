@@ -1,22 +1,92 @@
 import { portraitPhotoFrame, photoClockLayout, photoClockDepthAllowed } from './TemplatePhotoComposition';
-import { compositionDefinition } from './CompositionCatalog';
+import { compositionDefinition, compositionOwner, compositionColors } from './CompositionCatalog';
 import { templatePhotoBox, templateSubjectBox } from './TemplatePhotoGeometry';
-import { compositionOwner, compositionColors } from './CompositionCatalog';
 import { validDay } from './HolidayCalendar';
-import { activeAlbum } from './AlbumRotation';
+import { activeAlbum, albumLibrary } from './AlbumRotation';
 import { FridgeCard, CapBlock, CanvasElement } from './CardSchema';
+import { ADAPTIVE_ALBUM_IDS } from './CardTemplate';
+import { deriveAlbumScheme } from './AlbumAdaptiveColor';
 import { calendarCells, progressOf, daysLeftOf } from './CapabilityCalendar';
-import { clockOffset, lunarReading } from './TimeCapabilities';
+import { clockOffset, clockCity, lunarReading } from './TimeCapabilities';
 import { agendaItems, timeText, semesterWeek, courseInstances } from './CapabilityData';
 import { weekLessons } from './TimetableLayout';
-import { depthPhotoBox } from './DepthComposition';
 import { TemplateMark, TemplateScene } from './TemplateSceneTypes';
 import { drawAppleWatchHands, drawNumeralsDuoPair, drawTactileTurntable } from './TemplateHorology';
 import { compositionScene } from './CompositionScene';
 export { TemplateMark, TemplateScene } from './TemplateSceneTypes';
+
 export function templateColors(card: FridgeCard): string[] {
     const id = card.template?.id ?? '', p = card.template?.palette ?? '';
-    const face=compositionDefinition(id)??compositionOwner(id);if(face)return compositionColors(face.id,p);
+    const face = compositionDefinition(id) ?? compositionOwner(id);
+    if (face) return compositionColors(face.id, p);
+
+    if (ADAPTIVE_ALBUM_IDS.includes(id)) {
+        const cap: CapBlock = card.capability ?? { k: 'album' };
+        const album = activeAlbum(cap);
+        const scheme = deriveAlbumScheme(album.tint || cap.readingTint || '#2855BC');
+        if (p === 'cream') return [scheme.lightSurface, scheme.lightInk, scheme.posterBg];
+        if (p === 'ink') return [scheme.darkSurface, scheme.darkInk, scheme.accentBg];
+        if (p === 'cobalt') return [scheme.posterBg, scheme.posterInk, scheme.accentBg];
+        if (id === 'album-swiss') return [scheme.posterBg, scheme.posterInk, scheme.accentBg];
+        if (id === 'album-masthead') return [scheme.accentBg, scheme.accentInk, scheme.posterBg];
+        if (id === 'album-bento') return [scheme.lightSurface, scheme.lightInk, scheme.posterBg];
+        return [scheme.darkSurface, scheme.darkInk, scheme.accentBg];
+    }
+
+    if (id === 'clock-flux') {
+        if (p === 'cream') return ['#130B0A', '#FF4824', '#FFFFFF'];
+        if (p === 'cobalt') return ['#0B0E0A', '#C4FF2E', '#0B0E0A'];
+        if (p === 'ink') return ['#11100B', '#FACC15', '#11100B'];
+        return ['#0A0D14', '#2E5BFF', '#FFFFFF'];
+    }
+    if (id === 'date-vignelli') {
+        if (p === 'cream') return ['#F6F5F0', '#111318', '#111318'];
+        if (p === 'cobalt') return ['#2E5BFF', '#FFFFFF', '#0B0D14'];
+        if (p === 'ink') return ['#12141A', '#F6F5F0', '#E11D48'];
+        return ['#F6F5F0', '#111318', '#E11D48'];
+    }
+    if (id === 'day-curtain') {
+        if (p === 'cream') return ['#F7F4EF', '#E11D48', '#FFFFFF'];
+        if (p === 'cobalt') return ['#F4F5F8', '#2E5BFF', '#FFFFFF'];
+        if (p === 'ink') return ['#0C0F14', '#34D399', '#0C0F14'];
+        return ['#101218', '#FACC15', '#101218'];
+    }
+    if (id === 'agenda-timeblock') {
+        if (p === 'cream') return ['#FFF5F6', '#241217', '#F43F5E'];
+        if (p === 'cobalt') return ['#0E1016', '#F1F5F9', '#2563EB'];
+        if (p === 'ink') return ['#0D1311', '#ECFDF5', '#10B981'];
+        return ['#F3F4F8', '#161822', '#5B5BD6'];
+    }
+    if (id === 'agenda-receipt') {
+        if (p === 'cream') return ['#DDD6C8', '#16181D', '#2563EB'];
+        if (p === 'cobalt') return ['#1E2430', '#16181D', '#2563EB'];
+        if (p === 'ink') return ['#221E25', '#16181D', '#E11D48'];
+        return ['#23262F', '#16181D', '#D92D20'];
+    }
+    if (id === 'course-bento') {
+        if (p === 'cream') return ['#FFF5F6', '#241217', '#F43F5E'];
+        if (p === 'cobalt') return ['#ECFDF5', '#064E3B', '#10B981'];
+        if (p === 'ink') return ['#0F1219', '#F8FAFC', '#3B82F6'];
+        return ['#F2F3F8', '#14161F', '#2563EB'];
+    }
+    if (id === 'anniversary-zine') {
+        if (p === 'cream') return ['#FDE68A', '#111827', '#111827'];
+        if (p === 'cobalt') return ['#A7F3D0', '#064E3B', '#064E3B'];
+        if (p === 'ink') return ['#14161E', '#FFFFFF', '#F43F5E'];
+        return ['#1D4ED8', '#FFFFFF', '#111827'];
+    }
+    if (id === 'clock-bezel') {
+        if (p === 'cobalt') return ['#0E182E', '#F3EFE6', '#F0BE59'];
+        if (p === 'cream') return ['#E6E4DC', '#252824', '#D8572A'];
+        if (p === 'ink') return ['#0C1310', '#ECF5EE', '#9CEB88'];
+        return ['#0D0F13', '#F3F0E8', '#FF5A32'];
+    }
+    if (id === 'anniversary-ritual') {
+        if (p === 'cobalt') return ['#23429E', '#F5EDDA', '#F0BE59'];
+        if (p === 'cream') return ['#F2ECE0', '#3A3127', '#A83E2E'];
+        if (p === 'ink') return ['#16191C', '#EEE8D8', '#B8CD85'];
+        return ['#DADF39', '#222E18', '#CF4B2E'];
+    }
     if (p === 'cobalt')
         return ['#2443A2', '#F5EDDA', '#EABB65'];
     if (p === 'cream')
@@ -71,7 +141,16 @@ export function templateColors(card: FridgeCard): string[] {
 }
 export function templateContrastInk(color:string):string {const light=parseInt(color.slice(1,3),16)*.2126+parseInt(color.slice(3,5),16)*.7152+parseInt(color.slice(5,7),16)*.0722;return light>155?'#26312A':'#FFFFFF';}
 export function templatePhoto(card: FridgeCard): CanvasElement | undefined { return card.elements.find(e => e.kind === 'image' && e.src.length > 0); }
-/** Logical 300-square scene. All hosts consume the same positions and reading data. */
+
+function clipMark(m: TemplateMark, x: number, y: number, w: number, h: number): TemplateMark {
+    m.clipX = x;
+    m.clipY = y;
+    m.clipW = Math.max(0.1, w);
+    m.clipH = Math.max(0.1, h);
+    return m;
+}
+
+/** Logical 300-square (or 300x150 wide) scene. All hosts consume the same positions and reading data. */
 export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene {
     tick = Number.isFinite(tick)&&tick>0?tick:Date.now();
     const composed=compositionScene(card,tick);if(composed)return composed;
@@ -80,18 +159,15 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
     s.ink = colors[1];
     s.accent = colors[2];
     const cap: CapBlock = card.capability ?? { k: 'clock' };
-    const id = card.template?.id ?? '', now = new Date(tick || Date.now()), zone = cap.zone ?? 'Asia/Shanghai', zoned = cap.k==='worldclock'?new Date(tick-clockOffset(zone,tick)*3600000):now;
-    const hour = cap.k === 'worldclock' ? zoned.getUTCHours() : now.getHours(), minute = cap.k === 'worldclock' ? zoned.getUTCMinutes() : now.getMinutes(), hh = ('0' + hour).slice(-2), mm = ('0' + minute).slice(-2), day = now.getDate(), month = now.getMonth() + 1, year = now.getFullYear(), week = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][now.getDay()];
+    const id = card.template?.id ?? '', wide = card.w / Math.max(1, card.h) >= 1.5;
+    const now = new Date(tick || Date.now()), zone = cap.zone ?? 'Asia/Shanghai', zoned = cap.k==='worldclock'?new Date(tick-clockOffset(zone,tick)*3600000):now;
+    const hour = cap.k === 'worldclock' ? zoned.getUTCHours() : now.getHours(), minute = cap.k === 'worldclock' ? zoned.getUTCMinutes() : now.getMinutes(), hh = ('0' + hour).slice(-2), mm = ('0' + minute).slice(-2), day = now.getDate(), month = now.getMonth() + 1, year = now.getFullYear(), week = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][now.getDay()], shortWeek = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()];
     const add = (kind: string, x: number, y: number, w: number, h: number, color: string = s.ink): TemplateMark => { const m = new TemplateMark(); m.kind = kind; m.x = x; m.y = y; m.w = w; m.h = h; m.color = color; s.marks.push(m); return m; };
     const text = (value: string, x: number, y: number, size: number = 16, color: string = s.ink, width: number = 250, align: string = 'left', weight: number = 400): TemplateMark => { const m = add('text', x, y, Math.max(1,Math.min(width,300-x)), Math.max(1,Math.min(size*1.2,s.height-y)), color); m.text = value.trim().replace(/\s+/g,' '); m.size = size; m.align = align; m.weight = weight; return m; };
-    const rect = (x: number, y: number, w: number, h: number, color: string, r: number = 0): TemplateMark => { const m = add('rect', x, y, w, h, color); m.r = r; return m; };
+    const rect = (x: number, y: number, w: number, h: number, color: string, r: number = 0): TemplateMark => { const m = add('rect', x, y, Math.max(0, w), Math.max(0, h), color); m.r = r; return m; };
     const arc = (x: number, y: number, r: number, start: number, sweep: number, color: string, width: number): TemplateMark => { const m = add('arc', x, y, r * 2, r * 2, color); m.r = r; m.start = start; m.sweep = sweep; m.stroke = width; return m; };
     const line = (x: number, y: number, a: number, b: number, color: string = s.ink, width: number = 1): TemplateMark => { const m = add('line', x, y, a, b, color); m.stroke = width; return m; };
-    const image = (src: string, x: number, y: number, w: number, h: number, layer: number = 1): void => { if (src) {
-        const m = add('image', x, y, w, h);
-        m.src = src;
-        m.layer = layer;
-    } };
+    const image = (src: string, x: number, y: number, w: number, h: number, layer: number = 1, r: number = 0): TemplateMark | null => { if (!src) return null; const m = add('image', x, y, Math.max(0, w), Math.max(0, h)); m.src = src; m.layer = layer; m.r = r; return m; };
     const date = (): void => { text(month + '月' + day + '日', 24, 270, 12); text(week, 190, 270, 12, s.ink, 86, 'right'); };
     const photo = templatePhoto(card), personal = card.template!;
     const drawDial = (cx: number = 150, cy: number = 150, r: number = 122): void => { for (let i = 0; i < 60; i++) {
@@ -107,6 +183,335 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         add('circle', x + 2, y - 2, 26, 26, s.accent); text(String(n), x, y, 14, n === day ? templateContrastInk(s.accent) : s.ink, 30, 'center'); }); };
     const ring = (p: number, value: string, label: string): void => { arc(150, 142, 108, 0, 360, s.ink, 8).opacity = .12; arc(150, 142, 108, -90, Math.max(0, Math.min(1, p)) * 360, s.accent, 8); text(value, 35, 100, 65, s.ink, 230, 'center', 600); text(label, 30, 195, 14, s.ink, 240, 'center'); };
     const dayP = progressOf('dayprogress', now), yearP = progressOf('yearprogress', now), left = cap.date&&validDay(cap.date) ? daysLeftOf(cap.date, tick) : null;
+
+    /* ========================================================================
+       Wave 1 · Wave 2 · Wave 3 · Wave 5 Curated High-Taste Templates (14)
+       ======================================================================== */
+    if (id === 'clock-flux') {
+        s.height = wide ? 150 : 300;
+        const tideRatio = Math.max(0.18, Math.min(0.82, 1 - dayP));
+        const tideY = Math.round(s.height * tideRatio);
+        if (wide) {
+            const topNum = text(hh + ':' + mm, 14, 18, 98, s.ink, 272, 'center', 900);
+            topNum.font = 'digits';
+            clipMark(topNum, 0, 0, 300, tideY);
+            rect(0, tideY, 300, s.height - tideY, s.ink, 0);
+            const botNum = text(hh + ':' + mm, 14, 18, 98, s.accent, 272, 'center', 900);
+            botNum.font = 'digits';
+            clipMark(botNum, 0, tideY, 300, s.height - tideY);
+            line(0, tideY, 300, tideY, '#FFFFFF', 2).opacity = 0.42;
+        } else {
+            const h1 = text(hh, 16, 16, 122, s.ink, 268, 'center', 900); h1.font = 'digits'; clipMark(h1, 0, 0, 300, tideY);
+            const m1 = text(mm, 16, 148, 122, s.ink, 268, 'center', 900); m1.font = 'digits'; clipMark(m1, 0, 0, 300, tideY);
+            rect(0, tideY, 300, 300 - tideY, s.ink, 0);
+            const h2 = text(hh, 16, 16, 122, s.accent, 268, 'center', 900); h2.font = 'digits'; clipMark(h2, 0, tideY, 300, 300 - tideY);
+            const m2 = text(mm, 16, 148, 122, s.accent, 268, 'center', 900); m2.font = 'digits'; clipMark(m2, 0, tideY, 300, 300 - tideY);
+            line(0, tideY, 300, tideY, '#FFFFFF', 2).opacity = 0.42;
+        }
+        return s;
+    }
+    if (id === 'date-vignelli') {
+        s.height = wide ? 150 : 300;
+        const headInk = templateContrastInk(s.accent);
+        if (wide) {
+            rect(0, 0, 142, 150, s.accent, 0);
+            const num = text(('0' + day).slice(-2), 8, 20, 96, headInk, 126, 'center', 900); num.font = 'digits';
+            text(month + '月', 158, 24, 32, s.ink, 126, 'left', 800);
+            text(shortWeek, 158, 96, 24, s.ink, 126, 'left', 700);
+        } else {
+            rect(0, 0, 300, 84, s.accent, 0);
+            text(month + '月', 24, 26, 28, headInk, 124, 'left', 800);
+            text(shortWeek, 164, 26, 28, headInk, 112, 'right', 800);
+            const num = text(('0' + day).slice(-2), 16, 98, 156, s.ink, 268, 'center', 900); num.font = 'digits';
+        }
+        return s;
+    }
+    if (id === 'day-curtain') {
+        s.height = wide ? 150 : 300;
+        const pct = Math.max(0, Math.min(100, Math.floor(dayP * 100)));
+        const cx = Math.max(18, Math.min(282, Math.round(300 * dayP)));
+        const label = pct + '%';
+        const fSize = wide ? 88 : 116;
+        const ty = wide ? 26 : 84;
+        const baseT = text(label, 14, ty, fSize, s.ink, 272, 'center', 900); baseT.font = 'digits'; clipMark(baseT, cx, 0, 300 - cx, s.height);
+        rect(0, 0, cx, s.height, s.ink, 0);
+        const fillT = text(label, 14, ty, fSize, s.accent, 272, 'center', 900); fillT.font = 'digits'; clipMark(fillT, 0, 0, cx, s.height);
+        return s;
+    }
+    if (id === 'agenda-timeblock') {
+        s.height = wide ? 150 : 300;
+        const events = agendaItems(cap, tick);
+        const first = events[0], second = events[1];
+        const cardInk = templateContrastInk(s.accent);
+        const darkMode = personal.palette === 'cobalt' || personal.palette === 'ink';
+        const subBg = darkMode ? '#1A202C' : '#FFFFFF';
+        const prog = first && first.end > first.start ? Math.max(0.18, Math.min(1, (tick - first.start) / (first.end - first.start))) : 0.62;
+        if (wide) {
+            rect(12, 12, 172, 126, s.accent, 22);
+            rect(12, 12, 172 * prog, 126, '#FFFFFF22', 22);
+            text(first ? (first.allDay ? '全天' : timeText(first.start)) : hh + ':' + mm, 26, 24, 19, cardInk, 140, 'left', 800);
+            const t1 = text(first ? first.title : '今日自在留白', 26, 62, 22, cardInk, 144, 'left', 800); t1.lines = 2; t1.h = 58;
+            rect(194, 12, 94, 126, subBg, 22);
+            text(second ? (second.allDay ? '全天' : timeText(second.start)) : '接下来', 206, 24, 17, s.accent, 70, 'left', 700);
+            const t2 = text(second ? second.title : '暂无后续', 206, 62, 18, s.ink, 70, 'left', 700); t2.lines = 2; t2.h = 56;
+        } else {
+            rect(16, 16, 268, 184, s.accent, 28);
+            rect(16, 16, 268 * prog, 184, '#FFFFFF22', 28);
+            text(first ? (first.allDay ? '全天' : timeText(first.start)) : hh + ':' + mm, 34, 34, 22, cardInk, 160, 'left', 800);
+            add('circle', 248, 38, 14, 14, cardInk);
+            const t1 = text(first ? first.title : '今日自在留白', 34, 88, 30, cardInk, 232, 'left', 800); t1.lines = 2; t1.h = 82;
+            rect(16, 212, 268, 72, subBg, 24);
+            text(second ? second.title : '享受当下时光', 34, 234, 20, s.ink, 166, 'left', 700);
+            text(second ? (second.allDay ? '全天' : timeText(second.start)) : shortWeek, 204, 234, 19, s.accent, 64, 'right', 800);
+        }
+        return s;
+    }
+    if (id === 'agenda-receipt') {
+        s.height = wide ? 150 : 300;
+        const all = agendaItems(cap, tick);
+        const pageSize = wide ? 2 : 3;
+        const offset = all.length > pageSize ? (Math.max(0, Math.round(cap.calendarOffset ?? 0)) * pageSize) % all.length : 0;
+        const shown = all.slice(offset, offset + pageSize);
+        const paperColor = personal.palette === 'ink' ? '#FFF5F7' : '#FAF8F2';
+        add('circle', 266, 10, 7, 7, '#22C55E');
+        rect(18, 18, 264, 16, '#07080B', 8);
+        line(28, 24, 272, 24, '#CBD5E1', 2);
+        const botY = wide ? 140 : 284;
+        const crestY = botY - 9;
+        let dPath = 'M 28 25 L 272 25 L 272 ' + crestY;
+        for (let i = 12; i >= 1; i--) {
+            const xPeak = 28 + (244 * (i - 0.5)) / 12;
+            const xNext = 28 + (244 * (i - 1)) / 12;
+            dPath += ' L ' + xPeak.toFixed(1) + ' ' + botY + ' L ' + xNext.toFixed(1) + ' ' + crestY;
+        }
+        dPath += ' Z';
+        const slip = add('path', 0, 0, 300, s.height, paperColor);
+        slip.path = dPath;
+        slip.shadowBlur = 10; slip.shadowY = 5; slip.shadowColor = '#00000058';
+        const shade = rect(28, 25, 244, 14, '#00000028', 0); shade.end = '#00000000';
+        if (!shown.length) {
+            text('今日无待办事项', 44, wide ? 56 : 96, 22, '#16181D', 212, 'center', 800);
+        } else {
+            shown.forEach((ev, idx) => {
+                const ry = wide ? (44 + idx * 34) : (48 + idx * 48);
+                text(ev.allDay ? '全天' : timeText(ev.start), 42, ry, 19, idx === 0 ? s.accent : '#16181D', 68, 'left', 800);
+                text(ev.title, 114, ry, 19, '#16181D', 144, 'right', 800);
+            });
+        }
+        if (!wide) {
+            line(42, 198, 258, 198, '#16181D', 1.2).opacity = 0.25;
+            const widths: number[] = [4, 2, 5, 2, 3, 6, 2, 4, 3, 2, 5, 3, 2, 4, 3, 2, 6, 3, 2, 4];
+            let bx = 44;
+            widths.forEach((bw, bi) => {
+                if (bi % 2 === 0 && bx + bw <= 256) rect(bx, 214, bw, 36, '#16181D', 0.5);
+                bx += bw + 3.8;
+            });
+        }
+        return s;
+    }
+    if (id === 'course-bento') {
+        s.height = wide ? 150 : 300;
+        const upcoming = courseInstances(cap, tick).filter(e => e.end > tick);
+        const cur = upcoming[0];
+        const darkMode = personal.palette === 'ink';
+        const timeBg = darkMode ? '#1C2230' : '#FFFFFF';
+        const timeInk = darkMode ? '#F8FAFC' : s.ink;
+        const roomInk = templateContrastInk(s.accent);
+        const mainBg = personal.palette === 'cream' ? s.accent : (personal.palette === 'cobalt' ? '#FFFFFF' : '#14161F');
+        const mainInk = personal.palette === 'cream' ? roomInk : (personal.palette === 'cobalt' ? '#064E3B' : '#FFFFFF');
+        if (wide) {
+            rect(12, 12, 98, 72, timeBg, 20);
+            text(cur ? timeText(cur.start) : hh + ':' + mm, 18, 30, 28, timeInk, 86, 'center', 800).font = 'digits';
+            rect(12, 92, 98, 46, s.accent, 18);
+            text(cur?.location || '自习', 18, 104, 19, roomInk, 86, 'center', 800);
+            rect(118, 12, 170, 126, mainBg, 22);
+            text(shortWeek, 134, 24, 17, mainInk, 90, 'left', 700).opacity = 0.82;
+            const cn = text(cur ? cur.title : ((cap.courses ?? []).length ? '今日课已修完' : '轻点导入课表'), 134, 62, 21, mainInk, 138, 'left', 800); cn.lines = 2; cn.h = 56;
+        } else {
+            rect(16, 16, 158, 92, timeBg, 24);
+            text(cur ? timeText(cur.start) : hh + ':' + mm, 24, 38, 42, timeInk, 142, 'center', 900).font = 'digits';
+            rect(184, 16, 100, 92, s.accent, 24);
+            text(cur?.location || '自习', 192, 46, 22, roomInk, 84, 'center', 800);
+            rect(16, 118, 268, 166, mainBg, 28);
+            text(cur && cur.start <= tick ? '正在上课' : shortWeek, 34, 138, 19, mainInk, 140, 'left', 700).opacity = 0.85;
+            const cn = text(cur ? cur.title : ((cap.courses ?? []).length ? '今日课程已完成' : '轻点添加课表'), 34, 188, 28, mainInk, 232, 'left', 800); cn.lines = 2; cn.h = 74;
+        }
+        return s;
+    }
+    if (id === 'anniversary-zine') {
+        s.height = wide ? 150 : 300;
+        const daysStr = left === null ? '—' : String(Math.abs(left));
+        const labelStr = (cap.title ?? '').trim() || '纪念日';
+        const subject = photo?.depthEnabled && !!photo.depthForeground;
+        const subjectMode = subject && personal.photoMode !== 'photo';
+        if (photo) {
+            const frame = portraitPhotoFrame(card, photo);
+            if (subjectMode) {
+                const fg = image(photo.depthForeground, frame.x, frame.y, frame.w, frame.h, personal.depth ? 3 : 1);
+                if (fg) fg.fit = 'contain';
+            } else {
+                image(photo.src, frame.x, frame.y, frame.w, frame.h, 1);
+                if (subject && personal.depth) {
+                    const box = templateSubjectBox(photo, frame);
+                    const fg = image(photo.depthForeground, box.x, box.y, box.w, box.h, 3);
+                    if (fg) fg.fit = 'contain';
+                }
+            }
+        }
+        const numMark = text(daysStr, wide ? 16 : 14, wide ? 16 : 14, wide ? 78 : 112, personal.clockInk || s.ink, wide ? 152 : 272, wide ? 'left' : 'center', 900);
+        numMark.font = 'digits'; numMark.layer = 2;
+        const pillBg = s.accent;
+        const pillInk = templateContrastInk(pillBg);
+        const pillY = wide ? 102 : 238;
+        const pillRect = rect(18, pillY, wide ? 136 : 168, 40, pillBg, 20); pillRect.layer = 2;
+        const capMark = text(labelStr, 32, pillY + 9, 19, pillInk, wide ? 108 : 140, 'left', 800); capMark.layer = 2;
+        if (!photo) {
+            const hint = text('轻点选图抠像', wide ? 168 : 44, wide ? 62 : 164, 19, s.ink, wide ? 116 : 212, 'center', 700);
+            hint.opacity = 0.72; hint.layer = 2;
+        }
+        return s;
+    }
+    if (ADAPTIVE_ALBUM_IDS.includes(id)) {
+        s.height = wide ? 150 : 300;
+        const items = albumLibrary(cap);
+        const album = activeAlbum(cap, tick);
+        const cover = album.cover, fluid = album.background;
+        const curIdx = Math.max(0, items.findIndex(a => a.id === album.id));
+        const nextAlbum = items.length > 1 ? items[(curIdx + 1) % items.length] : album;
+        const trackNo = ('0' + (curIdx + 1)).slice(-2);
+        const scheme = deriveAlbumScheme(album.tint || cap.readingTint || '#2855BC');
+        const title = album.title || (cover ? '精选唱片' : '轻点选择封面');
+        const artist = album.artist || (cover ? '本地典藏' : '音乐专辑');
+
+        if (id === 'album-halo') {
+            if (personal.palette === '' && fluid) image(fluid, 0, 0, 300, s.height, 0);
+            const sz = wide ? 122 : 252, cx = (300 - sz) / 2, cy = (s.height - sz) / 2, rad = wide ? 20 : 28;
+            if (cover) image(cover, cx, cy, sz, sz, 1, rad);
+            else {
+                rect(cx, cy, sz, sz, scheme.posterBg, rad);
+                text('选择封面', cx + 12, cy + sz / 2 - 12, 20, scheme.posterInk, sz - 24, 'center', 800).layer = 2;
+            }
+            return s;
+        }
+        if (id === 'album-mat') {
+            if (personal.palette === '' && fluid) {
+                image(fluid, 0, 0, 300, s.height, 0);
+                rect(0, 0, 300, s.height, '#080B1258', 0);
+            }
+            const mainInk = personal.palette === '' && fluid ? '#FFFFFF' : s.ink;
+            const subInk = personal.palette === 'cream' ? scheme.lightSub : scheme.darkSub;
+            if (wide) {
+                if (cover) image(cover, 14, 14, 122, 122, 1, 20);
+                else rect(14, 14, 122, 122, scheme.posterBg, 20);
+                const mt = text(title, 150, 38, 22, mainInk, 136, 'left', 800); mt.lines = 2; mt.h = 54; mt.layer = 2;
+                const ma = text(artist, 150, 98, 18, subInk, 136, 'left', 700); ma.layer = 2;
+            } else {
+                if (cover) image(cover, 24, 20, 192, 192, 1, 24);
+                else rect(24, 20, 192, 192, scheme.posterBg, 24);
+                const mt = text(title, 24, 224, 23, mainInk, 252, 'left', 800); mt.layer = 2;
+                const ma = text(artist, 24, 258, 18, subInk, 252, 'left', 700); ma.layer = 2;
+            }
+            return s;
+        }
+        if (id === 'album-fullbleed') {
+            const pillBg = personal.palette === 'cream' ? scheme.lightSurface : scheme.posterBg;
+            const pillInk = templateContrastInk(pillBg);
+            if (wide) {
+                if (fluid) image(fluid, 0, 0, 300, 150, 0);
+                if (cover) image(cover, 0, 0, 150, 150, 1, 0);
+                else rect(0, 0, 150, 150, scheme.accentBg, 0);
+                const pr = rect(132, 92, 154, 42, pillBg, 21); pr.layer = 2;
+                const pt = text(title, 146, 102, 19, pillInk, 126, 'left', 800); pt.layer = 2;
+            } else {
+                if (cover) image(cover, 0, 0, 300, 300, 1, 0);
+                else rect(0, 0, 300, 300, scheme.accentBg, 0);
+                const pr = rect(18, 236, 216, 46, pillBg, 23); pr.layer = 2;
+                const pt = text(title, 34, 248, 20, pillInk, 184, 'left', 800); pt.layer = 2;
+            }
+            return s;
+        }
+        if (id === 'album-bento') {
+            const useDark = personal.palette === 'ink';
+            const cardBg = useDark ? scheme.darkCard : scheme.lightCard;
+            const badgeBg = s.accent, badgeInk = templateContrastInk(badgeBg);
+            if (wide) {
+                if (cover) image(cover, 12, 12, 126, 126, 1, 22);
+                else rect(12, 12, 126, 126, badgeBg, 22);
+                rect(148, 12, 140, 52, badgeBg, 18);
+                text(trackNo, 160, 24, 26, badgeInk, 44, 'left', 900).font = 'digits';
+                text(artist, 206, 27, 18, badgeInk, 72, 'right', 700);
+                rect(148, 72, 140, 66, cardBg, 18);
+                text(title, 160, 93, 20, s.ink, 116, 'left', 800);
+            } else {
+                if (cover) image(cover, 14, 14, 192, 192, 1, 26);
+                else rect(14, 14, 192, 192, badgeBg, 26);
+                rect(216, 14, 70, 192, badgeBg, 24);
+                text(trackNo, 224, 30, 34, badgeInk, 54, 'center', 900).font = 'digits';
+                add('circle', 244, 174, 14, 14, badgeInk);
+                rect(14, 216, 272, 70, cardBg, 24);
+                text(title, 30, 238, 21, s.ink, 152, 'left', 800);
+                text(artist, 188, 240, 18, useDark ? scheme.darkSub : scheme.lightSub, 82, 'right', 700);
+            }
+            return s;
+        }
+        if (id === 'album-swiss') {
+            if (wide) {
+                text(artist, 18, 18, 19, s.ink, 142, 'left', 800);
+                const st = text(title, 18, 76, 22, s.ink, 142, 'left', 900); st.lines = 2; st.h = 56;
+                if (cover) image(cover, 168, 16, 118, 118, 1, 14);
+                else rect(168, 16, 118, 118, s.accent, 14);
+            } else {
+                text(artist, 20, 18, 20, s.ink, 120, 'left', 800);
+                if (cover) image(cover, 116, 18, 166, 166, 1, 16);
+                else rect(116, 18, 166, 166, s.accent, 16);
+                const st = text(title, 20, 206, 28, s.ink, 260, 'left', 900); st.lines = 2; st.h = 72;
+            }
+            return s;
+        }
+        if (id === 'album-masthead') {
+            /* Per user feedback: pure editorial masthead + overlapping cover, NO artist pill! */
+            if (wide) {
+                const mh = text(title, 18, 18, 34, s.ink, 138, 'left', 900); mh.lines = 3; mh.h = 114;
+                if (cover) image(cover, 164, 14, 122, 122, 1, 20);
+                else rect(164, 14, 122, 122, s.accent, 20);
+            } else {
+                const mh = text(title, 20, 18, 44, s.ink, 260, 'left', 900); mh.lines = 2; mh.h = 106;
+                if (cover) image(cover, 104, 108, 180, 180, 1, 24);
+                else rect(104, 108, 180, 180, s.accent, 24);
+            }
+            return s;
+        }
+        if (id === 'album-crate') {
+            const pillInk = templateContrastInk(s.accent);
+            if (wide) {
+                if (nextAlbum.cover) {
+                    const back = image(nextAlbum.cover, 38, 22, 104, 104, 1, 18);
+                    if (back) back.angle = 8;
+                } else {
+                    const br = rect(38, 22, 104, 104, scheme.posterBg, 18); br.angle = 8;
+                }
+                if (cover) image(cover, 14, 16, 118, 118, 1, 20);
+                else rect(14, 16, 118, 118, s.accent, 20);
+                rect(158, 20, 52, 34, s.accent, 17);
+                text(trackNo, 164, 26, 20, pillInk, 40, 'center', 900).font = 'digits';
+                const ct = text(title, 158, 76, 21, s.ink, 128, 'left', 800); ct.lines = 2; ct.h = 54;
+            } else {
+                if (nextAlbum.cover) {
+                    const back = image(nextAlbum.cover, 78, 22, 176, 176, 1, 22);
+                    if (back) back.angle = 8;
+                } else {
+                    const br = rect(78, 22, 176, 176, scheme.posterBg, 22); br.angle = 8;
+                }
+                if (cover) image(cover, 22, 26, 190, 190, 1, 24);
+                else rect(22, 26, 190, 190, s.accent, 24);
+                text(title, 22, 240, 22, s.ink, 194, 'left', 800);
+                rect(226, 234, 52, 36, s.accent, 18);
+                text(trackNo, 232, 241, 20, pillInk, 40, 'center', 900).font = 'digits';
+            }
+            return s;
+        }
+    }
+
     if (id === 'dial') {
         const a = rect(87, 9, 126, 282, '#6797F0', 33);
         a.end = '#E782BA';
@@ -142,6 +547,42 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
     else if (id === 'standby') {
         text(hh + ':' + mm, 16, 104, 82, s.ink, 268, 'center', 200);
         date();
+    }
+    else if (id === 'clock-bezel') {
+        const mins: number = [15, 25, 45].includes(cap.bezelMinutes ?? 25) ? (cap.bezelMinutes ?? 25) : 25;
+        const prog: number = Number.isFinite(cap.bezelProgress) ? Math.max(0, Math.min(1, cap.bezelProgress!)) : 0.64;
+        const laps: number[] = Array.isArray(cap.bezelLaps) ? cap.bezelLaps.filter((v: number): boolean => Number.isFinite(v) && v > 0 && v < 1) : [0.28];
+        const activeDeg: number = prog * 360;
+        const lightDial: boolean = personal.palette === 'cream';
+        const glow = rect(28, 28, 244, 244, s.accent + (lightDial ? '12' : '1C'), 122);
+        glow.end = s.background + '00';
+        glow.radial = true;
+        for (let i = 1; i < 60; i++) {
+            const deg: number = i * 6, rad: number = deg * Math.PI / 180, major: boolean = i % 5 === 0;
+            const passed: boolean = prog > 0 && deg <= activeDeg + 0.1;
+            const rIn: number = major ? 117 : 124;
+            const tk = line(150 + Math.sin(rad) * rIn, 150 - Math.cos(rad) * rIn, 150 + Math.sin(rad) * 135, 150 - Math.cos(rad) * 135, passed ? s.accent : s.ink, major ? 2.8 : 1.35);
+            tk.opacity = passed ? (major ? 1 : 0.82) : (major ? 0.76 : 0.24);
+        }
+        const idxTri = add('path', 0, 0, 300, 300, s.accent);
+        idxTri.path = 'M 150 27.5 L 143.5 14.5 L 156.5 14.5 Z';
+        arc(150, 150, 103, 0, 360, s.ink, 3.6).opacity = 0.12;
+        if (prog > 0.005) {
+            arc(150, 150, 103, -90, Math.min(359.9, activeDeg), s.accent, 4.6);
+        }
+        laps.forEach((lp: number) => {
+            const lRad: number = lp * Math.PI * 2;
+            const lx: number = 150 + Math.sin(lRad) * 103, ly: number = 150 - Math.cos(lRad) * 103;
+            add('circle', lx - 5.2, ly - 5.2, 10.4, 10.4, s.ink);
+            add('circle', lx - 2.4, ly - 2.4, 4.8, 4.8, s.background);
+        });
+        const tRad: number = activeDeg * Math.PI / 180;
+        const tx: number = 150 + Math.sin(tRad) * 103, ty: number = 150 - Math.cos(tRad) * 103;
+        add('circle', tx - 6.8, ty - 6.8, 13.6, 13.6, s.accent);
+        add('circle', tx - 2.8, ty - 2.8, 5.6, 5.6, s.background);
+        const elapsedSec: number = Math.round(mins * 60 * prog);
+        const readout: string = ('0' + Math.floor(elapsedSec / 60)).slice(-2) + ':' + ('0' + (elapsedSec % 60)).slice(-2);
+        text(readout, 34, 112, 62, s.ink, 232, 'center', 500);
     }
     else if (id === 'clock-duo') {
         const lightDial = personal.palette === 'cream';
@@ -205,7 +646,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         const b3 = rect(236, 147.2, 20, 5.6, s.ink, 2.8); b3.shadowBlur = 2; b3.shadowY = 1; b3.shadowColor = '#00000038';
         const b9 = rect(44, 147.2, 20, 5.6, s.ink, 2.8); b9.shadowBlur = 2; b9.shadowY = 1; b9.shadowColor = '#00000038';
         const b6 = rect(147.2, 237, 5.6, 19, s.ink, 2.8); b6.shadowBlur = 2; b6.shadowY = 1; b6.shadowColor = '#00000038';
-        text(['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()], 115, 86, 11.5, s.ink, 70, 'center', 500).opacity = .62;
+        text(shortWeek, 115, 86, 11.5, s.ink, 70, 'center', 500).opacity = .62;
         rect(135, 188, 30, 22, lightDial ? '#DDD4C3' : '#0B1019', 4.5);
         const winRim = rect(135.5, 188.5, 29, 21, s.ink, 4.5); winRim.stroke = .8; winRim.opacity = .28;
         text(String(day), 135, 192, 13, s.accent, 30, 'center', 700);
@@ -221,7 +662,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         const pos=personal.clockPosition??'top',clock=photoClockLayout(300,s.height,pos,id),ink=personal.clockInk||(id==='portrait-magazine'&&photo?'#FFFFFF':s.ink);
         if(photo){
           const frame=portraitPhotoFrame(card,photo);
-          if(subjectMode){image(photo.depthForeground,frame.x,frame.y,frame.w,frame.h,safeDepth?3:1);}
+          if(subjectMode){const fg=image(photo.depthForeground,frame.x,frame.y,frame.w,frame.h,safeDepth?3:1);if(fg)fg.fit='contain';}
           else{
             image(photo.src,frame.x,frame.y,frame.w,frame.h);
             if(id==='portrait-magazine'&&ink==='#FFFFFF'){
@@ -229,7 +670,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
               if(pos.startsWith('bottom')){const sc=rect(0,Math.max(0,s.height-scrimH),300,scrimH,'#06090F00');sc.end='#06090F58';sc.layer=1;}
               else{const sc=rect(0,0,300,scrimH,'#06090F4E');sc.end='#06090F00';sc.layer=1;}
             }
-            if(subject&&personal.depth){const box=templateSubjectBox(photo,frame);image(photo.depthForeground,box.x,box.y,box.w,box.h,safeDepth?3:1);}
+            if(subject&&personal.depth){const box=templateSubjectBox(photo,frame);const fg=image(photo.depthForeground,box.x,box.y,box.w,box.h,safeDepth?3:1);if(fg)fg.fit='contain';}
           }
         }else if(id==='portrait-magazine'){
           const a1=rect(0,0,300,s.height,'#2B5B8C',0);a1.end=s.background+'00';a1.radial=true;a1.fx=.28;a1.fy=.24;
@@ -252,9 +693,27 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         }
     }
     else if (id === 'anniversary-photo') {
-        if(photo)image(photo.src,0,0,300,212);else text('选择你的照片',24,174,22,s.ink,252,'center');
-        rect(0,211,300,89,s.background);text(cap.title||'纪念日',20,236,17,s.ink,126);
-        text(left===null?'—':String(Math.abs(left)),156,223,48,s.ink,104,'right',700).font='digits';text(left!==null&&left>0?'天后':'天',268,260,12);
+        if (photo) {
+            const frame = portraitPhotoFrame(card, photo);
+            const subject = photo.depthEnabled && !!photo.depthForeground;
+            if (subject && personal.photoMode !== 'photo') {
+                const fg = image(photo.depthForeground, frame.x, frame.y, frame.w, frame.h, 3);
+                if (fg) fg.fit = 'contain';
+            } else {
+                image(photo.src, frame.x, frame.y, frame.w, frame.h, 1);
+                if (subject && personal.depth) {
+                    const box = templateSubjectBox(photo, frame);
+                    const fg = image(photo.depthForeground, box.x, box.y, box.w, box.h, 3);
+                    if (fg) fg.fit = 'contain';
+                }
+            }
+        } else {
+            text('选择你的照片', 24, 110, 22, s.ink, 252, 'center');
+        }
+        const bar = rect(0, 211, 300, 89, s.background); bar.layer = 2;
+        const tl = text(cap.title || '纪念日', 20, 236, 17, s.ink, 126); tl.layer = 2;
+        const dn = text(left === null ? '—' : String(Math.abs(left)), 156, 223, 48, s.ink, 104, 'right', 700); dn.font = 'digits'; dn.layer = 2;
+        const du = text(left !== null && left > 0 ? '天后' : '天', 268, 260, 12); du.layer = 2;
     }
     else if (id.startsWith('date-')) {
         if (id === 'date-poster') {
@@ -303,6 +762,45 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         else
             monthGrid();
     }
+    else if (id === 'anniversary-ritual') {
+        const ritualTitle: string = (cap.title ?? '').trim() || '晨间手冲';
+        const todayKey: string = year + '-' + ('0' + month).slice(-2) + '-' + ('0' + day).slice(-2);
+        const dates: string[] = Array.isArray(cap.ritualDates) ? cap.ritualDates.filter((d: string): boolean => validDay(d)) : [];
+        const stampedToday: boolean = dates.includes(todayKey);
+        const validStart: boolean = !!(cap.date && validDay(cap.date));
+        const dotStates: boolean[] = [];
+        let doneCount: number = 0;
+        const baseUtc: number = Date.UTC(year, month - 1, day);
+        for (let i = 0; i < 14; i++) {
+            const cd = new Date(baseUtc - (13 - i) * 86400000);
+            const cKey: string = cd.getUTCFullYear() + '-' + ('0' + (cd.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + cd.getUTCDate()).slice(-2);
+            const done: boolean = i === 13 ? stampedToday : (dates.includes(cKey) || (validStart && cKey >= cap.date! && cKey < todayKey));
+            dotStates.push(done);
+            if (done) doneCount++;
+        }
+        const n: string = !validStart && dates.length === 0
+            ? '—'
+            : String(Math.max(doneCount, (validStart ? Math.max(0, -(left ?? 0)) : 0) + (stampedToday ? 1 : 0)));
+        text(ritualTitle, 24, 22, 26, s.ink, 252, 'left', 700);
+        const numSize: number = n.length >= 4 ? 98 : n.length === 3 ? 118 : 142;
+        text(n, 20, 56, numSize, s.ink, 260, 'left', 800).font = 'digits';
+        const pitch: number = 230 / 6;
+        for (let i = 0; i < 14; i++) {
+            const dx: number = 24 + (i % 7) * pitch;
+            const dy: number = 208 + Math.floor(i / 7) * 38;
+            if (i === 13) {
+                if (stampedToday) {
+                    add('circle', dx, dy, 22, 22, s.accent);
+                } else {
+                    arc(dx + 11, dy + 11, 9.2, 0, 360, s.accent, 3.6);
+                }
+            } else if (dotStates[i]) {
+                add('circle', dx, dy, 22, 22, s.ink);
+            } else {
+                add('circle', dx, dy, 22, 22, s.ink).opacity = 0.14;
+            }
+        }
+    }
     else if (id.startsWith('countdown-') || id === 'anniversary-type') {
         const n = left === null ? '—' : String(Math.abs(left)), title = cap.title || (id === 'anniversary-type' ? '纪念日' : '倒计时');
         if (id === 'countdown-orbit') {
@@ -339,7 +837,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
                 const active = arc(104, 106, entry[0], -90, Math.max(4, entry[1] * 360), entry[2], 15.5);
                 if (personal.palette !== 'cream') { active.shadowBlur = 5; active.shadowColor = entry[2] + '66'; }
             });
-            text(['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()], 192, 34, 12.5, c1, 86, 'right', 600);
+            text(shortWeek, 192, 34, 12.5, c1, 86, 'right', 600);
             text(hh + ':' + mm, 186, 54, 30, s.ink, 92, 'right', 700);
             text(month + '月' + day + '日', 192, 92, 11.5, s.ink, 86, 'right', 500).opacity = .56;
             line(22, 204, 278, 204, s.ink, .6).opacity = .12;
@@ -445,9 +943,9 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
     else if (id.startsWith('course-')) {
         if (id === 'course-week') {
             text('周课表', 24, 20, 17);
-            const week = semesterWeek(cap.semester ?? '', tick);
-            text(!cap.semester?'导入课表':week<1?'未开学':(cap.courses??[]).length&&week>Math.max(...(cap.courses??[]).map(c=>c.lastWeek))?'学期已结束':'第 '+Math.max(1,week)+' 周',204,20,12,s.ink,72,'right');
-            const items = weekLessons(cap, Math.max(1, week)), days = items.some(e => e.day > 5) ? 7 : 5, col = 234 / days, start = Math.min(480, ...items.map(e => new Date(e.event.start).getHours() * 60)), end = Math.max(1080, ...items.map(e => new Date(e.event.end).getHours() * 60 + new Date(e.event.end).getMinutes())), span = Math.max(60, end - start);
+            const wk = semesterWeek(cap.semester ?? '', tick);
+            text(!cap.semester?'导入课表':wk<1?'未开学':(cap.courses??[]).length&&wk>Math.max(...(cap.courses??[]).map(c=>c.lastWeek))?'学期已结束':'第 '+Math.max(1,wk)+' 周',204,20,12,s.ink,72,'right');
+            const items = weekLessons(cap, Math.max(1, wk)), days = items.some(e => e.day > 5) ? 7 : 5, col = 234 / days, start = Math.min(480, ...items.map(e => new Date(e.event.start).getHours() * 60)), end = Math.max(1080, ...items.map(e => new Date(e.event.end).getHours() * 60 + new Date(e.event.end).getMinutes())), span = Math.max(60, end - start);
             ['一', '二', '三', '四', '五', '六', '日'].slice(0, days).forEach((v, i) => { text(v, 48 + i * col, 60, 12, s.ink, col, 'center'); });
             for (let i = 0; i < 5; i++) {
                 const stamp=Math.round(start+span*i/4);text(('0'+Math.floor(stamp/60)).slice(-2)+':'+('0'+stamp%60).slice(-2),10,85+i*44,8.5,s.ink,32,'right');
@@ -471,18 +969,19 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         }
     }
     else if (id.startsWith('world-')) {
+        const cityLabel = (cap.city ?? '').trim() || clockCity(zone);
         if (id === 'world-dial') {
             drawDial();
-            text(cap.city||'目的地',75,207,11,s.ink,88);text(hh+':'+mm,167,207,11,s.ink,58,'right');
+            text(cityLabel, 75, 207, 11, s.ink, 88); text(hh + ':' + mm, 167, 207, 11, s.ink, 58, 'right');
         }
         else if (id === 'world-duo') {
             text('本地', 25, 25, 17, s.ink, 110, 'center');
-            text(cap.city || '目的地', 166, 25, 17, s.accent, 110, 'center');
+            text(cityLabel, 166, 25, 17, s.accent, 110, 'center');
             const local = new Date(tick);
             [('0' + local.getHours()).slice(-2), hh].forEach((v, i) => { text(v, 25 + i * 141, 74, 78, i ? s.accent : s.ink, 110, 'center', 800).font = 'digits'; text(i ? mm : ('0' + local.getMinutes()).slice(-2), 25 + i * 141, 177, 78, i ? s.accent : s.ink, 110, 'center', 800).font = 'digits'; });
         }
         else {
-            text(cap.city || '目的地', 24, 24, 18);
+            text(cityLabel, 24, 24, 18);
             text(hh + ':' + mm, 21, 103, 83, s.ink, 258, 'center', 800).font = 'digits';
             text((zoned.getUTCMonth() + 1) + '月' + zoned.getUTCDate() + '日', 24, 270, 13);
         }

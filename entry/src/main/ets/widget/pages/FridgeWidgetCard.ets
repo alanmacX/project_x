@@ -5,16 +5,24 @@ import { widgetProviderPeriod } from '../../model/WidgetProviderRefresh';
 import { cardRenderSnapshot } from '../../model/CardViewSnapshot';
 import { FridgeCard, CanvasBackground, normalizeBackground, BOARD_W } from '../../model/CardSchema';
 import { scenePercent } from '../../model/SceneLayout';
+import { templateActionZones, TemplateActionZone } from '../../model/TemplateActions';
 import { CanvasFrame } from '../../views/CanvasFrame';
 import { CardFace } from '../../views/CardFace';
+import { CompanionPetView } from '../../views/CompanionPetView';
+import { PetProfile, PetPlacement, PetAction, normalizePetProfile, normalizePetPlacement, resolvePetAction } from '../../model/PetProfile';
 
 function initialFormBackground():CanvasBackground {const bg=new CanvasBackground();bg.mode='transparent';return bg;}
-interface WidgetScenePacket {cards:string;background:string;canvasId:string;context:string;aspect?:number;rev:number;}
+interface WidgetScenePacket {cards:string;background:string;canvasId:string;context:string;aspect?:number;rev:number;pet?:PetPlacement;}
 interface WidgetSceneContext {ruleId:string;occurrence:string;baseId:string;focusId:string;}
 @Entry
 @Component
 struct FridgeWidgetCard {
   @LocalStorageProp('scenePacket') @Watch('syncPacket') packetJson:string='';
+  @LocalStorageProp('petProfile') @Watch('syncPetProfile') petProfileJson:string='';
+  @State petProfile:PetProfile=new PetProfile();
+  @State petPlacement:PetPlacement=new PetPlacement();
+  @State petPhase:number=0;
+  @State petBurstUntil:number=0;
   @State authoredAspect:number=1;
   @State scenePhase:number=0;
   @State sceneReady:boolean=false;
@@ -72,6 +80,7 @@ struct FridgeWidgetCard {
       this.displayCanvasId=packet.canvasId;this.appliedCards=packet.cards;this.appliedBackground=packet.background;this.appliedContext=packet.context;
       try{this.context=packet.context?JSON.parse(packet.context) as WidgetSceneContext:null;}catch(_){this.context=null;}
       this.focusId=this.context?.focusId??'';
+      this.petPlacement=normalizePetPlacement(packet.pet);
       const map:Record<string,FridgeCard>={};cards.forEach((c)=>map[c.id]=cardRenderSnapshot(c,true));this.cardMap=map;this.cardIds=cards.map(c=>c.id);
       if(backgroundChanged)try{this.canvasBackground=normalizeBackground(JSON.parse(packet.background) as CanvasBackground);}catch(_){}
       this.sceneReady=true;this.refresh();
@@ -105,8 +114,33 @@ struct FridgeWidgetCard {
     return this.providerPeriod()>0||this.cardIds.some((id:string)=>capabilityRenderTick(this.cardMap[id]?.capability??null,Date.now())>0);
   }
   private providerPeriod():number {return widgetProviderPeriod(this.cardIds.map((id:string)=>this.cardMap[id]));}
+  private syncPetProfile():void {
+    if (!this.petProfileJson) return;
+    try {
+      this.petProfile = normalizePetProfile(JSON.parse(this.petProfileJson) as Partial<PetProfile>);
+    } catch (_) {}
+  }
+  private petHostCapability():string {
+    for (const id of this.cardIds) {
+      const k = this.cardMap[id]?.capability?.k ?? '';
+      if (k) return k;
+    }
+    return '';
+  }
+  private petLiveAction():PetAction {
+    const now = Date.now();
+    if (this.petBurstUntil > now) return 'happy';
+    return resolvePetAction(this.petProfile, this.petHostCapability(), now, this.petPlacement.actionOverride);
+  }
+  private tapPet():void {
+    this.lastZoneTap = Date.now();
+    this.petBurstUntil = this.lastZoneTap + 4500;
+    this.petPhase++;
+    postCardAction(this, { action: 'message', params: { operation: 'petInteract', kind: 'pet' } });
+  }
   private onWidgetClock():void {
     this.syncRenderClock();
+    if (this.petPlacement?.enabled) this.petPhase++;
     if(!this.alive||!this.sceneReady||!(this.displayCanvasId||this.canvasId))return;
     const period=this.providerPeriod(),now=Date.now();
     if(period<=0||this.lastProviderRequest>0&&Math.floor(now/period)===Math.floor(this.lastProviderRequest/period))return;
@@ -127,7 +161,7 @@ struct FridgeWidgetCard {
   private parse(json: string): FridgeCard[] {
     try { return JSON.parse(json) as FridgeCard[]; } catch (_) { return []; }
   }
-  aboutToAppear(): void {this.alive=true;this.syncRenderClock(); this.syncPacket();this.syncBackground(); this.syncCards();this.onWidgetClock(); }
+  aboutToAppear(): void {this.alive=true;this.syncRenderClock(); this.syncPetProfile(); this.syncPacket();this.syncBackground(); this.syncCards();this.onWidgetClock(); }
   aboutToDisappear():void {this.alive=false;this.sceneGeneration++;this.sceneAnimating=false;this.appliedPacket='';this.scenePhase=0;this.generation++;this.blending=false;this.incoming=null;this.mix=0;this.hasArtwork=false;}
   private syncLegacyCards(): void { if (this.cardsJson.length === 0) this.syncCards(); }
   private syncCards(): void {
@@ -138,14 +172,21 @@ struct FridgeWidgetCard {
     cards.forEach((card: FridgeCard) => { map[card.id] = cardRenderSnapshot(card); });
     this.cardMap = map; this.cardIds = cards.map((card: FridgeCard) => card.id);
   }
+  private lastZoneTap: number = 0;
+  private triggerZone(cardId: string, operation: string): void {
+    if (!(this.displayCanvasId || this.canvasId)) return;
+    this.lastZoneTap = Date.now();
+    postCardAction(this, { action: 'message', params: { cardId: cardId, operation: operation } });
+  }
   private open(): void {
+    if (Date.now() - (this.lastZoneTap ?? 0) < 450) return;
     if(!(this.displayCanvasId||this.canvasId)){postCardAction(this,{action:'message',params:{operation:'configure'}});return;}
     postCardAction(this, { action: 'router', abilityName: 'EntryAbility',
       params: { canvasId: this.displayCanvasId||this.canvasId, viewCardId: '', canvasDimension: this.dim, canvasAspect: String(this.hostAspect()) } });
   }
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      if(this.providerPeriod()>0){
+      if(this.providerPeriod()>0 || this.petPlacement.enabled){
         // Form TextClock is minute-only. Native TextTimer supports seconds and pauses
         // when its host is backgrounded/locked; one timer serves the whole widget.
         TextTimer({isCountDown:false,controller:this.providerTimer}).format('ss')
@@ -182,7 +223,7 @@ struct FridgeWidgetCard {
             }
           }.width('100%').height('100%').opacity(this.mix)
         }
-      }.width('100%').height('100%').hitTestBehavior(HitTestMode.None)
+      }.width('100%').height('100%').zIndex(-200000).hitTestBehavior(HitTestMode.None)
       if(!(this.displayCanvasId||this.canvasId)){
         Column({space:8}){
           Stack(){
@@ -207,10 +248,44 @@ struct FridgeWidgetCard {
           .rotate({angle:this.cardMap[id].rot,centerX:0,centerY:'100%'})
           .zIndex(this.cardMap[id].z).hitTestBehavior(HitTestMode.None)
       }, (id: string) => id)
+      ForEach(this.cardIds.filter((id: string): boolean => !this.cardMap[id].hidden && templateActionZones(this.cardMap[id]).length > 0), (id: string) => {
+        Stack({ alignContent: Alignment.TopStart }) {
+          ForEach(templateActionZones(this.cardMap[id]), (zone: TemplateActionZone) => {
+            Column()
+              .width(zone.wPct + '%')
+              .height(zone.hPct + '%')
+              .position({ x: zone.xPct + '%', y: zone.yPct + '%' })
+              .backgroundColor('#00000000')
+              .accessibilityText(zone.label)
+              .onClick(() => this.triggerZone(id, zone.operation))
+          }, (zone: TemplateActionZone): string => zone.key)
+        }
+        .width(scenePercent(this.cardMap[id], this.hostAspect()).w + '%')
+        .height(scenePercent(this.cardMap[id], this.hostAspect()).h + '%')
+        .position({ x: scenePercent(this.cardMap[id], this.hostAspect()).x + '%', y: scenePercent(this.cardMap[id], this.hostAspect()).y + '%' })
+        .rotate({ angle: this.cardMap[id].rot, centerX: 0, centerY: '100%' })
+        .zIndex(Math.max(1000, this.cardMap[id].z + 1000))
+        .hitTestBehavior(HitTestMode.Transparent)
+      }, (id: string): string => id + '_zones')
+      if(this.petPlacement.enabled && (this.displayCanvasId||this.canvasId)){
+        CompanionPetView({
+          profile: this.petProfile,
+          action: this.petLiveAction(),
+          phase: this.petPhase,
+          sizeVp: Math.max(36, Math.min(84, Math.min(this.widthValue(), this.heightValue()) * 0.28 * this.petPlacement.scale)),
+          interactive: true,
+          onTapPet: () => this.tapPet()
+        })
+          .position({
+            x: (this.petPlacement.x * 100 - 14) + '%',
+            y: (this.petPlacement.y * 100 - 14) + '%'
+          })
+          .zIndex(95000)
+      }
       if((this.displayCanvasId||this.canvasId)&&this.canvasBackground.frameStyle!=='none'){CanvasFrame({material:this.canvasBackground.frameMaterial,style:this.canvasBackground.frameStyle,cornerPercent:widgetFrameMetrics(this.widthValue(),this.heightValue()).cornerPercent}).width('100%').height('100%').zIndex(100000).hitTestBehavior(HitTestMode.None)}
     }.width('100%').height('100%').backgroundColor(this.canvasBackground.mode==='transparent'?Color.Transparent:this.canvasBackground.color).borderRadius(!(this.displayCanvasId||this.canvasId)||this.canvasBackground.frameStyle==='none'?24:widgetFrameMetrics(this.widthValue(),this.heightValue()).radius).clip(true)
       // Cache the complete clipped form, including shadow fringes, while its
-      // host scales it during launch/return. Crossfades render live until settled.
+      // host scales it during launch/return. Crossfades and live pet motion render live.
       .renderGroup(this.incoming===null)
       .onSizeChange((_: SizeOptions, size: SizeOptions) => {
         const width = Number(size.width), height = Number(size.height);

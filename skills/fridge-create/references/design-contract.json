@@ -31,10 +31,10 @@
     "htmlTemplateVersion": 1
   },
   "identity": {
-    "models": "8a9389fc7ed90bec8b6e817ac24bb2c83056dd9b71d63c8aedb51c83ab8e98be",
+    "models": "e500361ea4e6aaf55234935e0b9b9eda8b02b7f9d7e5eb6ad74057e69091d41e",
     "materials": "6d8e88bb47c640df4d872e472f3e5c578e04efc21bedc564d9d86c0ea7daf723",
-    "browserAdapter": "06a9c148059a29d79fd392245afb9efb17c246b521d4284cd4bc737581ade133",
-    "nativeViews": "3f858133774c437ea2e546c284d0dbb8f68265e24503bcea6b25df406acbb7ea"
+    "browserAdapter": "934135973355781c280f2ff5dfe2283776a6ff6b54828a929e7cfecefe4aa38f",
+    "nativeViews": "4897dc9c402ff1a8db8df7bd39fe952aa727102117356eea3a8c858240468494"
   },
   "coordinates": {
     "boardWidth": 344,
@@ -66,9 +66,25 @@
       "field": "template",
       "templates": [
         {
+          "id": "clock-flux",
+          "kind": "clock",
+          "name": "潮汐反色",
+          "sources": [
+            "clock"
+          ]
+        },
+        {
           "id": "standby",
           "kind": "clock",
           "name": "浮字",
+          "sources": [
+            "clock"
+          ]
+        },
+        {
+          "id": "clock-bezel",
+          "kind": "clock",
+          "name": "表圈",
           "sources": [
             "clock"
           ]
@@ -127,6 +143,14 @@
           "name": "杂志景深",
           "sources": [
             "clock"
+          ]
+        },
+        {
+          "id": "date-vignelli",
+          "kind": "date",
+          "name": "撕页巨字",
+          "sources": [
+            "date"
           ]
         },
         {
@@ -202,6 +226,14 @@
           ]
         },
         {
+          "id": "anniversary-zine",
+          "kind": "anniversary",
+          "name": "景深画报",
+          "sources": [
+            "anniversary"
+          ]
+        },
+        {
           "id": "anniversary-photo",
           "kind": "anniversary",
           "name": "相遇",
@@ -215,6 +247,22 @@
           "name": "记忆",
           "sources": [
             "anniversary"
+          ]
+        },
+        {
+          "id": "anniversary-ritual",
+          "kind": "anniversary",
+          "name": "日印",
+          "sources": [
+            "anniversary"
+          ]
+        },
+        {
+          "id": "day-curtain",
+          "kind": "dayprogress",
+          "name": "昼光推移",
+          "sources": [
+            "dayprogress"
           ]
         },
         {
@@ -298,6 +346,22 @@
           ]
         },
         {
+          "id": "agenda-receipt",
+          "kind": "agenda",
+          "name": "热敏小票",
+          "sources": [
+            "agenda"
+          ]
+        },
+        {
+          "id": "agenda-timeblock",
+          "kind": "agenda",
+          "name": "时间胶囊",
+          "sources": [
+            "agenda"
+          ]
+        },
+        {
           "id": "agenda-editorial",
           "kind": "agenda",
           "name": "留白日程",
@@ -319,6 +383,14 @@
           "name": "手帐",
           "sources": [
             "agenda"
+          ]
+        },
+        {
+          "id": "course-bento",
+          "kind": "timetable",
+          "name": "课表双拼",
+          "sources": [
+            "timetable"
           ]
         },
         {
@@ -399,6 +471,62 @@
           "name": "朱印",
           "sources": [
             "lunar"
+          ]
+        },
+        {
+          "id": "album-halo",
+          "kind": "album",
+          "name": "光晕微边",
+          "sources": [
+            "album"
+          ]
+        },
+        {
+          "id": "album-mat",
+          "kind": "album",
+          "name": "留白画垫",
+          "sources": [
+            "album"
+          ]
+        },
+        {
+          "id": "album-fullbleed",
+          "kind": "album",
+          "name": "满幅浮岛",
+          "sources": [
+            "album"
+          ]
+        },
+        {
+          "id": "album-bento",
+          "kind": "album",
+          "name": "胶囊便当",
+          "sources": [
+            "album"
+          ]
+        },
+        {
+          "id": "album-swiss",
+          "kind": "album",
+          "name": "瑞士网格",
+          "sources": [
+            "album"
+          ]
+        },
+        {
+          "id": "album-masthead",
+          "kind": "album",
+          "name": "叠印画报",
+          "sources": [
+            "album"
+          ]
+        },
+        {
+          "id": "album-crate",
+          "kind": "album",
+          "name": "唱片双叠",
+          "sources": [
+            "album"
           ]
         },
         {
@@ -1350,7 +1478,8 @@
       "fridge",
       "door",
       "maxZ",
-      "cards"
+      "cards",
+      "pet"
     ],
     "card": [
       "memento",
@@ -1414,6 +1543,12 @@
       "city",
       "zone",
       "calendarOffset",
+      "bezelMinutes",
+      "bezelProgress",
+      "bezelRound",
+      "bezelLaps",
+      "ritualDates",
+      "ritualStampedAt",
       "updatedAt",
       "attemptedAt",
       "refreshState",

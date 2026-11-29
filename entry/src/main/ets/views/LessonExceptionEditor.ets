@@ -5,11 +5,13 @@ import { SettingsSelect } from './SettingsSelect';
 import { AppDesign } from '../model/AppDesign';
 @CustomDialog
 export struct LessonExceptionEditor {
-  controller:CustomDialogController;
+  controller?:CustomDialogController;
   courses:CourseItem[]=[];
   semester:string='';
   appDark:boolean=false;
+  onClose:()=>void=()=>{};
   onSave:(change:CourseChange)=>void=()=>{};
+  private dismissDialog():void {this.controller?.close();this.onClose();}
   @State index:number=0;
   @State date:string='';
   @State target:string='';
@@ -34,7 +36,7 @@ export struct LessonExceptionEditor {
     if(!course||!validDay(this.date)||!validDay(this.target)){this.error='请选择课程与日期';return;}
     if((date.getDay()||7)!==course.day||week<course.firstWeek||week>course.lastWeek||(course.parity===1&&week%2===0)||(course.parity===2&&week%2!==0)) {this.error='原日期没有这节常规课程，请核对周次和星期';return;}
     if(!this.cancel&&this.end<=this.start){this.error='结束时间须晚于开始时间';return;}
-    this.onSave({id:'change_'+Date.now(),courseId:course.id,date:this.date,targetDate:this.cancel?'':this.target,start:this.start,end:this.end,room:this.room});this.controller.close();
+    this.onSave({id:'change_'+Date.now(),courseId:course.id,date:this.date,targetDate:this.cancel?'':this.target,start:this.start,end:this.end,room:this.room});this.dismissDialog();
   }
   build() {
     Column({space:16}) {
@@ -52,7 +54,7 @@ export struct LessonExceptionEditor {
 
       }.width('100%')}.width('100%').layoutWeight(1).scrollBar(BarState.Off)
       if(this.error){Text(this.error).fontSize(12).fontColor('#C43A35').width('100%')}
-      Row({space:12}) {Button('取消',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL}).layoutWeight(1).height(44).backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).onClick(()=>this.controller.close());Button('保存',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL}).layoutWeight(1).height(44).backgroundColor(AppDesign.selected(this.appDark)).fontColor(AppDesign.onSelected(this.appDark)).onClick(()=>this.save())}.width('100%')
+      Row({space:12}) {Button('取消',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL}).layoutWeight(1).height(44).backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).onClick(()=>this.dismissDialog());Button('保存',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL}).layoutWeight(1).height(44).backgroundColor(AppDesign.selected(this.appDark)).fontColor(AppDesign.onSelected(this.appDark)).onClick(()=>this.save())}.width('100%')
     }.width('92%').height('80%').constraintSize({maxWidth:520,maxHeight:530}).padding(20).borderRadius(24).backgroundColor(AppDesign.surface(this.appDark))
   }
 }

@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 let ts;
 try{ts=require('typescript');}catch{ts=require(process.env.FRIDGE_TYPESCRIPT||'/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript');}
 const root=path.resolve(__dirname,'../entry/src/main/ets/model'),modules=new Map();
-const entries=['TemplateTextLayout','TemplateGeometry','TemplateScene','TemplateFactory','CardTemplate','TemplatePackage','AlbumLayout','AlbumRotation','CardDepth','ContourPath','CloudReadingGeometry','CanvasLayout','ContourRegistry','EdgeAttachment','CapabilityData','BatteryPresentation','MicaGeometry','MicaMaterialStudy','PaperTextWidth','CapabilityCalendar','SubjectGeometry','EditorVisualChoices','CanvasRotation','SceneSchedule','CanvasLibrary','DepthComposition','CanvasSize'];
+const entries=['TemplateTextLayout','TemplateGeometry','TemplateScene','TemplateFactory','TemplateActions','CardTemplate','TemplatePackage','AlbumLayout','AlbumRotation','CardDepth','ContourPath','CloudReadingGeometry','CanvasLayout','ContourRegistry','EdgeAttachment','CapabilityData','BatteryPresentation','MicaGeometry','MicaMaterialStudy','PaperTextWidth','CapabilityCalendar','SubjectGeometry','EditorVisualChoices','CanvasRotation','SceneSchedule','CanvasLibrary','DepthComposition','CanvasSize'];
 function collect(name){
  if(modules.has(name))return;
  if(!/^[A-Za-z][A-Za-z0-9]*$/.test(name))throw Error('Invalid dependency');

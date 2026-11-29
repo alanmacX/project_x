@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript'),asser
 const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('previewer/shared-models.js','utf8'),ctx);
 const cache=new Map();function load(n){try{return ctx.FridgeCore.load(n);}catch(e){if(!e.message.startsWith('Unknown shared model'))throw e;}if(cache.has(n))return cache.get(n);const env={exports:{},require:p=>load(p.split('/').pop())};cache.set(n,env.exports);vm.runInNewContext(ts.transpileModule(fs.readFileSync(`entry/src/main/ets/model/${n}.ets`,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,env);return env.exports;}
 const policy=load('TemplateFillPolicy'),{toggleTemplateCanvasFill:toggle}=load('TemplateCanvasPlacement'),{CardEditHistory}=load('CardEditHistory'),schema=load('CardSchema'),factory=load('TemplateFactory');
-const create=(id,aspect=1)=>factory.makeTemplateCards('flip',aspect,()=>id)[0];
+const create=(id,aspect=1)=>{const card=factory.makeTemplateCards('flip',aspect,()=>id)[0];assert.equal(card.template.fill,true);toggle(card,aspect);return card;};
 const geometry=c=>JSON.stringify([c.x,c.y,c.w,c.h,c.rot,c.groupId,c.z]);
 let scenarios=0;
 for(const aspect of [.3,.5,1,2,3]){

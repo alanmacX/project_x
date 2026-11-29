@@ -1,0 +1,1158 @@
+import { ALBUM_ART_FACTOR, PetSoftware3D, PetSoftwareState, petImpulse, petNormalScale, petStageTarget } from '../model/PetSoftware3D';
+import { CAMERA_PITCH, CAMERA_YAW, PET_CAMERA_DURATION, PetCameraFocus, PetCameraShot, mixPetShot,
+  petHomeShot, petRoomShot } from '../model/PetCamera';
+import { easePose, nextPetFrame, PetFlight, PetPose, PetPoseEngine, PetReaction, PetStageTarget, petFlexHat, petGroundY, poseRotation } from '../model/PetPoseEngine';
+import { petStageSwatch } from '../model/PetThumbnailCache';
+import {
+  Camera, EnvironmentBackgroundType, Geometry, Image as SceneImage, Light, LightType, MaterialType,
+  MetallicRoughnessMaterial, Node, NodeType, Quaternion, RenderingPipelineType, Scene, SpotLight, Vec3, Vec4
+} from '@kit.ArkGraphics3D';
+import { image } from '@kit.ImageKit';
+import { PetEyewear, PetHat, PetSpecies, petBodyMesh } from '../model/PetProfile';
+
+const BODY_NAMES: string[] = ['Body_Orb', 'Body_Pebble', 'Body_Star'];
+const UNIT_SCALE: Vec3 = { x: 1, y: 1, z: 1 };
+
+class StageAnchor {
+  target: PetStageTarget;
+  x: number;
+  y: number;
+  z: number;
+  halfW: number;
+  halfH: number;
+  constructor(target: PetStageTarget, x: number, y: number, z: number, halfW: number, halfH: number) {
+    this.target = target;
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.halfW = halfW;
+    this.halfH = halfH;
+  }
+}
+
+const PICK_ANCHORS: StageAnchor[] = [
+  new StageAnchor('frame', -1.17, 1.2, -.01, .29, .34),
+  new StageAnchor('lamp', -.97, .32, .52, .15, .34),
+  new StageAnchor('plant', .92, .23, -.25, .18, .25),
+  new StageAnchor('vinyl', .81, 1.49, -.79, .23, .20),
+  new StageAnchor('pet', 0, .60, .16, .49, .55)
+];
+
+function impulseNode(target: PetStageTarget): string {
+  if (target === 'lamp') return 'Decor_Lamp';
+  if (target === 'plant') return 'Decor_Plant';
+  return 'Decor_Vinyl';
+}
+
+class NativePose {
+  position: Vec3;
+  scale: Vec3;
+  rotation: Quaternion;
+
+  constructor(node: Node) {
+    const p = node.position;
+    this.position = { x: p.x, y: p.y, z: p.z };
+    const s = node.scale;
+    const q = node.rotation;
+    this.scale = { x: s.x, y: s.y, z: s.z };
+    this.rotation = { x: q.x, y: q.y, z: q.z, w: q.w };
+  }
+}
+
+function linearChannel(value: number): number {
+  const s: number = value / 255;
+  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+function paletteFactor(id: string): Vec4 {
+  const swatch = petStageSwatch(id);
+  const rgb: number = parseInt(swatch.color.slice(1), 16);
+  return { x: linearChannel(rgb >> 16), y: linearChannel((rgb >> 8) & 255), z: linearChannel(rgb & 255), w: 1 };
+}
+
+function lightRotation(pitch: number, yaw: number): Quaternion {
+  const x: number = pitch * Math.PI / 360;
+  const y: number = yaw * Math.PI / 360;
+  return { x: Math.sin(x) * Math.cos(y), y: Math.cos(x) * Math.sin(y),
+    z: -Math.sin(x) * Math.sin(y), w: Math.cos(x) * Math.cos(y) };
+}
+
+@Component
+export struct PetStage3D {
+  @Prop @Watch('syncScene') species: PetSpecies = 'mochi-cat';
+  @Prop @Watch('syncScene') paletteId: string = 'cream-apricot';
+  @Prop @Watch('syncScene') materialId: string = 'clay';
+  @Prop @Watch('syncScene') hat: PetHat = 'none';
+  @Prop @Watch('syncScene') eyewear: PetEyewear = 'none';
+  @Prop @Watch('syncScene') showRoomDetails: boolean = true;
+  @Prop @Watch('onFocusChanged') focus: PetCameraFocus = '';
+  @Prop @Watch('updateFramePhoto') framePhotoUri: string = '';
+  @Prop @Watch('syncScene') showLamp: boolean = true;
+  @Prop @Watch('syncScene') showPlant: boolean = true;
+  @Prop @Watch('syncScene') showVinyl: boolean = true;
+  @Prop @Watch('syncScene') lampOn: boolean = false;
+  @Prop @Watch('syncScene') darkMode: boolean = false;
+  @Prop @Watch('onStageControl') stagePaused: boolean = false;
+  @Prop @Watch('onStageControl') stageFrozen: boolean = false;
+  @Prop @Watch('onOpenChanged') expanded: boolean = false;
+  @Prop originNormX: number = 0.5;
+  @Prop originNormY: number = 0.5;
+  @Prop originScaleRatio: number = 0.31;
+  @Prop homeSize: number = 74;
+  @Prop @Watch('prepareAlbum') albumCoverUris: string[] = [];
+  onSpringProgress: (p: number) => void = () => {};
+  onStageTap: (target: string) => void = () => {};
+
+  @State private renderScene: Scene | null = null;
+  @State private failed: boolean = false;
+  @State private fallbackFrame: image.PixelMap | null = null;
+  @State private fallbackRoom: boolean = false;
+  @State private fallbackUnavailable: boolean = false;
+  private fallbackRenderer: PetSoftware3D | null = null;
+  private fallbackLoading: boolean = false;
+  private fallbackTimer: number = -1;
+  private fallbackDrawing: boolean = false;
+  private fallbackDirty: boolean = false;
+  private fallbackKey: string = '';
+  private fallbackPhotoUri: string = '';
+  private viewportW: number = 0;
+  private viewportH: number = 0;
+  private lightingTimer: number = -1;
+  private nightLevel: number = -1;
+  private roomLightBlend: number = -1;
+  private generation: number = 0;
+  private appeared: boolean = false;
+  private loadStarted: boolean = false;
+  private ownedScene: Scene | null = null;
+  private nodes: Map<string, Node> = new Map();
+  private materials: Set<MetallicRoughnessMaterial> = new Set();
+  private textures: Map<string, SceneImage> = new Map();
+  private materialRequested: Set<string> = new Set();
+  private appliedAppearance: string = '';
+  private appliedSurface: string = '';
+  private appliedFraming: number = -1;
+  private activeShot: PetCameraShot | null = null;
+  private focusFrom: PetCameraShot = petRoomShot('');
+  private focusTo: PetCameraShot = petRoomShot('');
+  private focusSince: number = 0;
+  private frameMaterial: MetallicRoughnessMaterial | null = null;
+  private frameTexture: SceneImage | null = null;
+  private defaultFrameTexture: SceneImage | null = null;
+  private frameTextureUri: string = '';
+  private frameRequest: number = 0;
+  private lampRequested: boolean = false;
+  private loadedAlbum: SceneImage | null = null;
+  private loadedAlbumUri: string = '';
+  private camera: Camera | null = null;
+  private keyLight: Light | null = null;
+  private fillLight: Light | null = null;
+  private lampLight: SpotLight | null = null;
+  private windowGlass: MetallicRoughnessMaterial | null = null;
+  private lampBulb: MetallicRoughnessMaterial | null = null;
+  private albumMaterial: MetallicRoughnessMaterial | undefined;
+  private defaultAlbumArt: SceneImage | null = null;
+  private preparedAlbumUri: string = '';
+  private albumRequest: number = 0;
+  private interactionSession: number = 0;
+  private engine: PetPoseEngine = new PetPoseEngine();
+  private nativeReady: boolean = false;
+  private lastProgress: number = 0;
+  private lastRoomProgress: number = -1;
+  private lastBlink: number = -1;
+  private lastBlinkSkew: number = -1;
+  private lastRigTall: number = -1;
+  private lastRigBase: number = -1;
+  private homeOrigin: Vec3 | undefined;
+  private homeOriginViewport: string = '';
+  private cachedBody: string = 'Body_Orb';
+  private flexHat: Node | undefined;
+  private lastHatFollow: number = 0;
+  private lastRigScale: number = -1;
+  private pose: PetPose = new PetPose();
+  private nativePoses: Map<string, NativePose> = new Map();
+  private cancelReady: () => void = () => {};
+  private albumInFlight: boolean = false;
+  private lastWiggles: Map<PetStageTarget, number> = new Map();
+
+  aboutToAppear(): void {
+    this.failed = false;
+    this.fallbackUnavailable = false;
+    this.appeared = true;
+    this.engine.setOpen(this.expanded);
+    this.onFocusChanged();
+    this.onStageControl();
+  }
+
+  aboutToDisappear(): void {
+    this.appeared = false;
+    this.loadStarted = false;
+    ++this.generation;
+    this.pauseStage();
+    this.releaseScene();
+    clearTimeout(this.fallbackTimer);
+    this.fallbackTimer = -1;
+    this.fallbackLoading = false;
+    this.fallbackDrawing = false;
+    this.fallbackDirty = false;
+    this.fallbackKey = '';
+    this.fallbackPhotoUri = '';
+    this.fallbackRenderer = null;
+    this.fallbackFrame?.release().catch(() => {});
+    this.fallbackFrame = null;
+  }
+
+  private onStageControl(): void {
+    if (!this.isStageActive()) {
+      this.pauseStage();
+      if (this.camera) this.camera.enabled = false;
+      return;
+    }
+    if (this.failed) {
+      this.requestFallback();
+      return;
+    }
+    if (!this.loadStarted) {
+      this.loadStarted = true;
+      if (!canIUse('SystemCapability.ArkUi.Graphics3D')) {
+        this.failed = true;
+        this.requestFallback();
+        return;
+      }
+      this.loadScene(++this.generation);
+    }
+    if (this.camera && !this.camera.enabled) {
+      this.camera.enabled = true;
+      this.syncScene();
+    }
+    if (!this.canAnimate()) this.pauseStage();
+    else this.startMotion();
+  }
+
+  private onOpenChanged(): void {
+    this.interactionSession++;
+    this.engine.setOpen(this.expanded);
+    this.onFocusChanged();
+    if (this.failed) this.requestFallback();
+    this.onStageControl();
+  }
+
+  private isStageActive(): boolean {
+    return this.appeared && !this.stagePaused;
+  }
+
+  private canAnimate(): boolean {
+    return this.isStageActive() && !this.stageFrozen;
+  }
+
+  private pauseStage(): void {
+    this.engine.pause();
+    if (this.lightingTimer >= 0) clearInterval(this.lightingTimer);
+    this.lightingTimer = -1;
+  }
+
+  private startMotion(): void {
+    if (!this.canAnimate() || !this.nativeReady) return;
+    this.engine.start((): void => {
+      if (!this.canAnimate()) return;
+      const flight = this.engine.sampleFlight();
+      if (this.nativeReady) {
+        this.pose = this.engine.sample(this.showVinyl && flight.progress === 1, flight.progress === 1);
+        this.applyNativePose(flight);
+      }
+      if (this.lastProgress !== flight.progress) {
+        this.lastProgress = flight.progress;
+        this.onSpringProgress(flight.progress);
+      }
+    });
+  }
+
+  private notifyNativeReady(): void {
+    this.cancelReady();
+    this.cancelReady = nextPetFrame((): void => {
+      if (!this.appeared || !this.renderScene) return;
+      this.nativeReady = true;
+      if (this.isStageActive()) this.applyNativePose();
+      this.startMotion();
+    });
+  }
+
+  private releaseScene(): void {
+    this.cancelReady();
+    this.nativeReady = false;
+    this.appliedAppearance = '';
+    this.appliedSurface = '';
+    this.appliedFraming = -1;
+    this.activeShot = null;
+    this.frameMaterial = null;
+    this.frameTexture = null;
+    this.defaultFrameTexture = null;
+    this.frameTextureUri = '';
+    ++this.frameRequest;
+    this.lampRequested = false;
+    this.materialRequested.clear();
+    this.loadedAlbum = null;
+    this.loadedAlbumUri = '';
+    this.lastRoomProgress = -1;
+    this.lastBlink = -1;
+    this.lastBlinkSkew = -1;
+    this.lastRigTall = -1;
+    this.lastRigBase = -1;
+    this.homeOrigin=undefined;
+    this.flexHat = undefined;
+    this.lastRigScale = -1;
+    this.nativePoses.clear();
+    this.lastWiggles.clear();
+    this.albumInFlight = false;
+    this.nightLevel = -1;
+    this.roomLightBlend = -1;
+    const scene = this.ownedScene;
+    this.ownedScene = null;
+    this.renderScene = null;
+    this.albumMaterial = undefined;
+    this.defaultAlbumArt = null;
+    this.preparedAlbumUri = '';
+    ++this.albumRequest;
+    this.camera = null;
+    this.keyLight = null;
+    this.fillLight = null;
+    this.lampLight = null;
+    this.lampBulb = null;
+    this.windowGlass = null;
+    this.nodes.clear();
+    this.materials.clear();
+    this.textures.clear();
+    scene?.destroy();
+  }
+
+  private collectNodes(node: Node): void {
+    this.nodes.set(node.name, node);
+    const children = node.children;
+    for (let i: number = 0; i < children.count(); ++i) {
+      const child = children.get(i);
+      if (child) this.collectNodes(child);
+    }
+  }
+
+  private async loadTexture(scene: Scene, id: string, uri: Resource): Promise<void> {
+    try {
+      const image = await scene.getResourceFactory().createImage({ name: 'Xiaotie_' + id, uri: uri });
+      if (this.ownedScene === scene) this.textures.set(id, image);
+      else image.destroy();
+    } catch (_) {
+      // A missing texture should not hide the room or the pet.
+    }
+  }
+
+  private async loadScene(generation: number): Promise<void> {
+    try {
+      const scene = await Scene.load($rawfile('pet3d/xiaotie_space.glb'));
+      if (generation !== this.generation) {
+        scene.destroy();
+        return;
+      }
+      this.ownedScene = scene;
+      for (const clip of scene.animations) {
+        clip.stop();
+        clip.enabled = false;
+      }
+      const root = scene.root;
+      if (!root) throw new Error('Missing native pet scene root');
+      this.collectNodes(root);
+      if (!this.nodes.has('Room_Base') || !this.nodes.has('Pet_Rig') || !this.nodes.has('Body_Orb')) {
+        throw new Error('Incomplete native pet scene');
+      }
+      const rf = scene.getResourceFactory();
+      const embedded = this.nodes.get('Camera_Isometric');
+      if (embedded?.nodeType === NodeType.CAMERA) (embedded as Camera).enabled = false;
+      const camera = await rf.createCamera({ name: 'Xiaotie_StudioCam' });
+      if (this.ownedScene !== scene) return;
+      this.camera = camera;
+      camera.nearPlane = 0.1;
+      camera.farPlane = 30;
+      this.updateFraming();
+      try {
+        // The room uses projected contact masks, not a second shadow pass for every draw.
+        camera.renderingPipeline = RenderingPipelineType.FORWARD;
+        camera.msaa = true;
+      } catch (_) {}
+      camera.clearColor = { r: 0, g: 0, b: 0, a: 0 };
+      try {
+        camera.postProcess = { vignette: { roundness: .5, intensity: 0 }, colorFringe: { intensity: 0 } };
+      } catch (_) {}
+      camera.enabled = this.isStageActive();
+      try {
+        scene.environment.backgroundType = EnvironmentBackgroundType.BACKGROUND_NONE;
+      } catch (_) {}
+
+      const key = await rf.createLight({ name: 'Xiaotie_WarmKey' }, LightType.DIRECTIONAL);
+      if (this.ownedScene !== scene) return;
+      key.rotation = lightRotation(-33, -152);
+      key.color = { r: 1, g: 0.91, b: 0.82, a: 1 };
+      key.enabled = true;
+      key.shadowEnabled = false;
+      this.keyLight = key;
+      const fill = await rf.createLight({ name: 'Xiaotie_Fill' }, LightType.DIRECTIONAL);
+      if (this.ownedScene !== scene) return;
+      fill.rotation = lightRotation(-12, -40);
+      fill.color = { r: 0.86, g: 0.91, b: 1, a: 1 };
+      this.fillLight = fill;
+      fill.enabled = true;
+
+      const glass = this.nodes.get('Window_Pane');
+      if (glass?.nodeType === NodeType.GEOMETRY) {
+        const material = (glass as Geometry).mesh.subMeshes[0]?.material;
+        if (material?.materialType === MaterialType.METALLIC_ROUGHNESS) {
+          this.windowGlass = material as MetallicRoughnessMaterial;
+        }
+      }
+      const lampBulb = this.nodes.get('Lamp_Bulb');
+      if (lampBulb?.nodeType === NodeType.GEOMETRY) {
+        const bulbMaterial = (lampBulb as Geometry).mesh.subMeshes[0]?.material;
+        if (bulbMaterial?.materialType === MaterialType.METALLIC_ROUGHNESS) {
+          this.lampBulb = bulbMaterial as MetallicRoughnessMaterial;
+        }
+      }
+      for (const name of BODY_NAMES) {
+        const body = this.nodes.get(name);
+        if (!body || body.nodeType !== NodeType.GEOMETRY) continue;
+        for (const subMesh of (body as Geometry).mesh.subMeshes) {
+          const material = subMesh.material;
+          if (material.name === 'Mat_PetBody' && material.materialType === MaterialType.METALLIC_ROUGHNESS) {
+            const pbr = material as MetallicRoughnessMaterial;
+            this.materials.add(pbr);
+            const clay = pbr.baseColor.image;
+            const normal = pbr.normal.image;
+            if (clay) this.textures.set('clay', clay);
+            if (normal) this.textures.set('norm-clay', normal);
+          }
+        }
+      }
+
+      const picture = this.nodes.get('Room_FramePhoto');
+      if (picture?.nodeType === NodeType.GEOMETRY) {
+        const material = (picture as Geometry).mesh.subMeshes[0]?.material;
+        if (material?.materialType === MaterialType.METALLIC_ROUGHNESS) {
+          this.frameMaterial = material as MetallicRoughnessMaterial;
+          picture.scale = UNIT_SCALE;
+          this.defaultFrameTexture = this.frameMaterial.baseColor.image;
+        }
+      }
+
+      const album = this.nodes.get('Decor_AlbumFloat');
+      if (album?.nodeType === NodeType.GEOMETRY) {
+        for (const subMesh of (album as Geometry).mesh.subMeshes) {
+          const material = subMesh.material;
+          if (material.name === 'Mat_AlbumArt' && material.materialType === MaterialType.METALLIC_ROUGHNESS) {
+            this.albumMaterial = material as MetallicRoughnessMaterial;
+            const pbr = this.albumMaterial.material;
+            const factor = pbr.factor;
+            pbr.factor = { x: factor.x, y: 0.88, z: 0, w: factor.w };
+            this.defaultAlbumArt = this.albumMaterial.baseColor.image;
+            this.bindAlbumArt(this.defaultAlbumArt);
+            break;
+          }
+        }
+      }
+
+      for (const name of ['Room_Base', 'Pet_Rig', 'Eye_L', 'Eye_R', 'Decor_Lamp', 'Decor_Vinyl', 'Decor_Plant',
+        'Decor_MusicNote', 'Decor_AlbumFloat']) {
+        const node = this.nodes.get(name);
+        if (node) this.nativePoses.set(name, new NativePose(node));
+      }
+      // Set the initial room visibility before binding the scene, including when hidden.
+      this.setVisible('Decor_MusicNote', false);
+      this.setVisible('Decor_AlbumFloat', false);
+      this.syncScene();
+      this.renderScene = scene;
+      this.updateFramePhoto();
+      this.prepareLamp();
+      this.prepareAlbum();
+      this.startMotion();
+    } catch (err) {
+      console.error('[PetStage3D] loadScene failed: ' + String(err));
+      if (generation !== this.generation) return;
+      this.releaseScene();
+      this.failed = true;
+      this.onStageControl();
+    }
+  }
+
+  private requestFallback(): void {
+    if (!this.isStageActive() || this.fallbackUnavailable) return;
+    if (this.fallbackDrawing) {
+      this.fallbackDirty = true;
+      return;
+    }
+    if (this.fallbackTimer >= 0) return;
+    if (!this.fallbackRenderer) {
+      if (!this.fallbackLoading) this.loadFallback();
+      return;
+    }
+    this.fallbackTimer = setTimeout((): void => {
+      this.fallbackTimer = -1;
+      this.drawFallback();
+    }, this.expanded && this.fallbackRoom ? 90 : 16);
+  }
+
+  private async loadFallback(): Promise<void> {
+    const resources = this.getUIContext().getHostContext()?.resourceManager;
+    if (!resources) {
+      this.fallbackUnavailable = true;
+      return;
+    }
+    this.fallbackLoading = true;
+    const generation = this.generation;
+    try {
+      const renderer = await PetSoftware3D.load(resources);
+      if (generation !== this.generation) return;
+      this.fallbackRenderer = renderer;
+      this.requestFallback();
+    } catch (_) {
+      if (generation === this.generation) this.fallbackUnavailable = true;
+    } finally {
+      if (generation === this.generation) this.fallbackLoading = false;
+    }
+  }
+
+  private async drawFallback(): Promise<void> {
+    const renderer = this.fallbackRenderer;
+    if (!renderer || !this.isStageActive() || this.viewportW <= 0 || this.viewportH <= 0) return;
+    const state: PetSoftwareState = {
+      species: this.species, materialId: this.materialId, color: petStageSwatch(this.paletteId).color,
+      hat: this.hat, eyewear: this.eyewear, showLamp: this.showLamp, showPlant: this.showPlant,
+      showVinyl: this.showVinyl, showRoomDetails: this.showRoomDetails, focus: this.focus, lampOn: this.lampOn, darkMode: this.darkMode
+    };
+    const room = this.expanded;
+    const key = [this.species, this.paletteId, this.materialId, this.hat, this.eyewear,
+      room ? [this.viewportW, this.viewportH, this.showLamp, this.showPlant,
+        this.showVinyl, this.showRoomDetails, this.lampOn, this.darkMode, this.focus, this.framePhotoUri].join(':') : 'home'].join(':');
+    if (key === this.fallbackKey && !room) return;
+    this.fallbackDrawing = true;
+    try {
+      if (room && this.fallbackPhotoUri!==this.framePhotoUri) {
+        const uri=this.framePhotoUri;
+        await renderer.setFramePhoto(uri);
+        this.fallbackPhotoUri=uri;
+      }
+      if (this.fallbackRenderer !== renderer || !this.isStageActive() || this.expanded !== room || this.fallbackDirty) return;
+      const previous = this.fallbackFrame;
+      this.fallbackFrame = room ? renderer.render(state, this.engine.sampleFallback(this.showVinyl), this.viewportW, this.viewportH) :
+        renderer.portrait(state, 256).pixelMap;
+      if (previous) setTimeout((): void => { previous.release().catch(() => {}); }, 260);
+      this.onSpringProgress(room ? 1 : 0);
+      this.fallbackRoom = room;
+      this.fallbackKey = key;
+    } catch (_) {
+      if (this.fallbackRenderer === renderer) {
+        this.fallbackUnavailable = true;
+        this.fallbackFrame = null;
+      }
+    } finally {
+      if (this.fallbackRenderer === renderer) {
+        this.fallbackDrawing = false;
+        if (this.fallbackDirty || (this.expanded && !this.fallbackUnavailable)) {
+          this.fallbackDirty = false;
+          this.requestFallback();
+        }
+      }
+    }
+  }
+
+  private setVisible(name: string, visible: boolean): void {
+    const node = this.nodes.get(name);
+    if (node && node.visible !== visible) node.visible = visible;
+  }
+
+  private fitAccessories(body: string): void {
+    // These offsets are the per-form mounting points from the GLB's Pet_Rig extras.
+    const pebble: boolean = body === 'Body_Pebble';
+    const star = body === 'Body_Star';
+    const delta: number = pebble ? -0.1915 : (star ? .10 : 0);
+    for (let side: number = -1; side <= 1; side += 2) {
+      const eye = this.nodes.get(side < 0 ? 'Eye_L' : 'Eye_R');
+      if (!eye) continue;
+      eye.position = { x: side * 0.16, y: 0.077, z: pebble ? 0.435761 : (star ? .437 : 0.483744) };
+      eye.rotation = pebble ? { x: -0.257271, y: side * 0.136616, z: side * 0.036768, w: 0.955927 } :
+        { x: -0.073316, y: side * 0.157093, z: side * 0.011695, w: 0.984789 };
+    }
+    const sprout = this.nodes.get('Hat_Sprout');
+    if (sprout) sprout.position = { x: 0, y: delta, z: 0 };
+    const beret = this.nodes.get('Hat_Beret');
+    if (beret) beret.position = { x: 0.018, y: 0.472 + delta, z: 0 };
+    const crown = this.nodes.get('Hat_Crown');
+    if (crown) crown.position = { x: 0, y: 0.490 + delta, z: 0 };
+    const ribbon = this.nodes.get('Hat_Ribbon');
+    if (ribbon) ribbon.position = { x: 0.18, y: 0.432 + delta, z: 0.17 };
+    const halo = this.nodes.get('Hat_Halo');
+    if (halo) halo.position = { x: 0, y: .59 + delta, z: 0 };
+    const bunny = this.nodes.get('Hat_Bunny');
+    if (bunny) bunny.position = { x: 0, y: .47 + delta, z: .018 };
+    const headphones = this.nodes.get('Hat_Headphones');
+    if (headphones) headphones.scale = { x: pebble ? 1.11 : (star ? 1.16 : 1), y: pebble ? 0.675973 : (star ? 1.17 : 1), z: 1 };
+
+    for (const name of ['Wear_Round', 'Wear_Shades', 'Wear_Stars']) {
+      const node = this.nodes.get(name);
+      if (!node) continue;
+      const cheeks = name === 'Wear_Stars';
+      node.scale = UNIT_SCALE;
+      node.position = { x: 0, y: cheeks ? -0.047 : 0.077,
+        z: cheeks ? 0.449 : (pebble ? 0.485 : (star ? .474 : 0.511)) };
+      node.visible = (name === 'Wear_Round' && this.eyewear === 'round-glasses') ||
+        (name === 'Wear_Shades' && this.eyewear === 'shades') ||
+        (name === 'Wear_Stars' && this.eyewear === 'blush-star');
+    }
+  }
+
+  private loadSurface(scene: Scene, id: string): void {
+    if (this.textures.has(id) || this.materialRequested.has(id)) return;
+    this.materialRequested.add(id);
+    const color: Resource = id === 'felt' ? $rawfile('pet3d/tex_felt.jpg') :
+      (id === 'ceramic' ? $rawfile('pet3d/tex_ceramic.jpg') : $rawfile('pet3d/tex_clay.jpg'));
+    const normal: Resource = id === 'felt' ? $rawfile('pet3d/norm_felt.jpg') :
+      (id === 'ceramic' ? $rawfile('pet3d/norm_ceramic.jpg') : $rawfile('pet3d/norm_clay.jpg'));
+    Promise.all([this.loadTexture(scene, id, color), this.loadTexture(scene, 'norm-' + id, normal)])
+      .then((): void => {
+        if (scene !== this.ownedScene) return;
+        this.materialRequested.delete(id);
+        if (this.materialId === id && this.textures.has(id)) this.syncScene();
+      });
+  }
+
+  private syncScene(): void {
+    if (this.failed) this.requestFallback();
+    const scene = this.ownedScene;
+    if (!this.isStageActive() || !scene) return;
+    const body = petBodyMesh(this.species);
+    const appearance = body + ':' + this.hat + ':' + this.eyewear;
+    if (appearance !== this.appliedAppearance) {
+      this.appliedAppearance = appearance;
+      this.cachedBody = body;
+      this.flexHat=this.nodes.get(petFlexHat(this.hat));
+      this.lastHatFollow=0;
+      for (const name of BODY_NAMES) {
+        const node = this.nodes.get(name);
+        if (node) {
+          node.scale = UNIT_SCALE;
+          node.visible = name === body;
+        }
+      }
+      for (const name of ['Sprout', 'Beret', 'Headphones', 'Crown', 'Ribbon', 'Halo', 'Bunny']) {
+        const node = this.nodes.get('Hat_' + name);
+        if (node) {
+          node.scale = UNIT_SCALE;
+          node.visible = name.toLowerCase() === this.hat;
+        }
+      }
+      this.fitAccessories(body);
+    }
+    this.setVisible('Decor_Lamp', this.showLamp);
+    this.setVisible('Decor_Plant', this.showPlant);
+    this.setVisible('Decor_Vinyl', this.showVinyl);
+    if (!this.showVinyl) {
+      this.setVisible('Decor_MusicNote', false);
+      this.setVisible('Decor_AlbumFloat', false);
+    }
+    this.setVisible('Room_Details', this.showRoomDetails);
+    const contact = this.nodes.get('Shadow_Pet');
+    if (contact) contact.position = { x: 0, y: this.showRoomDetails ? .0305 : .002, z: .12 };
+    this.syncLighting();
+    this.loadSurface(scene, this.materialId);
+    const id = this.textures.has(this.materialId) && !this.materialRequested.has(this.materialId) ? this.materialId : 'clay';
+    const surface = id + ':' + this.paletteId + ':' + (this.textures.has('clay') ? '1' : '0');
+    if (surface !== this.appliedSurface) {
+      this.appliedSurface = surface;
+      const texture = this.textures.get(id);
+      const normal = this.textures.get('norm-' + id) ?? this.textures.get('norm-clay');
+      const factor = paletteFactor(this.paletteId);
+      this.materials.forEach((material: MetallicRoughnessMaterial): void => {
+        const roughness = id === 'felt' ? .93 : (id === 'ceramic' ? .49 : .61);
+        const pbr = material.material;
+        const pbrFactor = pbr.factor;
+        pbr.factor = { x: pbrFactor.x, y: roughness, z: 0, w: pbrFactor.w };
+        const base = material.baseColor;
+        if (texture) base.image = texture;
+        base.factor = factor;
+        if (normal) {
+          const relief = material.normal;
+          relief.image = normal;
+          relief.factor = { x: petNormalScale(id), y: 0, z: 0, w: 0 };
+        }
+      });
+    }
+    if (!this.nativeReady || !this.canAnimate()) this.applyNativePose();
+  }
+
+  private async prepareLamp(): Promise<void> {
+    const scene = this.ownedScene;
+    if (!scene || this.lampRequested) return;
+    this.lampRequested = true;
+    try {
+      const light = await scene.getResourceFactory().createLight({ name: 'Xiaotie_ReadingLamp' }, LightType.SPOT);
+      if (this.ownedScene !== scene) return;
+      this.lampLight = light as SpotLight;
+      light.position = { x: -0.865, y: 0.535, z: 0.54 };
+      light.rotation = lightRotation(-25, -67);
+      light.color = { r: 1, g: 0.69, b: 0.36, a: 1 };
+      light.intensity = 0;
+      light.shadowEnabled = false;
+      this.lampLight.innerAngle = 0.29;
+      this.lampLight.outerAngle = 0.94;
+      this.applyLighting(Math.max(0, this.nightLevel));
+      if (this.isStageActive()) scene.renderFrame?.();
+    } catch (_) {
+      // The switch still controls the bulb and ambient lighting on older runtimes.
+    }
+  }
+
+  private syncLighting(): void {
+    if (this.lightingTimer >= 0) clearInterval(this.lightingTimer);
+    this.lightingTimer = -1;
+    const target = this.darkMode ? 1 : 0;
+    if (this.stageFrozen || this.nightLevel < 0 || this.nightLevel === target) {
+      this.applyLighting(target);
+      return;
+    }
+    const start = this.nightLevel;
+    const since = Date.now();
+    this.lightingTimer = setInterval((): void => {
+      const t = Math.min(1, (Date.now() - since) / 260);
+      this.applyLighting(start + (target - start) * t * t * (3 - 2 * t));
+      if (t === 1) {
+        clearInterval(this.lightingTimer);
+        this.lightingTimer = -1;
+      }
+    }, 16);
+  }
+
+  private applyLighting(night: number): void {
+    this.nightLevel = night;
+    const blend = Math.max(0, this.roomLightBlend);
+    const light = this.showLamp && this.lampOn;
+    const day = (1-night)*blend;
+    const evening = night*blend;
+    const lit = light ? evening : 0;
+    this.setVisible('Baked_Daylight', blend > .80 && this.showRoomDetails && night < .5);
+    this.setVisible('Baked_LampPool', blend > .80 && light && night >= .5);
+    this.setVisible('Night_PhotoLight', blend > .80 && this.showRoomDetails && night >= .5);
+    this.setVisible('Night_RecordLight', blend > .80 && this.showVinyl && night >= .5);
+    if (this.windowGlass) {
+      this.windowGlass.baseColor.factor = { x: 1 - .87 * night, y: 1 - .82 * night, z: 1 - .73 * night, w: 1 };
+      this.windowGlass.emissive.factor = { x: .21*day, y: .20*day, z: .18*day, w: 1 };
+    }
+    const scene = this.ownedScene;
+    if (scene) {
+      try {
+        scene.environment.indirectDiffuseFactor = { x: .63*(1-blend)+.39*day+.045*evening+.12*lit,
+          y: .65*(1-blend)+.40*day+.051*evening+.08*lit,
+          z: .71*(1-blend)+.42*day+.070*evening+.035*lit, w: 1 };
+        scene.environment.indirectSpecularFactor = { x: .41-.21*day-.33*evening, y: .44-.23*day-.36*evening,
+          z: .47-.25*day-.39*evening, w: 1 };
+      } catch (_) {}
+    }
+    if (this.lampLight) {
+      this.lampLight.enabled = light && blend > .06;
+      this.lampLight.intensity = light ? .53 * day + 4.1 * evening : 0;
+    }
+    if (this.lampBulb) this.lampBulb.emissive.factor = light ? { x: blend, y: .61*blend, z: .26*blend, w: 1 } :
+      { x: 0, y: 0, z: 0, w: 1 };
+    if (this.keyLight) {
+      const window = this.showRoomDetails ? day : .25*day;
+      // The rim and cheek highlight come from the same side as the floor gobo.
+      this.keyLight.rotation = lightRotation(-29 + 4*blend, 31 - 131*blend);
+      this.keyLight.intensity = (1.55-.26*night)*(1-blend) + 4.55*window;
+      this.keyLight.color = { r: 1-.17*night*(1-blend), g: .94-.07*night*(1-blend), b: .82+.18*night*(1-blend), a: 1 };
+    }
+    if (this.fillLight) {
+      this.fillLight.enabled = blend > .01;
+      this.fillLight.color = { r: 1, g: .84-.14*night, b: .64-.21*night, a: 1 };
+      this.fillLight.intensity = .62*day + .14*lit;
+    }
+  }
+
+  private onFocusChanged(): void {
+    this.focusFrom = this.sampleFocus();
+    this.focusTo = petRoomShot(this.expanded ? this.focus : '');
+    this.focusSince = Date.now();
+    if (this.failed) this.requestFallback();
+  }
+
+  private sampleFocus(): PetCameraShot {
+    const t = easePose((Date.now() - this.focusSince) / PET_CAMERA_DURATION);
+    return mixPetShot(this.focusFrom, this.focusTo, t);
+  }
+
+  private updateFraming(blend: number = this.engine.sampleFlight().rigBlend): void {
+    const camera = this.camera;
+    if (!camera) return;
+    const aspect = this.viewportW > 0 && this.viewportH > 0 ? this.viewportW / this.viewportH : 1;
+    const shot = mixPetShot(petHomeShot(), this.sampleFocus(), blend);
+    if (shot !== this.activeShot) {
+      this.activeShot = shot;
+      const eye = shot.eye();
+      camera.position = { x: eye[0], y: eye[1], z: eye[2] };
+      camera.rotation = this.asQuaternion(poseRotation(shot.pitch, shot.yaw, 0));
+    }
+    const fov = 2 * Math.atan(Math.tan(shot.halfFov) / Math.min(1, aspect));
+    if (fov !== this.appliedFraming) {
+      this.appliedFraming = fov;
+      camera.fov = fov;
+    }
+  }
+
+  private async updateFramePhoto(): Promise<void> {
+    if (this.failed) {
+      this.requestFallback();
+      return;
+    }
+    const scene = this.ownedScene;
+    const material = this.frameMaterial;
+    const uri = this.framePhotoUri;
+    if (!scene || !material || uri === this.frameTextureUri) return;
+    const request = ++this.frameRequest;
+    let texture: SceneImage | null = null;
+    if (uri) {
+      try {
+        texture = await scene.getResourceFactory().createImage({name: 'Xiaotie_FramedPhoto_' + request, uri: uri});
+      } catch (_) {
+        // Keep the original print if the selected file can no longer be decoded.
+      }
+    }
+    if (this.ownedScene !== scene || request !== this.frameRequest || uri !== this.framePhotoUri) {
+      texture?.destroy();
+      return;
+    }
+    material.baseColor.image = texture ?? this.defaultFrameTexture;
+    material.baseColor.factor = { x: 1, y: 1, z: 1, w: 1 };
+    this.frameTexture?.destroy();
+    this.frameTexture = texture;
+    this.frameTextureUri = uri;
+    if (this.isStageActive()) scene.renderFrame?.();
+  }
+
+  private unprojectOrigin(camera: Camera, rest: Vec3): Vec3 {
+    const aspect = this.viewportW > 0 && this.viewportH > 0 ? this.viewportW / this.viewportH : 1;
+    const tanHalf = Math.tan(camera.fov / 2);
+    const eye = camera.position;
+    const shot = this.activeShot ?? petHomeShot();
+    const sinYaw = Math.sin(shot.yaw), cosYaw = Math.cos(shot.yaw);
+    const sinPitch = Math.sin(shot.pitch), cosPitch = Math.cos(shot.pitch);
+    // Camera backward, right and up axes; intersect the screen ray with the
+    // camera-facing plane through the authored Pet_Rig pivot.
+    const bx = sinYaw * cosPitch, by = -sinPitch, bz = cosYaw * cosPitch;
+    const depth = (eye.x - rest.x) * bx + (eye.y - rest.y) * by + (eye.z - rest.z) * bz;
+    const x = (2 * this.originNormX - 1) * aspect * tanHalf * depth;
+    const y = (1 - 2 * this.originNormY) * tanHalf * depth;
+    return {
+      x: eye.x - depth * bx + x * cosYaw + y * sinYaw * sinPitch,
+      y: eye.y - depth * by + y * cosPitch,
+      z: eye.z - depth * bz - x * sinYaw + y * cosYaw * sinPitch
+    };
+  }
+
+  private applyNativePose(flight: PetFlight = this.engine.sampleFlight()): void {
+    this.updateFraming(flight.rigBlend);
+    const lightBlend = Math.round(easePose((flight.progress-.15)/.76)*16)/16;
+    if (lightBlend !== this.roomLightBlend) {
+      this.roomLightBlend = lightBlend;
+      this.applyLighting(Math.max(0,this.nightLevel));
+    }
+
+    const p = this.pose;
+    const rig = this.nodes.get('Pet_Rig');
+    const base = this.nativePoses.get('Pet_Rig');
+    if (rig && base) {
+      const rest = base.position;
+      const blend = flight.rigBlend;
+      const camera = this.camera;
+      let origin=rest;
+      if (blend<1 && camera) {
+        if (blend===0 && this.activeShot===petHomeShot()) {
+          const viewport=this.viewportW+':'+this.viewportH+':'+this.originNormX+':'+this.originNormY;
+          if (!this.homeOrigin || viewport!==this.homeOriginViewport) {
+            this.homeOrigin=this.unprojectOrigin(camera,rest);
+            this.homeOriginViewport=viewport;
+          }
+          origin=this.homeOrigin;
+        } else origin=this.unprojectOrigin(camera,rest);
+      }
+      const idleBlend = 0.25 + 0.75 * blend;
+      // Arc above the widening floor during the retained gallery-to-room flight.
+      const lift = .73 * Math.sin(Math.PI * blend);
+      const facing = 1 - blend;
+      const bank = Math.sin(Math.PI * blend);
+      let homeYaw = CAMERA_YAW;
+      if (facing > .0001 && camera) {
+        const aspect = this.viewportW > 0 && this.viewportH > 0 ? this.viewportW / this.viewportH : 1;
+        homeYaw += Math.atan2((1 - 2*this.originNormX)*aspect*Math.tan(camera.fov/2), 1);
+      }
+      const q=poseRotation(CAMERA_PITCH*.72*facing + p.pitch*blend, homeYaw*facing + p.yaw*idleBlend,
+        .08*facing + p.roll*idleBlend + .09*bank);
+      const shape=p.stretch*blend;
+      const wide=Math.round((1-.48*shape)*1000)/1000;
+      const tall=Math.round((1+shape)*1000)/1000;
+      const desired=rest.y-.034+p.y+shape*.53;
+      const ground=blend>0?petGroundY(this.cachedBody,q,desired,this.showRoomDetails,wide,tall):desired;
+      rig.position = {
+        x: origin.x+(rest.x-origin.x)*blend+p.x*idleBlend,
+        y: origin.y+(ground-origin.y)*blend+p.y*.25*facing+lift,
+        z: origin.z+(rest.z-origin.z)*blend
+      };
+      const scale=this.originScaleRatio+(1-this.originScaleRatio)*blend;
+      if (this.lastRigBase!==scale || this.lastRigScale!==wide || this.lastRigTall!==tall) {
+        this.lastRigScale=wide; this.lastRigTall=tall; this.lastRigBase=scale;
+        rig.scale={x:base.scale.x*scale*wide,y:base.scale.y*scale*tall,z:base.scale.z*scale*wide};
+      }
+      rig.rotation=this.asQuaternion(q);
+      const follow=Math.round(p.follow*blend*500)/500;
+      if (this.flexHat && follow!==this.lastHatFollow) {
+        this.lastHatFollow=follow;
+        this.flexHat.rotation=this.asQuaternion(poseRotation(0,0,follow));
+      }
+    }
+    const room = this.nodes.get('Room_Base');
+    const roomBase = this.nativePoses.get('Room_Base');
+    if (room && roomBase && this.lastRoomProgress !== flight.progress) {
+      this.lastRoomProgress = flight.progress;
+      if (room.visible !== flight.roomVisible) room.visible = flight.roomVisible;
+      if (flight.roomVisible) {
+        const scale = flight.roomScale, s = roomBase.scale, r = roomBase.position;
+        room.scale = { x: s.x * scale, y: s.y * scale, z: s.z * scale };
+        room.position = { x: r.x, y: r.y + flight.roomLift, z: r.z };
+      }
+    }
+    if (this.lastBlink !== p.blink || this.lastBlinkSkew!==p.blinkSkew) {
+      this.lastBlink = p.blink;
+      this.lastBlinkSkew=p.blinkSkew;
+      this.applyBlink('Eye_L',Math.max(.08,p.blink*(1-p.blinkSkew)));
+      this.applyBlink('Eye_R',p.blink);
+    }
+    if (!flight.roomVisible && !this.albumInFlight) {
+      if (this.isStageActive()) this.ownedScene?.renderFrame?.();
+      return;
+    }
+    const vinyl = this.showVinyl ? p.vinyl : 0;
+    if (vinyl > 0 || this.albumInFlight) {
+      this.applyVinylProp('Decor_MusicNote', vinyl, 0, p.noteBob, 0);
+      this.applyVinylProp('Decor_AlbumFloat', vinyl, -0.45 * vinyl, p.albumBob, 0.65 * vinyl);
+    }
+    if (vinyl > 0 && !this.albumInFlight) {
+      const cover = this.loadedAlbumUri === this.preparedAlbumUri ? this.loadedAlbum : null;
+      this.bindAlbumArt(cover ?? this.defaultAlbumArt);
+      if (!this.preparedAlbumUri) this.prepareAlbum();
+    } else if (vinyl === 0 && this.albumInFlight) {
+      this.albumInFlight = false;
+      this.bindAlbumArt(this.defaultAlbumArt);
+      this.prepareAlbum();
+    }
+    this.albumInFlight = vinyl > 0;
+    this.applyWiggle('lamp', p.lamp);
+    this.applyWiggle('plant', p.plant);
+    this.applyWiggle('vinyl', p.record);
+    this.ownedScene?.renderFrame?.();
+  }
+
+  private asQuaternion(q: number[]): Quaternion {
+    return { x: q[0], y: q[1], z: q[2], w: q[3] };
+  }
+
+  private applyBlink(name: string, blink: number): void {
+    const node = this.nodes.get(name), base = this.nativePoses.get(name)?.scale;
+    if (node && base) node.scale = { x: base.x, y: base.y * blink, z: base.z };
+  }
+
+  private applyVinylProp(name: string, scale: number, x: number, y: number, z: number): void {
+    const node = this.nodes.get(name), base = this.nativePoses.get(name)?.position;
+    if (!node || !base) return;
+    const visible = scale > 0.001;
+    if (node.visible !== visible) node.visible = visible;
+    if (!visible) return;
+    node.scale = { x: scale, y: scale, z: scale };
+    node.position = { x: base.x + x, y: base.y + y, z: base.z + z };
+    if (name === 'Decor_AlbumFloat') node.rotation = this.asQuaternion(poseRotation(0, 0.34 * scale, -0.14 * scale));
+  }
+
+  private applyWiggle(target: PetStageTarget, wiggle: number): void {
+    if ((this.lastWiggles.get(target) ?? 0) === wiggle) return;
+    this.lastWiggles.set(target, wiggle);
+    const name = impulseNode(target);
+    const node = this.nodes.get(name), base = this.nativePoses.get(name);
+    if (!node || !base) return;
+    const impulse = petImpulse(target, wiggle);
+    node.scale = { x: base.scale.x * impulse.xz, y: base.scale.y * impulse.y, z: base.scale.z * impulse.xz };
+    const q = base.rotation, a = Math.sin(impulse.roll / 2), b = Math.cos(impulse.roll / 2);
+    node.rotation = { x: q.x * b + q.y * a, y: q.y * b - q.x * a, z: q.z * b + q.w * a, w: q.w * b - q.z * a };
+  }
+
+  private targetVisible(target: PetStageTarget): boolean {
+    if (target === 'lamp') return this.showLamp;
+    if (target === 'vinyl') return this.showVinyl;
+    if (target === 'plant') return this.showPlant;
+    if (target === 'frame') return this.showRoomDetails;
+    return true;
+  }
+
+  private fallbackHit(x: number, y: number): PetStageTarget {
+    const camera = this.camera;
+    const shot = this.activeShot;
+    if (!camera || !shot) return 'room';
+    const eye = camera.position;
+    const sy = Math.sin(shot.yaw), cy = Math.cos(shot.yaw);
+    const sp = Math.sin(shot.pitch), cp = Math.cos(shot.pitch);
+    const tan = Math.tan(camera.fov / 2);
+    const aspect = this.viewportW / this.viewportH;
+    for (const anchor of PICK_ANCHORS) {
+      if (!this.targetVisible(anchor.target)) continue;
+      const dx = anchor.x - eye.x, dy = anchor.y - eye.y, dz = anchor.z - eye.z;
+      const depth = -(dx * sy * cp - dy * sp + dz * cy * cp);
+      if (depth <= .1) continue;
+      const h = depth * tan;
+      const ax = .5 + (dx * cy - dz * sy) / (2 * h * aspect);
+      const ay = .5 - (dx * sy * sp + dy * cp + dz * cy * sp) / (2 * h);
+      if (Math.abs(x - ax) <= anchor.halfW / (2 * h * aspect) &&
+        Math.abs(y - ay) <= anchor.halfH / (2 * h)) return anchor.target;
+    }
+    return 'room';
+  }
+
+  private async handleTap(event: ClickEvent): Promise<void> {
+    if (!this.expanded || !this.canAnimate() || this.viewportW <= 0 || this.viewportH <= 0) return;
+    const x = Math.max(0, Math.min(1, event.x / this.viewportW));
+    const y = Math.max(0, Math.min(1, event.y / this.viewportH));
+    if (this.failed && this.fallbackRenderer && this.fallbackRoom) {
+      this.onStageTap(this.fallbackRenderer.hitTest(x, y, this.viewportW, this.viewportH));
+      return;
+    }
+    if (!this.renderScene || this.lastProgress < 0.85) return;
+    const generation = this.generation;
+    const interaction = this.interactionSession;
+    let target: PetStageTarget = 'room';
+    const camera = this.camera;
+    if (camera) {
+      try {
+        const hits = await camera.raycast({ x: x, y: y }, {});
+        if (!this.expanded || !this.canAnimate() || generation !== this.generation || interaction !== this.interactionSession || camera !== this.camera) return;
+        for (const hit of hits) {
+          let node: Node | null = hit.node;
+          let visible = true;
+          let candidate: PetStageTarget = 'room';
+          while (node) {
+            if (!node.visible) {
+              visible = false;
+              break;
+            }
+            if (candidate === 'room') candidate = petStageTarget(node.name);
+            node = node.parent;
+          }
+          if (!visible || !this.targetVisible(candidate)) continue;
+          target = candidate;
+          break;
+        }
+      } catch (_) {
+        // Keep the stage interactive on runtimes without raycast support.
+      }
+      if (!this.expanded || !this.canAnimate() || generation !== this.generation || interaction !== this.interactionSession || camera !== this.camera) return;
+      if (target === 'room') target = this.fallbackHit(x, y);
+    }
+    if (target === 'pet') this.react();
+    else this.engine.tap(target);
+    this.onStageTap(target);
+  }
+
+  private lastReaction: PetReaction = 'groove';
+
+  private react(): void {
+    const reactions: PetReaction[] = ['spin', 'shy', 'groove'];
+    const choices = reactions.filter((kind: PetReaction): boolean => kind !== this.lastReaction);
+    this.lastReaction = choices[Math.floor(Math.random() * choices.length)];
+    this.engine.react(this.lastReaction);
+  }
+
+  private prepareAlbum(): void {
+    const scene = this.ownedScene;
+    if (!this.expanded || !this.isStageActive() || !scene || !this.albumMaterial || this.albumCoverUris.length === 0 || this.albumInFlight) return;
+    const idx = Math.floor(Math.random() * this.albumCoverUris.length);
+    const uri = this.albumCoverUris[idx];
+    this.preparedAlbumUri = uri;
+    const request = ++this.albumRequest;
+    if (uri && uri !== this.loadedAlbumUri) this.loadAlbum(scene, idx, uri, request);
+  }
+
+  private async loadAlbum(scene: Scene, idx: number, uri: string, request: number): Promise<void> {
+    try {
+      const rf = scene.getResourceFactory();
+      const cover = await rf.createImage({ name: 'Xiaotie_Album_' + idx, uri: uri });
+      if (!cover) return;
+      if (this.ownedScene !== scene || !this.isStageActive() || request !== this.albumRequest) {
+        cover.destroy();
+        return;
+      }
+      this.loadedAlbum?.destroy();
+      this.loadedAlbum = cover;
+      this.loadedAlbumUri = uri;
+      // Slow loads must not replace a sleeve the user is already looking at.
+      if (request === this.albumRequest && this.albumInFlight &&
+        this.pose.vinyl < 0.05 && this.albumCoverUris.includes(uri) && this.albumMaterial) {
+        this.bindAlbumArt(cover);
+      }
+    } catch (_) {
+      // An unreadable URI leaves the embedded sleeve artwork in place.
+    }
+  }
+
+  private bindAlbumArt(cover: SceneImage | null): void {
+    if (!this.albumMaterial) return;
+    const base = this.albumMaterial.baseColor;
+    base.image = cover;
+    base.factor = { x: ALBUM_ART_FACTOR, y: ALBUM_ART_FACTOR, z: ALBUM_ART_FACTOR, w: 1 };
+  }
+
+  build() {
+    Stack() {
+      if (this.renderScene) {
+        Component3D({ scene: this.renderScene, modelType: ModelType.TEXTURE })
+          .renderWidth('76%').renderHeight('76%')
+          .width('100%').height('100%').hitTestBehavior(HitTestMode.None)
+          .onAppear((): void => this.notifyNativeReady())
+      } else if (this.fallbackFrame) {
+        if (this.fallbackRoom) {
+          Image(this.fallbackFrame).objectFit(ImageFit.Contain).interpolation(ImageInterpolation.High)
+            .width('100%').height('100%').hitTestBehavior(HitTestMode.None)
+            .transition(TransitionEffect.OPACITY.animation({ duration: 150, curve: Curve.EaseOut }))
+        } else {
+          Image(this.fallbackFrame).objectFit(ImageFit.Contain).interpolation(ImageInterpolation.High)
+            .width(this.homeSize).height(this.homeSize)
+            .position({ x: this.originNormX * this.viewportW - this.homeSize / 2,
+              y: this.originNormY * this.viewportH - this.homeSize / 2 })
+            .hitTestBehavior(HitTestMode.None)
+        }
+      } else if (this.expanded && this.fallbackUnavailable) {
+        Text('暂时无法打开小贴空间').fontSize(13).fontColor(this.darkMode ? '#A8ADB5' : '#666B73')
+      } else if (this.expanded) {
+        Column({ space: 10 }) {
+          LoadingProgress().width(24).height(24).color('#A19584')
+          Text('正在布置小贴空间…').fontSize(13).fontColor(this.darkMode ? '#A8ADB5' : '#666B73')
+        }
+      }
+      // No gesture node is registered over the gallery while the room is closed.
+      if (this.expanded && (this.renderScene || (this.fallbackRoom && this.fallbackFrame))) {
+        Column()
+          .width('100%').height('100%')
+          .hitTestBehavior(HitTestMode.Block)
+          .accessibilityLevel('no')
+          .onClick((event: ClickEvent): void => { this.handleTap(event); })
+      }
+    }
+    .width('100%').height('100%')
+    .onAreaChange((_old: Area, area: Area): void => {
+      this.viewportW = Number(area.width);
+      this.viewportH = Number(area.height);
+      if (this.isStageActive()) {
+        this.updateFraming();
+        this.applyNativePose();
+        if (this.failed) this.requestFallback();
+      }
+    })
+    .hitTestBehavior(this.expanded ? HitTestMode.Default : HitTestMode.None)
+    .accessibilityLevel(this.expanded ? 'auto' : 'no-hide-descendants')
+  }
+}

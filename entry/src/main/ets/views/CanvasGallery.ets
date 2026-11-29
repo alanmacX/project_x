@@ -1,3 +1,4 @@
+import { SecondaryMenu } from './SecondaryMenu';
 import { PREVIEW_RENDER_FINGERPRINT } from '../model/PreviewDesignContract';
 import { capabilityRenderTick } from '../model/CapabilityClock';
 import { sceneRect } from '../model/SceneLayout';
@@ -16,7 +17,7 @@ import { CanvasEntry } from '../model/CanvasLibrary';
 import { FridgeState, FridgeCard, BOARD_W, BOARD_H } from '../model/CardSchema';
 import { GalleryAnchor, GalleryController, GalleryItem, GalleryPlacement, galleryLayout, galleryPlacementKey, galleryPreviewSize } from '../model/CanvasGallery';
 import { AppDesign } from '../model/AppDesign';
-import { immersiveChrome, chromeMaterial, sheetMaterial, sheetBackground, menuMaterial, menuBackground } from '../model/ChromeMaterial';
+import { chromeMaterial, sheetBackground, menuBackground } from '../model/ChromeMaterial';
 import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
 import { storageSnapshot } from '../model/StorageSnapshot';
 import { depthRenderCards } from '../model/DepthComposition';
@@ -56,6 +57,7 @@ export struct CanvasGallery {
   onShare: (id: string) => void = () => {};
   onDelete: (id: string) => void = () => {};
   onImport: () => void = () => {};
+  onOpenMaterialLibrary: () => void = () => {};
   onRecovery: () => void = () => {};
   onExportBackup: () => void = () => {};
   onImportBackup: () => void = () => {};
@@ -90,6 +92,11 @@ export struct CanvasGallery {
   private warmRequests:Map<string,number>=new Map();
   private documentRequests:Map<string,number>=new Map();
   private sourceCache:WeakMap<FridgeState,string>=new WeakMap();
+  private layoutItems:GalleryItem[]|undefined;
+  private layoutRects:Record<string,number[]>|undefined;
+  private layoutKey:string='';
+  private layoutEntries:GalleryPlacement[]=[];
+  private layoutExtent:number=0;
   private scroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
@@ -101,7 +108,7 @@ export struct CanvasGallery {
     this.controller.aspect=(dimension:string,fallback:number):number=>{const rect=this.widgetRects[dimension];return rect&&rect[0]>0&&rect[1]>0?rect[0]/rect[1]:fallback;};
     this.controller.dismiss=()=>{if(!this.splitOpen)return false;this.setSplitOpen(false);return true;};
     this.controller.cancelWarmPreviews=()=>this.warmingIds.clear();
-    this.controller.warmPreview=(id:string)=>{this.warmPreview(id).catch(()=>{});};
+    this.controller.warmPreview=(id:string):Promise<void>=>this.warmPreview(id).catch(()=>{});
     this.controller.prepare=async(id:string)=>{await this.prepareReturn(id);};
     this.controller.previewReady=(id:string):boolean=>this.isPreviewReady(id);
     this.controller.preview=(id:string):string=>this.items.find((item:GalleryItem)=>item.id===id)?.preview??'';
@@ -140,7 +147,7 @@ export struct CanvasGallery {
     else this.previewWorkChanged();
   }
   private async warmPreview(id:string):Promise<void> {
-    if(!this.alive||!this.warmAllowed||this.pageVisible||this.busy)return;
+    if(!this.alive||this.busy||(this.pageVisible?this.previewsPaused:!this.warmAllowed))return;
     const request=(this.warmRequests.get(id)??0)+1;this.warmRequests.set(id,request);this.warmingIds.add(id);
     try {
       await this.prepareReturn(id);
@@ -175,6 +182,15 @@ export struct CanvasGallery {
       if(rect.size.width>0){this.sizeMenuX=ui.px2vp(rect.windowOffset.x+rect.size.width);this.sizeMenuY=ui.px2vp(rect.windowOffset.y+rect.size.height)+4;}
     }catch(_){}
     this.sizeMenuOpen=true;
+  }
+  private toolsChoices(): MenuElement[] {
+    return [
+      { value: '恢复作品', action: () => { this.toolsOpen = false; this.onRecovery(); } },
+      { value: '导出备份', action: () => { this.toolsOpen = false; this.onExportBackup(); } },
+      { value: '导入备份', action: () => { this.toolsOpen = false; this.onImportBackup(); } },
+      { value: '创作 Skill · Gitee', action: () => { this.toolsOpen = false; this.onSkill('https://gitee.com/alanmac/fridge-signing-system'); } },
+      { value: '创作 Skill · GitHub', action: () => { this.toolsOpen = false; this.onSkill('https://github.com/alanmacX/fridge-creating-skill'); } }
+    ];
   }
   private sizeChoices(): MenuElement[] {
     return CREATION_DIMENSIONS.map((dimension:string):MenuElement=>({value:dimension.replace('*','×')+' 画布',action:()=>this.startCreating(dimension)}));
@@ -249,11 +265,12 @@ export struct CanvasGallery {
     const state=await this.onLoad(id);
     if(!this.alive||generation!==this.generation||this.documentRequests.get(id)!==request)return;
     this.previewTick=Math.floor(Date.now()/60000)*60000;this.documents.set(id,state);
-    if(previous.loaded&&!previous.failed&&previous.dimension===state.canvasDimension&&previous.aspect===state.canvasAspect)return;
+    const isEmpty=Array.isArray(state.cards)&&state.cards.every((card:FridgeCard):boolean=>card.hidden);
+    if(previous.loaded&&!previous.failed&&previous.dimension===state.canvasDimension&&previous.aspect===state.canvasAspect&&(previous.empty===undefined||previous.empty===isEmpty))return;
     this.items=this.items.map((item:GalleryItem):GalleryItem=>{
       if(item.id!==id)return item;
       const next=new GalleryItem();next.id=item.id;next.name=item.name;next.dimension=state.canvasDimension;next.aspect=state.canvasAspect;
-      next.loaded=true;next.preview=item.preview;next.previewSource=item.previewSource;return next;
+      next.loaded=true;next.empty=isEmpty;next.preview=item.preview;next.previewSource=item.previewSource;return next;
     });
   }
   private async loadItems(refreshId:string=''): Promise<void> {
@@ -263,7 +280,7 @@ export struct CanvasGallery {
     this.items=this.entries.map((entry:CanvasEntry):GalleryItem=>{
       const old=previous.get(entry.id),cached=rememberedGalleryPreview(cacheDir,entry.id),item=new GalleryItem();
       item.id=entry.id;item.name=entry.name;item.dimension=old?.dimension??cached?.dimension??'';item.aspect=old?.aspect??cached?.aspect??1;
-      item.preview=old?.preview||cached?.path||'';item.previewSource=old?.previewSource||cached?.source||'';item.loaded=old?.loaded??false;return item;
+      item.preview=old?.preview||cached?.path||'';item.previewSource=old?.previewSource||cached?.source||'';item.loaded=old?.loaded??false;item.empty=old?.empty??cached?.empty??false;return item;
     });
     const ids=new Set(this.entries.map((entry:CanvasEntry)=>entry.id));
     this.documents.forEach((_:FridgeState,id:string)=>{if(!ids.has(id))this.documents.delete(id);});
@@ -274,7 +291,7 @@ export struct CanvasGallery {
       this.items=this.items.map((item:GalleryItem):GalleryItem=>{
         if(item.id!==entry.id||item.preview)return item;
         const next=new GalleryItem();next.id=item.id;next.name=item.name;next.dimension=cached.dimension;next.aspect=cached.aspect;
-        next.preview=cached.path;next.previewSource=cached.source;return next;
+        next.preview=cached.path;next.previewSource=cached.source;next.empty=cached.empty===true;return next;
       });
     }));
     if(!this.alive||generation!==this.generation)return;
@@ -287,10 +304,11 @@ export struct CanvasGallery {
         const state=await this.onLoad(entry.id);
         if(!this.alive||generation!==this.generation||this.documentRequests.get(entry.id)!==request)return;
         this.documents.set(entry.id,state);
+        const isEmpty=Array.isArray(state.cards)&&state.cards.every((card:FridgeCard):boolean=>card.hidden);
         this.items=this.items.map((old:GalleryItem):GalleryItem=>{
           if(old.id!==entry.id)return old;
           const item=new GalleryItem();item.id=old.id;item.name=old.name;item.dimension=state.canvasDimension;item.aspect=state.canvasAspect;
-          item.loaded=true;item.preview=old.preview;item.previewSource=old.previewSource;return item;
+          item.loaded=true;item.empty=isEmpty;item.preview=old.preview;item.previewSource=old.previewSource;return item;
         });
         // Navigation waits for metadata only. Decode/snapshot visible items once the transition settles.
         if(this.visibleIds.has(entry.id))this.requestPreview(entry.id);
@@ -299,7 +317,7 @@ export struct CanvasGallery {
         this.items=this.items.map((item:GalleryItem):GalleryItem=>{
           if(item.id!==entry.id)return item;
           const failed=new GalleryItem();failed.id=item.id;failed.name=item.name;failed.dimension=item.dimension;failed.aspect=item.aspect;
-          failed.preview=item.preview;failed.previewSource=item.previewSource;failed.failed=true;return failed;
+          failed.preview=item.preview;failed.previewSource=item.previewSource;failed.empty=item.empty;failed.failed=true;return failed;
         });
       }
     }));
@@ -341,21 +359,21 @@ export struct CanvasGallery {
         if(!this.previewWorkAllowed(force?id:'')||generation!==this.generation){fileIo.unlink(path).catch(()=>{});return;}
         if(this.previewSource(this.documents.get(id)??state)!==source){fileIo.unlink(path).catch(()=>{});retry=true;return;}
         const cached=new GalleryThumbnail();cached.source=source;cached.path='file://'+path;
-        cached.dimension=state.canvasDimension;cached.aspect=state.canvasAspect;cached.rects=this.widgetRects;
+        cached.dimension=state.canvasDimension;cached.aspect=state.canvasAspect;cached.empty=Array.isArray(state.cards)&&state.cards.every((card:FridgeCard):boolean=>card.hidden);cached.rects=this.widgetRects;
         await saveGalleryPreview(context.cacheDir,id,cached);
         if(!this.previewWorkAllowed(force?id:'')||generation!==this.generation)return;
         if(this.previewSource(this.documents.get(id)??state)!==source){retry=true;return;}
         this.items=this.items.map((value:GalleryItem):GalleryItem=>{
           if(value.id!==id)return value;
           const next=new GalleryItem();next.id=value.id;next.name=value.name;next.dimension=value.dimension;next.aspect=value.aspect;
-          next.loaded=true;next.preview=cached.path;next.previewSource=source;return next;
+          next.loaded=true;next.empty=cached.empty;next.preview=cached.path;next.previewSource=source;return next;
         });
       }catch(_){
         // Keep the last good image while an updated disposable preview is unavailable.
         if(this.alive&&generation===this.generation)this.items=this.items.map((value:GalleryItem):GalleryItem=>{
           if(value.id!==id||value.preview)return value;
           const failed=new GalleryItem();failed.id=value.id;failed.name=value.name;failed.dimension=value.dimension;failed.aspect=value.aspect;
-          failed.loaded=true;failed.failed=true;return failed;
+          failed.loaded=true;failed.empty=value.empty;failed.failed=true;return failed;
         });
       }finally{this.pendingIds.delete(id);if(retry&&this.previewWorkAllowed(force?id:''))this.requestPreview(id,force);}
     });
@@ -366,7 +384,7 @@ export struct CanvasGallery {
     this.items = this.items.map((value: GalleryItem): GalleryItem => {
       if (value.id !== id) return value;
       const next = new GalleryItem(); next.id = value.id; next.name = value.name; next.dimension = value.dimension;
-      next.aspect = value.aspect; next.loaded = value.loaded; next.failed = true; return next;
+      next.aspect = value.aspect; next.loaded = value.loaded; next.empty = value.empty; next.failed = true; return next;
     });
     const dir=this.getUIContext().getHostContext()?.cacheDir??'';
     removeGalleryPreview(dir,id).catch(()=>{});
@@ -374,16 +392,12 @@ export struct CanvasGallery {
   private previewFrameCorner(state:FridgeState):number{
     const rect=galleryPreviewSize(state.canvasDimension,state.canvasAspect,this.contentWidth(),this.widgetRects);return widgetFrameMetrics(rect[0],rect[1]).cornerPercent;
   }
-  private previewRadius(state:FridgeState):number{
-    const rect=galleryPreviewSize(state.canvasDimension,state.canvasAspect,this.contentWidth(),this.widgetRects);
-    return widgetFrameMetrics(rect[0],rect[1]).radius*BOARD_W/rect[0];
-  }
   private previewAspect(state:FridgeState):number {
     const rect=galleryPreviewSize(state.canvasDimension,state.canvasAspect,this.contentWidth(),this.widgetRects);return rect[0]/rect[1];
   }
   private previewSource(state:FridgeState):string {
     let source=this.sourceCache.get(state);if(source===undefined){source=storageSnapshot(state);this.sourceCache.set(state,source);}
-    return 'v13-template-native-snapshot:'+PREVIEW_RENDER_FINGERPRINT+':'+source+':hostAspect='+this.previewAspect(state)+':corner='+this.previewFrameCorner(state)+':ticks='+state.cards.map((card:FridgeCard)=>capabilityRenderTick(card.capability,this.previewTick)).join(',');
+    return 'v14-template-native-snapshot:'+PREVIEW_RENDER_FINGERPRINT+':'+source+':hostAspect='+this.previewAspect(state)+':corner='+this.previewFrameCorner(state)+':ticks='+state.cards.map((card:FridgeCard)=>capabilityRenderTick(card.capability,this.previewTick)).join(',');
   }
   private artworkCards(state: FridgeState): FridgeCard[] {
     return depthRenderCards(state.cards.filter((card: FridgeCard) => !card.hidden).map((card: FridgeCard) => cardRenderSnapshot(card)))
@@ -401,10 +415,19 @@ export struct CanvasGallery {
       if (state.background.frameStyle !== 'none') {
         CanvasFrame({ snapshot:true, material: state.background.frameMaterial, style: state.background.frameStyle, cornerPercent: this.previewFrameCorner(state) }).width('100%').height('100%').zIndex(100000)
       }
-    }.width(BOARD_W).height(BOARD_W / this.previewAspect(state)).borderRadius(this.previewRadius(state)).clip(true)
+    }.width(BOARD_W).height(BOARD_W / this.previewAspect(state)).clip(true)
   }
-  private placements():GalleryPlacement[]{return galleryLayout(this.items,this.filter,this.contentWidth(),this.widgetRects,this.renameId);}
-  private layoutHeight():number{return Math.max(0,...this.placements().map((entry:GalleryPlacement)=>entry.y+entry.h));}
+  private placements():GalleryPlacement[]{
+    const width=this.contentWidth(),key=width+':'+this.filter+':'+this.renameId;
+    if(this.layoutItems!==this.items||this.layoutRects!==this.widgetRects||this.layoutKey!==key){
+      this.layoutItems=this.items;this.layoutRects=this.widgetRects;this.layoutKey=key;
+      this.layoutEntries=galleryLayout(this.items,this.filter,width,this.widgetRects,this.renameId);
+      this.layoutExtent=0;
+      for(const entry of this.layoutEntries)this.layoutExtent=Math.max(this.layoutExtent,entry.y+entry.h);
+    }
+    return this.layoutEntries;
+  }
+  private layoutHeight():number{this.placements();return this.layoutExtent;}
   private contentWidth(): number { return Math.min(1120, this.viewportWidth - (this.viewportWidth >= 720 ? 48 : 32)); }
   private tileWidth(item:GalleryItem):number {return galleryPreviewSize(item.dimension,item.aspect,this.contentWidth(),this.widgetRects)[0];}
   private previewHeight(item: GalleryItem, wide: boolean): number { return galleryPreviewSize(item.dimension,item.aspect,this.contentWidth(),this.widgetRects)[1]; }
@@ -422,9 +445,14 @@ export struct CanvasGallery {
     this.items = this.items.map((value: GalleryItem): GalleryItem => {
       if (value.id !== item.id) return value;
       const next = new GalleryItem(); next.id = value.id; next.name = this.renameName.trim(); next.dimension = value.dimension;
-      next.aspect = value.aspect; next.preview = value.preview; next.previewSource = value.previewSource; next.loaded = value.loaded; next.failed = value.failed; return next;
+      next.aspect = value.aspect; next.preview = value.preview; next.previewSource = value.previewSource; next.loaded = value.loaded; next.empty = value.empty; next.failed = value.failed; return next;
     });
     this.renameId = '';
+  }
+  private isTileEmpty(item: GalleryItem): boolean {
+    const doc = this.documents.get(item.id);
+    if (doc) return doc.cards.every((card: FridgeCard): boolean => card.hidden);
+    return item.empty === true;
   }
   @Builder
   tile(item: GalleryItem, wide: boolean) {
@@ -438,9 +466,21 @@ export struct CanvasGallery {
               if(item.failed){Text('预览暂不可用').fontSize(12).fontColor(AppDesign.muted(this.appDark))}
             }
           }
+          if (this.isTileEmpty(item) && (item.preview || item.loaded)) {
+            Column({ space: 6 }) {
+              Row({ space: 4 }) {
+                SymbolGlyph($r('sys.symbol.plus')).fontSize(13).fontColor([AppDesign.muted(this.appDark)])
+                Text('空画布').fontSize(12).fontWeight(FontWeight.Medium).fontColor(AppDesign.muted(this.appDark))
+              }
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .borderRadius(16)
+              .backgroundColor(this.appDark ? '#B825231F' : '#CCF6F2E9')
+              .border({ width: 0.5, color: AppDesign.border(this.appDark) })
+            }.hitTestBehavior(HitTestMode.None)
+          }
         }.width('100%').height(this.previewHeight(item, wide)).backgroundColor(Color.Transparent).clip(true)
           .opacity(this.heroId===item.id ? .001 : 1)
-      }.id('canvasPreview_'+item.id).width('100%').height(this.previewHeight(item, wide)).padding(0).borderRadius(widgetFrameMetrics(this.tileWidth(item),this.previewHeight(item,wide)).radius).clip(true).border({width:0.5,color:this.appDark?'#20FFFFFF':'#12000000'}).shadow({radius:18,color:this.appDark?'#36000000':'#10000000',offsetY:6}).backgroundColor(AppDesign.surface(this.appDark))
+      }.id('canvasPreview_'+item.id).width('100%').height(this.previewHeight(item, wide)).padding(0).borderRadius(widgetFrameMetrics(this.tileWidth(item),this.previewHeight(item,wide)).radius).clip(true).border({width:this.appDark?0.5:1,color:this.appDark?'#24FFFFFF':AppDesign.border(false)}).shadow({radius:18,color:this.appDark?'#36000000':'#12000000',offsetY:6}).backgroundColor(AppDesign.surface(this.appDark))
         .accessibilityText('打开画布 ' + item.name).onClick(() => { if(!this.busy){this.controller.anchor(item.id,false);this.onOpen(item.id);} })
         .onVisibleAreaChange([0], (visible: boolean) => { if (visible) { this.visibleIds.add(item.id); this.prepareReturn(item.id).then(()=>this.requestPreview(item.id)).catch(()=>{}); } else this.visibleIds.delete(item.id); })
       if (this.renameId === item.id) {
@@ -464,11 +504,16 @@ export struct CanvasGallery {
           Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
             SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(20).fontColor([AppDesign.muted(this.appDark)]).hitTestBehavior(HitTestMode.None)
           }.id('shareCanvas_' + item.id).width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.busy).accessibilityText(item.name + '的更多操作')
-            .bindMenu(this.menu(item), { systemMaterial: menuMaterial(this.appDark), backgroundColor: menuBackground(this.appDark) })
+            .bindMenu(this.secondaryMenu(this.menu(item)), { backgroundColor: menuBackground(this.appDark), backgroundBlurStyle: BlurStyle.NONE })
         }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 2, right: 2, top: 4 })
       }
     }.width(this.tileWidth(item)).alignItems(HorizontalAlign.Start)
   }
+  @Builder
+  private secondaryMenu(items: MenuElement[]) {
+    SecondaryMenu(items, this.appDark)
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       // Native background sampling must remain in window coordinates: never cache or transform this root.
@@ -483,7 +528,7 @@ export struct CanvasGallery {
               ForEach(['', '4*4', '2*4', '2*2'], (dimension: string) => {
                 Button(dimension ? dimension.replace('*', '×') : '全部', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
                   .height(44).padding({ left: 18, right: 18 }).fontSize(14)
-                  .backgroundColor(AppDesign.choice(this.appDark, this.filter === dimension)).fontColor(AppDesign.choiceText(this.appDark, this.filter === dimension))
+                  .backgroundColor(this.filter === dimension ? AppDesign.selected(this.appDark) : AppDesign.surface(this.appDark)).fontColor(AppDesign.choiceText(this.appDark, this.filter === dimension))
                   .onClick(() => this.filter = dimension)
               }, (dimension: string) => dimension || 'all')
             }
@@ -497,9 +542,15 @@ export struct CanvasGallery {
             Column({ space: 12 }) {
               Text(this.filter ? '还没有这个尺寸的画布' : '从第一张画布开始').fontSize(18).fontColor(AppDesign.text(this.appDark))
               Text(this.filter ? '可以先查看全部作品' : '添加照片、文字或卡片').fontSize(14).fontColor(AppDesign.muted(this.appDark))
+              if (this.filter !== '') {
+                Button('查看全部', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(44).padding({ left: 20, right: 20 }).fontSize(14)
+                  .fontColor(AppDesign.onSelected(this.appDark)).backgroundColor(AppDesign.selected(this.appDark))
+                  .onClick(() => this.filter = '')
+              }
             }.width('100%').padding({ top: 64, bottom: 64 })
           }
-        }.width(this.contentWidth()).padding({ top: 76 + this.safeTop, bottom: this.safeBottom + 104 }).alignItems(HorizontalAlign.Start)
+        }.width(this.contentWidth()).padding({ top: 76 + this.safeTop, bottom: this.safeBottom + 166 }).alignItems(HorizontalAlign.Start)
       }.width('100%').height('100%')
         .onDidScroll(()=>{if(this.pageVisible)this.visibleAnchors.clear();})
         .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP])
@@ -507,11 +558,9 @@ export struct CanvasGallery {
       }.titleMode(HdsNavigationTitleMode.MINI)
         .titleBar({ enableComponentSafeArea: true, avoidLayoutSafeArea: true, content: {
           title: { mainTitle: '我的画布', subTitle: this.entries.length + ' 张画布' },
-          menu: { maxCount: 3, value: [
+          menu: { maxCount: 2, value: [
             { content: { icon: new SymbolGlyphModifier($r('sys.symbol.square_and_arrow_down')).fontSize(22).fontColor([AppDesign.text(this.appDark)]),
               label: '导入作品', type: IconStyleMode.NORMAL, isEnabled: !this.busy, action: () => this.onImport() } },
-            { content: { icon: new SymbolGlyphModifier($r('sys.symbol.plus')).fontSize(22).fontColor([AppDesign.text(this.appDark)]),
-              label: '新建画布', componentId:'galleryAddCanvas', type: IconStyleMode.NORMAL, isEnabled: !this.busy, action: () => this.openSizeMenu() } },
             { content: { label: '更多', type: TextStyleMode.NORMAL, isEnabled: !this.busy, action: () => this.toolsOpen = true } }
           ] }
         }, style: navigationChrome(this.appDark, true) })
@@ -523,22 +572,14 @@ export struct CanvasGallery {
         .hideTitleBar(false).visibility(this.chromeVisible?Visibility.Visible:Visibility.Hidden)
         .hitTestBehavior(HitTestMode.Transparent).clip(false).backgroundColor(Color.Transparent)
       Column().width(1).height(1).position({ x: this.viewportWidth - 24, y: this.safeTop + 60 }).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-        .bindMenu(this.toolsOpen, [
-          { value: '恢复作品', action: () => { this.toolsOpen = false; this.onRecovery(); } },
-          { value: '导出备份', action: () => { this.toolsOpen = false; this.onExportBackup(); } },
-          { value: '导入备份', action: () => { this.toolsOpen = false; this.onImportBackup(); } },
-          { value: '创作 Skill · Gitee', action: () => { this.toolsOpen = false; this.onSkill('https://gitee.com/alanmac/fridge-signing-system'); } },
-          { value: '创作 Skill · GitHub', action: () => { this.toolsOpen = false; this.onSkill('https://github.com/alanmacX/fridge-creating-skill'); } }],
-          { systemMaterial: menuMaterial(this.appDark), backgroundColor: menuBackground(this.appDark), onDisappear: () => this.toolsOpen = false })
+        .bindMenu(this.toolsOpen, this.secondaryMenu(this.toolsChoices()),
+          { backgroundColor: menuBackground(this.appDark), backgroundBlurStyle: BlurStyle.NONE, onDisappear: () => this.toolsOpen = false })
       Column().width(1).height(1).position({x:this.sizeMenuX,y:this.sizeMenuY}).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-        .bindMenu(this.sizeMenuOpen,this.sizeChoices(),{placement:Placement.BottomRight,systemMaterial:menuMaterial(this.appDark),backgroundColor:menuBackground(this.appDark),onDisappear:()=>this.sizeMenuOpen=false})
-      Column().width('100%').height(this.safeBottom+92)
-        .linearGradient({angle:180,colors:[['#00000000',0],[this.appDark?'#BD101113':'#BDFFFFFF',0.62],[AppDesign.background(this.appDark),1]]})
-        .opacity(this.pageVisible?1:0).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+        .bindMenu(this.sizeMenuOpen,this.secondaryMenu(this.sizeChoices()),{placement:Placement.BottomRight,backgroundColor:menuBackground(this.appDark),backgroundBlurStyle:BlurStyle.NONE,onDisappear:()=>this.sizeMenuOpen=false})
       this.splitCreationButton()
     }.width('100%').height('100%').backgroundColor(Color.Transparent)
       .bindSheet($$this.creating,this.creationSheet,{height:SheetSize.FIT_CONTENT,preferType:this.viewportWidth>=600?SheetType.CENTER:SheetType.BOTTOM,
         width:Math.min(480,this.viewportWidth),keyboardAvoidMode:SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,showClose:false,dragBar:true,
-        backgroundColor:sheetBackground(this.appDark),systemMaterial:sheetMaterial(this.appDark),onDisappear:()=>this.creating=false})
+        backgroundColor:sheetBackground(this.appDark),onDisappear:()=>this.creating=false})
   }
 }

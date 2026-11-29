@@ -10,11 +10,18 @@ import { contourPath } from './ContourPath';
 import { subjectSurfaceFactor } from './CanvasLayout';
 import { cardEdgeColor, CARD_SIDE, CARD_CAST_RADIUS, CARD_CAST_Y, CARD_CAST_COLOR, CARD_CONTACT_RADIUS, CARD_CONTACT_Y, CARD_CONTACT_COLOR } from './CardDepth';
 
+const MAX_READY_DEPTH_ENTRIES: number = 64;
 const ready = new Map<string,string>();
 function key(card: FridgeCard, scale: number): string {
   return [card.cutout,card.subjectVersion,card.w,card.h,scale,card.subjectPhoto,card.material,card.paper,true].join(':');
 }
-export function subjectDepthImage(card: FridgeCard, scale: number): string { return card.shape==='subject' && card.subjectBorder ? ready.get(key(card,scale)) ?? '' : ''; }
+export function subjectDepthImage(card: FridgeCard, scale: number): string {
+  if (card.shape !== 'subject' || !card.subjectBorder) return '';
+  const k = key(card, scale), hit = ready.get(k);
+  if (!hit) return '';
+  ready.delete(k); ready.set(k, hit);
+  return hit;
+}
 @Concurrent
 export async function bakeSubjectDepth(json:string, cacheDir:string, density:number, retainedJson:string='[]'):Promise<string> {
   const inputs=JSON.parse(json) as DepthInput[],result:Record<string,string>={};
@@ -73,7 +80,12 @@ export async function prepareSubjectDepth(cards:FridgeCard[],scale:number,cacheD
   if(!inputs.length)return;
   try {
     const json=await taskpool.execute(new taskpool.Task(bakeSubjectDepth,JSON.stringify(inputs),cacheDir,density,JSON.stringify(Array.from(ready.values())))) as string;
-    const entries=JSON.parse(json) as Record<string,string>;for(const k of Object.keys(entries))ready.set(k,entries[k]);
+    const entries=JSON.parse(json) as Record<string,string>;
+    for(const k of Object.keys(entries)){
+      if(ready.has(k))ready.delete(k);
+      else if(ready.size>=MAX_READY_DEPTH_ENTRIES)ready.delete(ready.keys().next().value as string);
+      ready.set(k,entries[k]);
+    }
   } catch(_) {} // Fall back to the existing vector surface if a disposable cache fails.
 }
 

@@ -5,7 +5,7 @@ import { TimetableDialog } from './TimetableDialog';
 import { mondayDate } from '../model/WakeUpImport';
 import { CalendarRulesDialog } from './CalendarRulesDialog';
 import { CapBlock, CourseItem, AgendaItem } from '../model/CardSchema';
-import { eventWhen } from '../model/CapabilityData';
+import { timeText } from '../model/CapabilityData';
 import { readCapability, hasWholeCalendarAccess } from '../model/CapabilityService';
 import { importScheduleFile } from '../model/ScheduleFiles';
 import { AppDesign } from '../model/AppDesign';
@@ -21,6 +21,7 @@ export struct CapabilitySettings {
   @Prop @Watch('inputChanged') cardId:string='';
   @Prop appDark:boolean=false;
   @Prop section:string='all';
+  @Prop isTemplate:boolean=false;
   @Prop tick:number=0;
   @Prop useMaterialLibrary:boolean=false;
   onChooseAlbum:()=>void=()=>{};
@@ -32,6 +33,8 @@ export struct CapabilitySettings {
   @State busy:boolean=false;
   @State wholeCalendarAccess:boolean=false;
   @State message:string='';
+  @State quickAgendaTitle:string='';
+  @State quickAgendaTime:string='15:00';
   private dialog:CustomDialogController|null=null;
   private alive:boolean=true;
   private generation:number=0;
@@ -44,7 +47,7 @@ export struct CapabilitySettings {
     this.alive=true;this.inputChanged();const context=this.getUIContext().getHostContext();
     if(context)hasWholeCalendarAccess(context).then((available:boolean)=>{if(this.alive)this.wholeCalendarAccess=available;}).catch(()=>{});
   }
-  aboutToDisappear():void {this.alive=false;this.generation++;this.dialog?.close();}
+  aboutToDisappear():void {this.alive=false;this.generation++;this.dialog?.close();this.dialog=null;}
   private text():string{return AppDesign.text(this.appDark);}
   private control():string{return AppDesign.control(this.appDark);}
   private copy():CapBlock {return JSON.parse(JSON.stringify(this.cap)) as CapBlock;}
@@ -61,15 +64,59 @@ export struct CapabilitySettings {
       if(result.refreshState==='failed')this.message=result.desc??'系统日历尚未授权';else this.onUpdate(id,result);
     }finally{if(token===this.generation)this.busy=false;}
   }
+  private pickAgendaTime():void {
+    const parts=this.quickAgendaTime.split(':'),hh=Number(parts[0]??15),mm=Number(parts[1]??0);
+    const sel=new Date();sel.setHours(Number.isFinite(hh)?hh:15,Number.isFinite(mm)?mm:0,0,0);
+    this.getUIContext().showTimePickerDialog({
+      selected: sel,
+      useMilitaryTime: true,
+      onAccept: (res: TimePickerResult) => {
+        if (res.hour !== undefined && res.minute !== undefined) {
+          this.quickAgendaTime = ('0' + res.hour).slice(-2) + ':' + ('0' + res.minute).slice(-2);
+        }
+      }
+    });
+  }
+  private addQuickAgenda():void {
+    const trimmed = this.quickAgendaTitle.trim();
+    if (!trimmed) { this.message = '请输入待办或日程标题'; return; }
+    const next = this.copy();
+    const parts = this.quickAgendaTime.split(':');
+    const now = new Date();
+    const startDt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(parts[0] ?? 15), Number(parts[1] ?? 0), 0, 0);
+    const startMs = startDt.getTime();
+    const item: AgendaItem = {
+      id: 'manual_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      title: trimmed.slice(0, 80),
+      start: startMs,
+      end: startMs + 3600000,
+      location: '',
+      allDay: false
+    };
+    const existing = (next.events ?? []).slice();
+    existing.push(item);
+    existing.sort((a: AgendaItem, b: AgendaItem): number => a.start - b.start);
+    next.events = existing.slice(0, 64);
+    next.agendaSource = 'imported';
+    next.calendarOffset = 0;
+    this.quickAgendaTitle = '';
+    this.change(next);
+  }
+  private removeAgendaItem(itemId: string):void {
+    const next = this.copy();
+    next.events = (next.events ?? []).filter((e: AgendaItem): boolean => e.id !== itemId);
+    next.calendarOffset = 0;
+    this.change(next);
+  }
   private editCourse(course?:CourseItem):void {
     const id=this.cardId;
-    this.dialog=new CustomDialogController({builder:CourseEditor({course:course??{id:'',name:'',room:'',day:1,start:'08:00',end:'09:40',firstWeek:1,lastWeek:16,parity:0},appDark:this.appDark,onDelete:()=>{if(!this.alive||this.cardId!==id||!course)return;const next=this.copy();next.courses=(next.courses??[]).filter((c)=>c.id!==course.id);next.courseChanges=(next.courseChanges??[]).filter((c)=>c.courseId!==course.id);this.change(next);},onSave:(value:CourseItem)=>{
+    this.dialog=new CustomDialogController({builder:CourseEditor({course:course??{id:'',name:'',room:'',day:1,start:'08:00',end:'09:40',firstWeek:1,lastWeek:16,parity:0},appDark:this.appDark,onClose:()=>{this.dialog?.close();},onDelete:()=>{if(!this.alive||this.cardId!==id||!course)return;const next=this.copy();next.courses=(next.courses??[]).filter((c)=>c.id!==course.id);next.courseChanges=(next.courseChanges??[]).filter((c)=>c.courseId!==course.id);this.change(next);},onSave:(value:CourseItem)=>{
       if(!this.alive||this.cardId!==id)return;const next=this.copy(),courses=(next.courses??[]).filter((c)=>c.id!==value.id);courses.push(value);next.courses=courses;this.change(next);
     }}),customStyle:true,openAnimation:settingsDialogOpen(),closeAnimation:settingsDialogClose(),alignment:DialogAlignment.Center,autoCancel:true});this.dialog.open();
   }
   private calendarRules():void {
     const id=this.cardId;
-    this.dialog=new CustomDialogController({builder:CalendarRulesDialog({cap:this.copy(),appDark:this.appDark,onSave:(cap:CapBlock)=>{
+    this.dialog=new CustomDialogController({builder:CalendarRulesDialog({cap:this.copy(),appDark:this.appDark,onClose:()=>{this.dialog?.close();},onSave:(cap:CapBlock)=>{
       if(this.alive&&this.cardId===id&&this.cap.k==='timetable')this.change(cap);
     }}),customStyle:true,openAnimation:settingsDialogOpen(),closeAnimation:settingsDialogClose(),autoCancel:true});this.dialog.open();
   }
@@ -101,45 +148,107 @@ export struct CapabilitySettings {
   }
   private showTimetable():void {
     const id=this.cardId;
-    this.dialog=new CustomDialogController({builder:TimetableDialog({cap:this.copy(),appDark:this.appDark,onCourse:(c:CourseItem)=>{
+    const ownerDialog=new CustomDialogController({builder:TimetableDialog({cap:this.copy(),appDark:this.appDark,onClose:()=>{ownerDialog.close();},onCourse:(c:CourseItem)=>{
       if(this.alive&&this.cardId===id)this.editCourse(c);
-    }}),customStyle:true,openAnimation:settingsDialogOpen(),closeAnimation:settingsDialogClose(),autoCancel:true});this.dialog.open();
+    }}),customStyle:true,openAnimation:settingsDialogOpen(),closeAnimation:settingsDialogClose(),autoCancel:true});
+    this.dialog=ownerDialog;this.dialog.open();
   }
   build() {
     Column({space:12}) {
       if(this.cap.k==='album') {AlbumSettings({useMaterialLibrary:this.useMaterialLibrary,onChooseAlbum:this.onChooseAlbum,section:this.section,showPresentation:false,tick:this.tick,cap:this.cap,cardId:this.cardId,appDark:this.appDark,onUpdate:this.onUpdate})}
       if(this.cap.k==='battery') {
-
         SettingsAction({label:this.busy?'更新中':'更新电量',onPress:()=>this.refresh(),appDark:this.appDark,isEnabled:!this.busy,fillWidth:true})
       }
       if(this.cap.k==='agenda') {
-        if(this.wholeCalendarAccess) {SettingsAction({label:'读取系统日历',onPress:()=>this.readSystemAgenda(),appDark:this.appDark,isEnabled:!this.busy,fillWidth:true})}
-        SettingsAction({label:'导入日历文件 .ics',onPress:()=>this.importSchedule(),appDark:this.appDark,isEnabled:!this.busy,fillWidth:true})
-        if(this.cap.agendaSource==='imported'){Text('日历文件修改后，需重新导入').fontSize(12).fontColor(AppDesign.muted(this.appDark)).width('100%')}
+        Text('快捷添加今日事项').fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppDesign.muted(this.appDark)).width('100%')
+        Row({ space: 8 }) {
+          Button(this.quickAgendaTime, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .height(44)
+            .padding({ left: 14, right: 14 })
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.text())
+            .backgroundColor(this.control())
+            .onClick(() => this.pickAgendaTime())
+          TextInput({ text: this.quickAgendaTitle, placeholder: '输入待办或日程…' })
+            .height(44)
+            .borderRadius(14)
+            .fontSize(14)
+            .fontColor(this.text())
+            .placeholderColor(AppDesign.muted(this.appDark))
+            .backgroundColor(this.control())
+            .layoutWeight(1)
+            .onChange((v: string) => { this.quickAgendaTitle = v; })
+            .onSubmit(() => this.addQuickAgenda())
+          Button('添加', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED })
+            .height(44)
+            .padding({ left: 14, right: 14 })
+            .fontSize(13)
+            .fontColor(AppDesign.onSelected(this.appDark))
+            .backgroundColor(AppDesign.selected(this.appDark))
+            .onClick(() => this.addQuickAgenda())
+        }.width('100%')
+
+        if ((this.cap.events ?? []).length > 0) {
+          Column({ space: 8 }) {
+            ForEach((this.cap.events ?? []).slice(0, 8), (ev: AgendaItem) => {
+              Row({ space: 10 }) {
+                Text(ev.allDay ? '全天' : timeText(ev.start))
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(AppDesign.muted(this.appDark))
+                  .width(46)
+                Text(ev.title)
+                  .fontSize(14)
+                  .fontColor(this.text())
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
+                Button('移除', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(30)
+                  .padding({ left: 10, right: 10 })
+                  .fontSize(12)
+                  .fontColor(AppDesign.muted(this.appDark))
+                  .backgroundColor(this.control())
+                  .onClick(() => this.removeAgendaItem(ev.id))
+              }.width('100%')
+            }, (ev: AgendaItem): string => ev.id)
+          }.width('100%').padding({ top: 4, bottom: 4 })
+        }
+
+        Row({ space: 8 }) {
+          if (this.wholeCalendarAccess) {
+            Button('同步系统日历', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+              .height(42).layoutWeight(1).fontSize(13).fontColor(this.text()).backgroundColor(this.control())
+              .enabled(!this.busy).onClick(() => this.readSystemAgenda())
+          }
+          Button('导入 .ics 日历', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .height(42).layoutWeight(1).fontSize(13).fontColor(this.text()).backgroundColor(this.control())
+            .enabled(!this.busy).onClick(() => this.importSchedule())
+        }.width('100%')
       }
       if(this.cap.k==='timetable') {
-        if(this.section==='all'||this.section==='display') {
-
-        Text('卡片展示').fontSize(13).fontColor(AppDesign.muted(this.appDark)).width('100%')
-        SettingsSegmented({labels:['下一课','每日概览'],selectedIndex:this.cap.timetableMode==='day'?1:0,appDark:this.appDark,
-          onSelect:(index:number)=>{const next=this.copy();next.timetableMode=index===1?'day':'next';this.change(next);}})
-
+        if(!this.isTemplate&&(this.section==='all'||this.section==='display')) {
+          Text('卡片展示').fontSize(13).fontColor(AppDesign.muted(this.appDark)).width('100%')
+          SettingsSegmented({labels:['下一课','每日概览'],selectedIndex:this.cap.timetableMode==='day'?1:0,appDark:this.appDark,
+            onSelect:(index:number)=>{const next=this.copy();next.timetableMode=index===1?'day':'next';this.change(next);}})
         }
         if(this.section==='all'||this.section==='courses') {
-        Row() {
-          Text('学期课表').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.text()).layoutWeight(1)
-          Button('添加课程',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL}).height(44).fontSize(13).fontColor(this.text()).backgroundColor(this.control()).onClick(()=>this.editCourse())
-        }.width('100%')
-        SettingsAction({label:'使用已保存课表',onPress:()=>this.onReuseTimetable(this.cardId),appDark:this.appDark,isEnabled:!this.busy,fillWidth:true})
-        SettingsAction({label:'查看周课表 · '+(this.cap.courses??[]).length+' 条安排',onPress:()=>this.showTimetable(),appDark:this.appDark,isEnabled:!this.busy,fillWidth:true})
-        Row({space:8}) {
-          Button('导入课程',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL}).height(44).layoutWeight(1).fontSize(14).fontColor(this.text()).backgroundColor(this.control()).onClick(()=>this.importTimetable())
-          if(this.section==='all') {Button('假期与调课',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL}).height(44).layoutWeight(1).fontSize(14).fontColor(this.text()).backgroundColor(this.control()).onClick(()=>this.calendarRules())}
-        }.width('100%')
+          Row() {
+            Text('学期课表').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.text()).layoutWeight(1)
+            Button('添加课程',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL}).height(40).fontSize(13).fontColor(this.text()).backgroundColor(this.control()).onClick(()=>this.editCourse())
+          }.width('100%')
+          Row({space:8}) {
+            Button('导入教务/WakeUp',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL}).height(44).layoutWeight(1).fontSize(13).fontColor(AppDesign.onSelected(this.appDark)).backgroundColor(AppDesign.selected(this.appDark)).onClick(()=>this.importTimetable())
+            Button('使用已存课表',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL}).height(44).layoutWeight(1).fontSize(13).fontColor(this.text()).backgroundColor(this.control()).enabled(!this.busy).onClick(()=>this.onReuseTimetable(this.cardId))
+          }.width('100%')
+          SettingsAction({label:'查看周课表 · '+(this.cap.courses??[]).length+' 条安排',onPress:()=>this.showTimetable(),appDark:this.appDark,isEnabled:!this.busy,fillWidth:true})
         }
         if(this.section==='all'||this.section==='calendar') {
-        SettingsAction({label:'假期与调课',onPress:()=>this.calendarRules(),appDark:this.appDark,isEnabled:!this.busy,fillWidth:true})
-        SettingsAction({label:'第一周周一  '+(this.cap.semester??'选择开学日期'),onPress:()=>this.semesterDate(),appDark:this.appDark,isEnabled:!this.busy,fillWidth:true})
+          Row({space:8}) {
+            Button('开学周：'+(this.cap.semester??'选择日期'),{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL}).height(42).layoutWeight(1).fontSize(13).fontColor(this.text()).backgroundColor(this.control()).enabled(!this.busy).onClick(()=>this.semesterDate())
+            Button('假期与调课',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL}).height(42).padding({left:16,right:16}).fontSize(13).fontColor(this.text()).backgroundColor(this.control()).enabled(!this.busy).onClick(()=>this.calendarRules())
+          }.width('100%')
         }
       }
       if(this.message || this.cap.refreshState==='failed') {Text(this.message||this.cap.desc||'更新失败，显示上次数据').fontSize(12).fontColor(AppDesign.muted(this.appDark)).width('100%')}

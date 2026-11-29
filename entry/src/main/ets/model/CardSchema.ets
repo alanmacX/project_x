@@ -1,4 +1,5 @@
 import { enforceSingleTemplateFill } from './TemplateFillPolicy';
+import { PetPlacement, normalizePetPlacement } from './PetProfile';
 import { unifyTemplateGroups } from './TemplateGroupMigration';
 import { compositionSlot } from './CompositionCatalog';
 import { CardTemplate, normalizeCardTemplate } from './CardTemplate';
@@ -29,7 +30,7 @@ export class CapType {
 }
 export const CAPABILITIES: string[] = ['clock', 'date', 'calendar', 'countdown', 'anniversary', 'dayprogress', 'yearprogress', 'battery', 'agenda', 'timetable', 'worldclock', 'lunar', 'album'];
 export interface AlbumCover {
-  id:string; cover:string; background:string; title:string; artist:string;
+  id:string; cover:string; background:string; title:string; artist:string; tint?:string;
 }
 export interface CapBlock {
   k: string;
@@ -58,6 +59,12 @@ export interface CapBlock {
   city?: string;
   zone?: string; // IANA time zone; system rules include daylight-saving time
   calendarOffset?: number;
+  bezelMinutes?: number;
+  bezelProgress?: number;
+  bezelRound?: number;
+  bezelLaps?: number[];
+  ritualDates?: string[];
+  ritualStampedAt?: string;
   updatedAt?: number;
   attemptedAt?: number;
   refreshState?: string;
@@ -204,6 +211,7 @@ export class FridgeState {
   door: DoorState = new DoorState();
   maxZ: number = 10;
   cards: FridgeCard[] = [];
+  pet?: PetPlacement;
 }
 export function typeLabel(k: string): string {
   const index = CAPABILITIES.indexOf(k);
@@ -288,6 +296,7 @@ export function normalizeState(raw: FridgeState): FridgeState {
   state.sceneLayouts=normalizeSceneLayouts(raw.sceneLayouts);state.sceneRules=normalizeSceneRules(raw.sceneRules);
   state.sceneBaseLayoutId=state.sceneLayouts.some(s=>s.id===raw.sceneBaseLayoutId)?raw.sceneBaseLayoutId:'';
   state.maxZ = bounded(raw.maxZ, 0, Number.MAX_SAFE_INTEGER, 10);
+  if (raw.pet !== undefined) state.pet = normalizePetPlacement(raw.pet);
   for (const source of (Array.isArray(raw.cards) ? raw.cards : [])) {
     if (source === null || typeof source.id !== 'string') continue;
     const card = new FridgeCard(); if(typeof source.memento==='string')card.memento=source.memento.slice(0,2000); if(source.template!==undefined){card.template=normalizeCardTemplate(source.template);if(card.template?.sources)card.template.sources=card.template.sources.map((cap:CapBlock):CapBlock=>normalizeCapability(cap));} if(source.html!==undefined)card.html=normalizeHtmlCard(source.html); card.id = source.id; card.hidden = source.hidden === true; card.groupId = typeof source.groupId === 'string' ? source.groupId.slice(0, 96) : '';
@@ -377,6 +386,7 @@ export function normalizeCapability(raw: CapBlock): CapBlock {
   cap.url=undefined; cap.field=undefined; cap.sourceConfigured=undefined;
   if(raw.k==='album') {
     const local=(v:string|undefined):string=>typeof v==='string'&&(v.startsWith('file://')||v.startsWith('memory://'))?v:'';
+    const hex=(v:string|undefined):string=>typeof v==='string'&&/^#[0-9a-fA-F]{6}$/.test(v)?v:'';
     cap.albumCover=local(raw.albumCover);cap.albumBackground=local(raw.albumBackground);
     cap.albumId=typeof raw.albumId==='string'?raw.albumId.slice(0,96):'';cap.albumSource=['local','musicbrainz'].includes(raw.albumSource??'')?raw.albumSource:'';
     cap.artist=typeof raw.artist==='string'?raw.artist.slice(0,160):'';
@@ -385,7 +395,7 @@ export function normalizeCapability(raw: CapBlock): CapBlock {
     cap.albumRotationMinutes=[60,180,360,1440].includes(raw.albumRotationMinutes??0)?raw.albumRotationMinutes:0;
     cap.albumRotationStart=bounded(raw.albumRotationStart??0,0,8640000000000000,0);
     const ids:string[]=[];
-    cap.albumItems=(Array.isArray(raw.albumItems)?raw.albumItems:[]).filter((a:AlbumCover)=>a!==null&&a!==undefined&&typeof a.id==='string'&&a.id.length>0&&!!local(a.cover)&&!!local(a.background)&&!ids.includes(a.id.slice(0,96))&&(ids.push(a.id.slice(0,96))>0)).slice(0,12).map((a:AlbumCover):AlbumCover=>({id:a.id.slice(0,96),cover:local(a.cover),background:local(a.background),title:typeof a.title==='string'?a.title.slice(0,160):'',artist:typeof a.artist==='string'?a.artist.slice(0,160):''}));
+    cap.albumItems=(Array.isArray(raw.albumItems)?raw.albumItems:[]).filter((a:AlbumCover)=>a!==null&&a!==undefined&&typeof a.id==='string'&&a.id.length>0&&!!local(a.cover)&&!!local(a.background)&&!ids.includes(a.id.slice(0,96))&&(ids.push(a.id.slice(0,96))>0)).slice(0,12).map((a:AlbumCover):AlbumCover=>({id:a.id.slice(0,96),cover:local(a.cover),background:local(a.background),title:typeof a.title==='string'?a.title.slice(0,160):'',artist:typeof a.artist==='string'?a.artist.slice(0,160):'',tint:hex(a.tint)||undefined}));
   }
   if (raw.k === 'worldclock') cap.zone = clockZone(typeof raw.zone === 'string' ? raw.zone : '');
   cap.readingOpacity=bounded(raw.readingOpacity??1,0,1,1);
@@ -413,5 +423,14 @@ export function normalizeCapability(raw: CapBlock): CapBlock {
     cap.teachingDays=(Array.isArray(raw.teachingDays)?raw.teachingDays:[]).filter((d:TeachingDay)=>d&&validDay(d.date)&&(d.sourceDate===''||validDay(d.sourceDate))).slice(-512);
     cap.courseChanges=(Array.isArray(raw.courseChanges)?raw.courseChanges:[]).filter((d:CourseChange)=>d&&typeof d.id==='string'&&cap.courses!.some((c:CourseItem)=>c.id===d.courseId)&&validDay(d.date)&&(d.targetDate===''||(validDay(d.targetDate)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(d.start)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(d.end)&&d.end>d.start))).slice(-256).map((d:CourseChange):CourseChange=>({id:d.id.slice(0,96),courseId:d.courseId,date:d.date,targetDate:d.targetDate,start:d.start??'',end:d.end??'',room:typeof d.room==='string'?d.room.slice(0,80):''}));
   }
+  if (raw.bezelMinutes !== undefined) cap.bezelMinutes = [15, 25, 45].includes(raw.bezelMinutes) ? raw.bezelMinutes : 25;
+  if (raw.bezelProgress !== undefined) cap.bezelProgress = Math.round(bounded(raw.bezelProgress, 0, 1, 0.64) * 100) / 100;
+  if (raw.bezelRound !== undefined) cap.bezelRound = Math.round(bounded(raw.bezelRound, 1, 99, 2));
+  if (raw.bezelLaps !== undefined) cap.bezelLaps = (Array.isArray(raw.bezelLaps) ? raw.bezelLaps : []).filter((v: number): boolean => Number.isFinite(v) && v > 0 && v < 1).slice(-4).map((v: number): number => Math.round(v * 100) / 100);
+  if (raw.ritualDates !== undefined) {
+    const seen: string[] = [];
+    cap.ritualDates = (Array.isArray(raw.ritualDates) ? raw.ritualDates : []).filter((d: string): boolean => typeof d === 'string' && validDay(d) && !seen.includes(d) && (seen.push(d) > 0)).slice(-64);
+  }
+  if (raw.ritualStampedAt !== undefined) cap.ritualStampedAt = typeof raw.ritualStampedAt === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.ritualStampedAt) ? raw.ritualStampedAt : '';
   return cap;
 }

@@ -25,7 +25,7 @@ export struct HookPlacement {
     .gesture(PanGesture({direction:PanDirection.Horizontal,distance:2}).onActionStart(()=>{this.dragging=true;this.start=this.live;}).onActionUpdate((e:GestureEvent)=>{this.live=Math.max(0,Math.min(1,this.start+e.offsetX/Math.max(1,this.viewportWidth-28)));}).onActionEnd(()=>{this.dragging=false;this.onChoose(this.live);}).onActionCancel(()=>{this.dragging=false;this.sync();}))
     .onTouch((e:TouchEvent)=>{if(e.type===TouchType.Down&&e.touches.length){this.live=this.positionAt(e.touches[0].x);}}).onClick(()=>this.onChoose(this.live))
    Row({space:8}) {
-    ForEach([0,.5,1],(p:number)=>{Button(p===0?'左侧':p===1?'右侧':'居中',{type:ButtonType.Capsule}).fontSize(12).fontColor(AppDesign.text(this.appDark)).backgroundColor(AppDesign.control(this.appDark)).layoutWeight(1).height(44).onClick(()=>{this.live=p;this.onChoose(p);})})
+    ForEach([0,.5,1],(p:number)=>{Button(p===0?'左侧':p===1?'右侧':'居中',{type:ButtonType.Capsule}).fontSize(12).fontColor(AppDesign.text(this.appDark)).backgroundColor(AppDesign.control(this.appDark)).layoutWeight(1).height(44).onClick(()=>{this.live=p;this.onChoose(p);})},(p:number):string=>String(p))
    }.width('100%')
   }.width('100%')
  }

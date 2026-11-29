@@ -1,44 +1,104 @@
-import { CARD_TEMPLATES, TemplateDefinition } from '../model/CardTemplate';
+import { CARD_TEMPLATES, CURATED_FEATURED_IDS, ADAPTIVE_ALBUM_IDS, TemplateDefinition } from '../model/CardTemplate';
 import { FridgeCard } from '../model/CardSchema';
 import { makeTemplateCards } from '../model/TemplateFactory';
-import { CAPABILITY_CATALOG, CapabilityDescriptor } from '../model/CapabilityCatalog';
 import { TemplateFace } from './TemplateFace';
 import { SettingsSegmented } from './SettingsSegmented';
 import { AppDesign } from '../model/AppDesign';
 import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
 
+interface PickerGroup {
+  key: string;
+  label: string;
+  subKinds: string[];
+  subLabels: string[];
+}
+
+const PICKER_GROUPS: PickerGroup[] = [
+  { key: 'featured', label: '✦ 精选', subKinds: [], subLabels: [] },
+  { key: 'spatial', label: '景深与封面', subKinds: ['all', 'depth', 'album'], subLabels: ['全部', '景深照片', '音乐专辑'] },
+  { key: 'time', label: '时间与日历', subKinds: ['all', 'clock', 'date', 'calendar', 'lunar', 'worldclock', 'dayprogress', 'yearprogress'], subLabels: ['全部', '时钟', '日期', '台历', '农历', '世界钟', '今日进度', '年度进度'] },
+  { key: 'life', label: '日程与记录', subKinds: ['all', 'agenda', 'timetable', 'countdown', 'anniversary', 'battery'], subLabels: ['全部', '日程', '课程表', '倒数日', '纪念日', '电量'] },
+  { key: 'ensemble', label: '一体表盘', subKinds: [], subLabels: [] }
+];
+
+const DEPTH_SHOWCASE_IDS: string[] = ['portrait-magazine', 'portrait', 'anniversary-zine', 'anniversary-photo', 'mix-portrait', 'mix-memory'];
+
 @Component
 export struct CardTemplatePicker {
   @Prop appDark: boolean = false;
+  @Prop canvasAspect: number = 1;
   onChoose: (id: string) => void = () => {};
   onCreative: () => void = () => {};
   onMaterials: () => void = () => {};
   onClose: () => void = () => {};
   @State tab: number = 0;
-  @State category: string = 'clock';
+  @State groupKey: string = 'featured';
+  @State subFilter: string = 'all';
   @State gridWidth: number = 300;
   @State creativePressed: boolean = false;
-  private tick: number = Date.now();
+  private tick: number = Math.floor(Date.now() / 60000) * 60000;
+  private cardCache: Map<string, FridgeCard> = new Map();
+
+  private isWidePreview(): boolean {
+    return this.canvasAspect >= 1.5;
+  }
 
   private columns(): number {
+    if (this.isWidePreview()) return this.gridWidth >= 720 ? 3 : 2;
     return this.gridWidth >= 860 ? 4 : this.gridWidth >= 620 ? 3 : 2;
   }
 
-  private thumbnailSize(): number {
-    return Math.max(48, Math.min(176, (this.gridWidth - (this.columns() - 1) * 12) / this.columns() - 20));
+  private thumbnailWidth(): number {
+    return Math.max(64, Math.min(220, (this.gridWidth - (this.columns() - 1) * 12) / this.columns() - 20));
+  }
+
+  private thumbnailHeight(): number {
+    return this.isWidePreview() ? Math.round(this.thumbnailWidth() / 2) : this.thumbnailWidth();
   }
 
   private card(id: string): FridgeCard {
-    return makeTemplateCards(id, 1, () => id, this.tick)[0];
+    const key = id + ':' + (this.isWidePreview() ? 'wide' : 'sq');
+    let cached = this.cardCache.get(key);
+    if (!cached) {
+      const aspect = this.isWidePreview() ? 2 : 1;
+      cached = makeTemplateCards(id, aspect, () => id, this.tick)[0];
+      if (cached && this.isWidePreview() && cached.template && cached.w === cached.h) {
+        cached.w = 260;
+        cached.h = 130;
+      }
+      this.cardCache.set(key, cached);
+    }
+    return cached;
   }
 
-  private recipe(id: string): FridgeCard[] {
-    let index = 0;
-    return makeTemplateCards(id, 1, () => id + String(++index), this.tick);
+  private activeGroup(): PickerGroup {
+    return PICKER_GROUPS.find((g: PickerGroup): boolean => g.key === this.groupKey) ?? PICKER_GROUPS[0];
   }
 
   private items(): TemplateDefinition[] {
-    return CARD_TEMPLATES.filter((item: TemplateDefinition): boolean => item.kind === this.category);
+    if (this.groupKey === 'featured') {
+      const out: TemplateDefinition[] = [];
+      for (const fid of CURATED_FEATURED_IDS) {
+        const found = CARD_TEMPLATES.find((t: TemplateDefinition): boolean => t.id === fid);
+        if (found) out.push(found);
+      }
+      return out;
+    }
+    if (this.groupKey === 'spatial') {
+      if (this.subFilter === 'depth') {
+        return CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => DEPTH_SHOWCASE_IDS.includes(t.id));
+      }
+      if (this.subFilter === 'album') {
+        return CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => t.kind === 'album');
+      }
+      return CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => DEPTH_SHOWCASE_IDS.includes(t.id) || ADAPTIVE_ALBUM_IDS.includes(t.id) || t.kind === 'album');
+    }
+    if (this.groupKey === 'ensemble') {
+      return CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => t.kind === 'ensemble');
+    }
+    const g = this.activeGroup();
+    const allowed = this.subFilter === 'all' ? g.subKinds.filter((k: string): boolean => k !== 'all') : [this.subFilter];
+    return CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => allowed.includes(t.kind));
   }
 
   private tilePedestal(): string {
@@ -46,7 +106,7 @@ export struct CardTemplatePicker {
   }
 
   build() {
-    Column({ space: 14 }) {
+    Column({ space: 12 }) {
       Row({ space: 8 }) {
         Text('添加卡片')
           .fontSize(20)
@@ -66,7 +126,7 @@ export struct CardTemplatePicker {
         }
         .height(40)
         .padding({ left: 14, right: 14 })
-        .backgroundColor(AppDesign.control(this.appDark))
+        .backgroundColor(AppDesign.surface(this.appDark))
         .visualEffect(illuminatedPillLight(false))
         .onClick(() => this.onMaterials())
 
@@ -78,7 +138,7 @@ export struct CardTemplatePicker {
         }
         .width(40)
         .height(40)
-        .backgroundColor(AppDesign.control(this.appDark))
+        .backgroundColor(AppDesign.surface(this.appDark))
         .accessibilityText('关闭')
         .visualEffect(illuminatedPillLight(false))
         .onClick(() => this.onClose())
@@ -87,39 +147,53 @@ export struct CardTemplatePicker {
       .width('100%')
 
       SettingsSegmented({
-        labels: ['模板', '创作'],
+        labels: ['模板库', '自由创作'],
         selectedIndex: this.tab,
         appDark: this.appDark,
         onSelect: (i: number) => { this.tab = i; }
       })
 
-      Swiper() {
-        Column({ space: 14 }) {
+      if (this.tab === 0) {
+        Column({ space: 10 }) {
           Scroll() {
             Row({ space: 8 }) {
-              ForEach(CAPABILITY_CATALOG, (item: CapabilityDescriptor) => {
-                Button(item.name, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-                  .height(40)
-                  .padding({ left: 16, right: 16 })
+              ForEach(PICKER_GROUPS, (g: PickerGroup) => {
+                Button(g.label, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                  .height(38)
+                  .padding({ left: 15, right: 15 })
                   .fontSize(13)
-                  .fontWeight(this.category === item.key ? FontWeight.Medium : FontWeight.Normal)
-                  .fontColor(AppDesign.choiceText(this.appDark, this.category === item.key))
-                  .backgroundColor(AppDesign.choice(this.appDark, this.category === item.key))
-                  .onClick(() => { this.category = item.key; })
-              }, (item: CapabilityDescriptor): string => item.key)
-              Button('组合', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-                .height(40)
-                .padding({ left: 16, right: 16 })
-                .fontSize(13)
-                .fontWeight(this.category === 'ensemble' ? FontWeight.Medium : FontWeight.Normal)
-                .fontColor(AppDesign.choiceText(this.appDark, this.category === 'ensemble'))
-                .backgroundColor(AppDesign.choice(this.appDark, this.category === 'ensemble'))
-                .onClick(() => { this.category = 'ensemble'; })
+                  .fontWeight(this.groupKey === g.key ? FontWeight.Medium : FontWeight.Normal)
+                  .fontColor(AppDesign.choiceText(this.appDark, this.groupKey === g.key))
+                  .backgroundColor(this.groupKey === g.key ? AppDesign.selected(this.appDark) : AppDesign.surface(this.appDark))
+                  .onClick(() => {
+                    this.groupKey = g.key;
+                    this.subFilter = 'all';
+                  })
+              }, (g: PickerGroup): string => g.key)
             }.padding({ top: 2, bottom: 2 })
           }
           .scrollable(ScrollDirection.Horizontal)
           .scrollBar(BarState.Off)
           .width('100%')
+
+          if (this.activeGroup().subKinds.length > 0) {
+            Scroll() {
+              Row({ space: 6 }) {
+                ForEach(this.activeGroup().subKinds, (sk: string, idx: number) => {
+                  Button(this.activeGroup().subLabels[idx] ?? sk, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                    .height(30)
+                    .padding({ left: 12, right: 12 })
+                    .fontSize(12)
+                    .fontColor(AppDesign.choiceText(this.appDark, this.subFilter === sk))
+                    .backgroundColor(AppDesign.choice(this.appDark, this.subFilter === sk))
+                    .onClick(() => { this.subFilter = sk; })
+                }, (sk: string): string => this.groupKey + '_' + sk)
+              }
+            }
+            .scrollable(ScrollDirection.Horizontal)
+            .scrollBar(BarState.Off)
+            .width('100%')
+          }
 
           Grid() {
             ForEach(this.items(), (item: TemplateDefinition) => {
@@ -127,20 +201,16 @@ export struct CardTemplatePicker {
                 Button({ type: ButtonType.ROUNDED_RECTANGLE, buttonStyle: ButtonStyleMode.NORMAL }) {
                   Column({ space: 10 }) {
                     Stack({ alignContent: Alignment.TopStart }) {
-                      if (item.kind === 'ensemble') {
-                        ForEach(this.recipe(item.id), (card: FridgeCard) => {
-                          TemplateFace({ card: card, scaleFactor: this.thumbnailSize() / 344, tick: this.tick })
-                            .width(card.w * this.thumbnailSize() / 344)
-                            .height(card.h * this.thumbnailSize() / 344)
-                            .position({ x: card.x * this.thumbnailSize() / 344, y: card.y * this.thumbnailSize() / 470 })
-                            .clip(true)
-                        })
-                      } else {
-                        TemplateFace({ card: this.card(item.id), scaleFactor: this.thumbnailSize() / 260, tick: this.tick })
-                      }
+                      TemplateFace({
+                        card: this.card(item.id),
+                        scaleFactor: this.thumbnailWidth() / Math.max(1, this.card(item.id).w),
+                        tick: this.tick
+                      })
+                        .width('100%')
+                        .height('100%')
                     }
-                    .width(this.thumbnailSize())
-                    .height(this.thumbnailSize())
+                    .width(this.thumbnailWidth())
+                    .height(this.thumbnailHeight())
                     .borderRadius(20)
                     .shadow({ radius: 14, color: this.appDark ? '#36000000' : '#12000000', offsetY: 5 })
                     .clip(true)
@@ -159,7 +229,7 @@ export struct CardTemplatePicker {
                 .backgroundColor(this.tilePedestal())
                 .onClick(() => this.onChoose(item.id))
               }
-            }, (item: TemplateDefinition): string => item.id)
+            }, (item: TemplateDefinition): string => item.id + '_' + (this.isWidePreview() ? 'w' : 's'))
           }
           .columnsTemplate(this.columns() === 4 ? '1fr 1fr 1fr 1fr' : this.columns() === 3 ? '1fr 1fr 1fr' : '1fr 1fr')
           .columnsGap(12)
@@ -170,8 +240,8 @@ export struct CardTemplatePicker {
           .onAreaChange((_before: Area, after: Area) => { this.gridWidth = Number(after.width); })
         }
         .width('100%')
-        .height('100%')
-
+        .layoutWeight(1)
+      } else {
         Column({ space: 20 }) {
           Blank()
           Column({ space: 18 }) {
@@ -219,13 +289,8 @@ export struct CardTemplatePicker {
           Blank()
         }
         .width('100%')
-        .height('100%')
+        .layoutWeight(1)
       }
-      .index(this.tab)
-      .indicator(false)
-      .loop(false)
-      .onChange((i: number) => { this.tab = i; })
-      .layoutWeight(1)
     }
     .padding({ left: 20, right: 20, top: 14, bottom: 20 })
     .width('100%')

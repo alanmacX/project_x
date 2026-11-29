@@ -11,7 +11,7 @@ import { FridgeCard } from './CardSchema';
 import { agendaItems, timeText, eventWhen, courseInstances } from './CapabilityData';
 import { progressOf, daysLeftOf, calendarCells } from './CapabilityCalendar';
 import { validDay } from './HolidayCalendar';
-import { clockOffset, lunarReading } from './TimeCapabilities';
+import { clockOffset, clockCity, lunarReading } from './TimeCapabilities';
 /** A face's data slots use its typography and color roles, not miniature standalone widgets. */
 export function compositionScene(card: FridgeCard, tick: number): TemplateScene | undefined {
     const composition=compositionDefinition(card.template?.id??'');
@@ -120,7 +120,7 @@ export function compositionScene(card: FridgeCard, tick: number): TemplateScene 
     }
     else if (id === 'face-travel-world') {
         const zoned = new Date(tick - clockOffset(cap.zone ?? 'Asia/Shanghai', tick) * 3600000), h = zoned.getUTCHours(), m = zoned.getUTCMinutes(), cx = wide ? 86 : 150, cy = wide ? 81 : 129, r = wide ? 55 : 90;
-        text(cap.city || '目的地', 22, 17, 13, wide ? 125 : 155);
+        text((cap.city ?? '').trim() || clockCity(cap.zone ?? 'Asia/Shanghai'), 22, 17, 13, wide ? 125 : 155);
         if (!wide)
             text(('0' + h).slice(-2) + ':' + ('0' + m).slice(-2), 187, 17, 17, 91, 'right', 'digits');
         for (let i = 0; i < 60; i++) {

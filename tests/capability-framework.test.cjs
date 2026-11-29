@@ -61,7 +61,7 @@ let travel={...placed};const started=performance.now();for(let i=0;i<5000;i++){t
 
 global.BlurStyle={COMPONENT_THIN:0};
 const material=load('ChromeMaterial');
-material.prepareChromeMaterial().then(()=>{const old={backgroundColor(){return this;},backgroundBlurStyle(){return this;},border(){return this;},shadow(){return this;},systemMaterial:()=>{throw Error('API26 method called on API24');}};material.immersiveChrome().applyNormalAttribute(old);material.immersiveReading('#E0FFFFFF').applyNormalAttribute(old);assert.equal(material.chromeMaterial(),undefined);console.log('PASS API24 material module and method guards');}).catch(e=>{console.error(e);process.exitCode=1;});
+material.prepareChromeMaterial().then(()=>{const old={backgroundColor(){return this;},backgroundBlurStyle(){return this;},borderWidth(){return this;},borderColor(){return this;},shadow(){return this;},systemMaterial:()=>{throw Error('API26 method called on API24');}};material.immersiveChrome().applyNormalAttribute(old);material.immersiveReading('#E0FFFFFF').applyNormalAttribute(old);assert.equal(material.chromeMaterial(),undefined);console.log('PASS API24 material module and method guards');}).catch(e=>{console.error(e);process.exitCode=1;});
 
 const gg=load('GroupGeometry');
 for(const height of [s.BOARD_H,280,740]) {

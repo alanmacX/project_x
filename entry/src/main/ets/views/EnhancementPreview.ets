@@ -17,7 +17,7 @@ export struct EnhancementPreview {
 
       Row({space:12}) {
         Button('保留原图',{type:ButtonType.Capsule}).layoutWeight(1).height(44).fontColor(AppDesign.text(this.appDark)).backgroundColor(AppDesign.control(this.appDark)).onClick(()=>this.controller?.close())
-        Button('使用增强',{type:ButtonType.Capsule}).layoutWeight(1).height(44).onClick(()=>{this.accepted=true;this.onUse();this.controller?.close();})
+        Button('使用增强',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED}).layoutWeight(1).height(44).fontColor(AppDesign.onSelected(this.appDark)).backgroundColor(AppDesign.selected(this.appDark)).onClick(()=>{this.accepted=true;this.onUse();this.controller?.close();})
       }.width('100%')
     }.padding(20).width(this.previewWidth+40).backgroundColor(AppDesign.surface(this.appDark)).borderRadius(24)
   }

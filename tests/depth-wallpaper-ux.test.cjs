@@ -33,6 +33,9 @@ for (const id of NEW_IDS) {
       const cards = factory.makeTemplateCards(id, aspect, () => id, tick);
       assert.equal(cards.length, 1, `${id} creates single atomic card`);
       const card = cards[0];
+      assert.equal(card.template.fill, true, "new templates default to full canvas");
+      placement.toggleTemplateCanvasFill(card, aspect);
+      assert.equal(card.template.fill, false);
       card.template.palette = palette;
       const scene = sceneModel.cardTemplateScene(card, tick);
       assert.ok(scene.marks.length > 0, `${id} produces marks`);

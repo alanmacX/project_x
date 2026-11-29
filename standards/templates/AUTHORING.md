@@ -36,3 +36,12 @@ background / ink / accent：
 ```
 
 不新增模板专属定时器、文件夹、数据仓库或网络请求。需要新能力时先扩展 capability 数据框架，再设计模板。
+
+
+## 2026-11-26 入选精品模版合入记录（Wave 1 / 2 / 3 / 5，共 14 款单卡）
+
+- **Wave 1（3 款）**：`clock-flux`（潮汐反色 / `clock`）、`agenda-timeblock`（时间胶囊 / `agenda`）、`anniversary-zine`（景深画报 / `anniversary`，接入离线抠像 Layer 3 景深穿插）。
+- **Wave 2（7 款全自适应专辑）**：`album-halo`（光晕微边）、`album-mat`（留白画垫）、`album-fullbleed`（满幅浮岛）、`album-bento`（胶囊便当）、`album-swiss`（瑞士网格，保留左上歌手署名）、`album-masthead`（叠印画报，纯刊头无歌手胶囊）、`album-crate`（唱片双叠，后层 8° 倾斜探出下张封面）。统一由 `AlbumAdaptiveColor` 从封面采样色实时派生 CIELAB 海报色、浅瓷底、深曜底与 WCAG 对比字色。
+- **Wave 3（3 款）**：`date-vignelli`（撕页巨字 / `date`）、`day-curtain`（昼光推移 / `dayprogress`）、`course-bento`（课表双拼 / `timetable`）。
+- **Wave 5（1 款）**：`agenda-receipt`（热敏小票 / `agenda`，含 14 齿锯齿撕边、纸纹叠加与桌面点击吐纸翻页热区）。
+- **尺寸与资产**：全部 14 款同时支持 `300×300`（2×2）与 `300×150`（2×4）独立版式；零外部网络或 AI 位图依赖。

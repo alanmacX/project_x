@@ -5,10 +5,10 @@ import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight'
 
 @Component
 export struct SpaceObjectSheet {
-  card: FridgeCard = new FridgeCard();
-  name: string = '';
-  dark: boolean = false;
-  viewportWidth: number = 390;
+  @Prop card: FridgeCard = new FridgeCard();
+  @Prop name: string = '';
+  @Prop dark: boolean = false;
+  @Prop viewportWidth: number = 390;
   onClose: () => void = () => {};
   onSave: (value: string) => void = () => {};
   onCollect: () => void = () => {};
@@ -19,6 +19,7 @@ export struct SpaceObjectSheet {
   @State turning: boolean = false;
   @State primaryPressed: boolean = false;
   @State secondaryPressed: boolean = false;
+  @State renderTick: number = Math.floor(Date.now() / 60000) * 60000;
   private alive: boolean = false;
   private savedNote: string = '';
 
@@ -64,6 +65,7 @@ export struct SpaceObjectSheet {
   }
 
   build() {
+    Scroll() {
     Column({ space: 18 }) {
       Row({ space: 8 }) {
         Button('完成', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
@@ -140,7 +142,7 @@ export struct SpaceObjectSheet {
           .shadow({ radius: 24, color: this.dark ? '#50000000' : '#20000000', offsetY: 10 })
         } else {
           Stack() {
-            CardFace({ card: this.card, scaleFactor: this.faceScale(), tick: Date.now() })
+            CardFace({ card: this.card, scaleFactor: this.faceScale(), tick: this.renderTick })
               .width(this.card.w * this.faceScale())
               .height(this.card.h * this.faceScale())
           }
@@ -171,39 +173,24 @@ export struct SpaceObjectSheet {
             this.flip();
           })
       } else {
-        Row({ space: 12 }) {
-          Button('收入素材库', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-            .height(48)
-            .layoutWeight(1)
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(AppDesign.control(this.dark))
-            .fontColor(AppDesign.text(this.dark))
-            .visualEffect(illuminatedPillLight(this.secondaryPressed))
-            .onTouch((e: TouchEvent) => {
-              if (e.type === TouchType.Down) this.secondaryPressed = true;
-              else if (e.type === TouchType.Up || e.type === TouchType.Cancel) this.secondaryPressed = false;
-            })
-            .onClick(() => this.onCollect())
-
-          Button('编辑外观', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED })
-            .height(48)
-            .layoutWeight(1)
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(AppDesign.selected(this.dark))
-            .fontColor(AppDesign.onSelected(this.dark))
-            .visualEffect(ambientSourceLight(this.dark, this.primaryPressed))
-            .onTouch((e: TouchEvent) => {
-              if (e.type === TouchType.Down) this.primaryPressed = true;
-              else if (e.type === TouchType.Up || e.type === TouchType.Cancel) this.primaryPressed = false;
-            })
-            .onClick(() => this.onEdit())
-        }.width('100%')
+        Button('编辑外观', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED })
+          .height(48)
+          .width('100%')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .backgroundColor(AppDesign.selected(this.dark))
+          .fontColor(AppDesign.onSelected(this.dark))
+          .visualEffect(ambientSourceLight(this.dark, this.primaryPressed))
+          .onTouch((e: TouchEvent) => {
+            if (e.type === TouchType.Down) this.primaryPressed = true;
+            else if (e.type === TouchType.Up || e.type === TouchType.Cancel) this.primaryPressed = false;
+          })
+          .onClick(() => this.onEdit())
       }
     }
     .width('100%')
     .padding({ left: 20, right: 20, top: 14, bottom: 28 })
     .backgroundColor(Color.Transparent)
+    }.width('100%').scrollBar(BarState.Off)
   }
 }

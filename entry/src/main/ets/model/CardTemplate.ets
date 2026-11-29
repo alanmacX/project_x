@@ -27,8 +27,33 @@ export interface TemplateDefinition {
     name: string;
     sources: string[];
 }
+export const ADAPTIVE_ALBUM_IDS: string[] = [
+    'album-halo',
+    'album-mat',
+    'album-fullbleed',
+    'album-bento',
+    'album-swiss',
+    'album-masthead',
+    'album-crate'
+];
+export const CURATED_FEATURED_IDS: string[] = [
+    'clock-flux',
+    'portrait-magazine',
+    'anniversary-zine',
+    'album-halo',
+    'album-masthead',
+    'album-swiss',
+    'album-crate',
+    'date-vignelli',
+    'day-curtain',
+    'course-bento',
+    'agenda-receipt',
+    'agenda-timeblock'
+];
 export const CARD_TEMPLATES: TemplateDefinition[] = [
+    { "id": "clock-flux", "kind": "clock", "name": "潮汐反色", "sources": ["clock"] },
     { "id": "standby", "kind": "clock", "name": "浮字", "sources": ["clock"] },
+    { "id": "clock-bezel", "kind": "clock", "name": "表圈", "sources": ["clock"] },
     { "id": "clock-duo", "kind": "clock", "name": "双叠", "sources": ["clock"] },
     { "id": "clock-solar", "kind": "clock", "name": "晨昏", "sources": ["clock"] },
     { "id": "clock-california", "kind": "clock", "name": "加州", "sources": ["clock"] },
@@ -36,6 +61,7 @@ export const CARD_TEMPLATES: TemplateDefinition[] = [
     { "id": "flip", "kind": "clock", "name": "翻页", "sources": ["clock"] },
     { "id": "portrait", "kind": "clock", "name": "景深照片", "sources": ["clock"] },
     { "id": "portrait-magazine", "kind": "clock", "name": "杂志景深", "sources": ["clock"] },
+    { "id": "date-vignelli", "kind": "date", "name": "撕页巨字", "sources": ["date"] },
     { "id": "date-poster", "kind": "date", "name": "日历海报", "sources": ["date"] },
     { "id": "date-paper", "kind": "date", "name": "纸页", "sources": ["date"] },
     { "id": "date-strip", "kind": "date", "name": "一周", "sources": ["date"] },
@@ -45,8 +71,11 @@ export const CARD_TEMPLATES: TemplateDefinition[] = [
     { "id": "countdown-poster", "kind": "countdown", "name": "出发", "sources": ["countdown"] },
     { "id": "countdown-orbit", "kind": "countdown", "name": "环绕", "sources": ["countdown"] },
     { "id": "countdown-paper", "kind": "countdown", "name": "撕页", "sources": ["countdown"] },
+    { "id": "anniversary-zine", "kind": "anniversary", "name": "景深画报", "sources": ["anniversary"] },
     { "id": "anniversary-photo", "kind": "anniversary", "name": "相遇", "sources": ["anniversary"] },
     { "id": "anniversary-type", "kind": "anniversary", "name": "记忆", "sources": ["anniversary"] },
+    { "id": "anniversary-ritual", "kind": "anniversary", "name": "日印", "sources": ["anniversary"] },
+    { "id": "day-curtain", "kind": "dayprogress", "name": "昼光推移", "sources": ["dayprogress"] },
     { "id": "day-rings", "kind": "dayprogress", "name": "三环", "sources": ["dayprogress"] },
     { "id": "day-dial", "kind": "dayprogress", "name": "一天", "sources": ["dayprogress"] },
     { "id": "day-timeline", "kind": "dayprogress", "name": "日线", "sources": ["dayprogress"] },
@@ -57,9 +86,12 @@ export const CARD_TEMPLATES: TemplateDefinition[] = [
     { "id": "battery-ring", "kind": "battery", "name": "能量环", "sources": ["battery"] },
     { "id": "battery-cell", "kind": "battery", "name": "电芯", "sources": ["battery"] },
     { "id": "battery-segments", "kind": "battery", "name": "电格", "sources": ["battery"] },
+    { "id": "agenda-receipt", "kind": "agenda", "name": "热敏小票", "sources": ["agenda"] },
+    { "id": "agenda-timeblock", "kind": "agenda", "name": "时间胶囊", "sources": ["agenda"] },
     { "id": "agenda-editorial", "kind": "agenda", "name": "留白日程", "sources": ["agenda"] },
     { "id": "agenda-timeline", "kind": "agenda", "name": "时间轴", "sources": ["agenda"] },
     { "id": "agenda-paper", "kind": "agenda", "name": "手帐", "sources": ["agenda"] },
+    { "id": "course-bento", "kind": "timetable", "name": "课表双拼", "sources": ["timetable"] },
     { "id": "course-next", "kind": "timetable", "name": "下节课", "sources": ["timetable"] },
     { "id": "course-week", "kind": "timetable", "name": "一周课表", "sources": ["timetable"] },
     { "id": "course-slips", "kind": "timetable", "name": "课程纸条", "sources": ["timetable"] },
@@ -70,6 +102,13 @@ export const CARD_TEMPLATES: TemplateDefinition[] = [
     { "id": "lunar-paper", "kind": "lunar", "name": "东方日历", "sources": ["lunar"] },
     { "id": "lunar-night", "kind": "lunar", "name": "月白", "sources": ["lunar"] },
     { "id": "lunar-seal", "kind": "lunar", "name": "朱印", "sources": ["lunar"] },
+    { "id": "album-halo", "kind": "album", "name": "光晕微边", "sources": ["album"] },
+    { "id": "album-mat", "kind": "album", "name": "留白画垫", "sources": ["album"] },
+    { "id": "album-fullbleed", "kind": "album", "name": "满幅浮岛", "sources": ["album"] },
+    { "id": "album-bento", "kind": "album", "name": "胶囊便当", "sources": ["album"] },
+    { "id": "album-swiss", "kind": "album", "name": "瑞士网格", "sources": ["album"] },
+    { "id": "album-masthead", "kind": "album", "name": "叠印画报", "sources": ["album"] },
+    { "id": "album-crate", "kind": "album", "name": "唱片双叠", "sources": ["album"] },
     { "id": "album-standby", "kind": "album", "name": "黑胶电台", "sources": ["album"] },
     { "id": "album-record", "kind": "album", "name": "唱片", "sources": ["album"] },
     { "id": "album-cover", "kind": "album", "name": "封面", "sources": ["album"] },
@@ -90,5 +129,5 @@ export function normalizeTemplatePlacement(raw:TemplateFreePlacement|undefined):
 }
 export function normalizeCardTemplate(raw: CardTemplate | undefined): CardTemplate | undefined { if (!raw || raw.version !== 1 || !templateDefinition(raw.id))
     return undefined; const definition=templateDefinition(raw.id)!;const sources=definition.kind==='ensemble'?definition.sources.slice(1).map((k:string,index:number):CapBlock=>{const cap=raw.sources?.[index];return cap?.k===k?JSON.parse(JSON.stringify(cap)) as CapBlock:{k:k};}):undefined;return { freePlacement:normalizeTemplatePlacement(raw.freePlacement),depthGrid:typeof raw.depthGrid==='string'&&/^[0-9a-f]{256}$/i.test(raw.depthGrid)?raw.depthGrid.toLowerCase():undefined,clockPosition:['top-left','top','top-right','bottom-left','bottom','bottom-right'].includes(raw.clockPosition??'')?raw.clockPosition:'top',clockAuto:raw.clockAuto===true,clockInk:['#FFFFFF','#202222'].includes(raw.clockInk??'')?raw.clockInk:'',photoFraming:raw.photoFraming==='cover'?'cover':'fit',photoMode:raw.photoMode==='photo'?'photo':'subject',background:raw.background==='smart'?'smart':'template',sources:sources,version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) }; }
-export function newCardTemplate(id: string): CardTemplate { const cover = id === 'portrait-magazine' || id === 'mix-portrait'; return { photoMode: cover ? 'photo' : 'subject', photoFraming: cover ? 'cover' : 'fit', background: 'template', version: 1, id, palette: '', fill: false, depth: true, zoom: 1, offsetX: 0, offsetY: 0 }; }
+export function newCardTemplate(id: string): CardTemplate { const cover = id === 'portrait-magazine' || id === 'mix-portrait' || id === 'anniversary-photo'; return { photoMode: cover ? 'photo' : 'subject', photoFraming: cover ? 'cover' : 'fit', background: 'template', version: 1, id, palette: '', fill: false, depth: true, zoom: 1, offsetX: 0, offsetY: 0 }; }
 export function copyCardTemplate(raw: CardTemplate | undefined, includeSources:boolean=true): CardTemplate | undefined { return raw ? { freePlacement:normalizeTemplatePlacement(raw.freePlacement),depthGrid:raw.depthGrid,clockPosition:raw.clockPosition,clockAuto:raw.clockAuto,clockInk:raw.clockInk,photoFraming:raw.photoFraming,photoMode:raw.photoMode,background:raw.background,sources:includeSources&&raw.sources?JSON.parse(JSON.stringify(raw.sources)) as CapBlock[]:undefined, version: raw.version, id: raw.id, palette: raw.palette, fill: raw.fill, depth: raw.depth, zoom: raw.zoom, offsetX: raw.offsetX, offsetY: raw.offsetY } : undefined; }

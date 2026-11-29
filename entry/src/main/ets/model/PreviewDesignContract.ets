@@ -1,3 +1,3 @@
 /** Generated production model and native-render identities. */
-export const PREVIEW_DESIGN_FINGERPRINT:string="8a9389fc7ed90bec8b6e817ac24bb2c83056dd9b71d63c8aedb51c83ab8e98be";
-export const PREVIEW_RENDER_FINGERPRINT:string="264f977ef223a342163ef6b031d4322dc3fa71051bf165f6dcca8ab721f7a0a7";
+export const PREVIEW_DESIGN_FINGERPRINT:string="e500361ea4e6aaf55234935e0b9b9eda8b02b7f9d7e5eb6ad74057e69091d41e";
+export const PREVIEW_RENDER_FINGERPRINT:string="351aa9145b8170e85b8a978099e91a263a692ad8ea6bbbac58d04fb023da1666";

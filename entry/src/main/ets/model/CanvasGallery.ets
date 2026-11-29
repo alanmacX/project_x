@@ -15,7 +15,7 @@ export class GalleryController {
   aspect: (dimension:string,fallback:number) => number = (_dimension:string,fallback:number) => fallback;
   dismiss: () => boolean = () => false;
   cancelWarmPreviews: () => void = () => {};
-  warmPreview: (id:string) => void = () => {};
+  warmPreview: (id:string) => Promise<void> = async () => {};
   prepare: (id:string) => Promise<void> = async () => {};
   anchor: (id:string,requireFresh?:boolean) => GalleryAnchor|null = () => null;
   previewReady: (id:string) => boolean = () => false;
@@ -31,6 +31,7 @@ export class GalleryItem {
   previewSource: string = '';
   loaded: boolean = false;
   failed: boolean = false;
+  empty: boolean = false;
 }
 export class GalleryPlacement {
   item:GalleryItem=new GalleryItem();
@@ -68,5 +69,5 @@ export function galleryLayout(items:GalleryItem[],filter:string,available:number
 /** Refresh captured ArkUI builder inputs only when their pixels, label or geometry change. */
 export function galleryPlacementKey(value:GalleryPlacement):string{
   const item=value.item;
-  return JSON.stringify([item.id,item.name,item.dimension,item.aspect,item.preview,item.preview?false:item.loaded,item.preview?false:item.failed,value.x,value.y,value.w,value.h]);
+  return JSON.stringify([item.id,item.name,item.dimension,item.aspect,item.preview,item.preview?false:item.loaded,item.preview?false:item.failed,item.empty===true,value.x,value.y,value.w,value.h]);
 }

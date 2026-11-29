@@ -18,8 +18,9 @@ import { Want, Configuration } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import preferences from '@ohos.data.preferences';
 import { FridgeState, defaultState, normalizeState } from '../model/CardSchema';
-import { parseCapabilityAction, applyCalendarAction } from '../model/CapabilityActions';
+import { parseCapabilityAction, applyCardWidgetAction } from '../model/CapabilityActions';
 import { updateWidget } from '../model/WidgetSync';
+import { PET_STORAGE_KEY, loadPetProfile, savePetProfile, interactWithPet } from '../model/PetProfile';
 
 const STORE_NAME: string = 'fridge_store';
 const KEY_STATE: string = 'fridge_state_json';
@@ -68,10 +69,12 @@ export default class FridgeFormAbility extends FormExtensionAbility {
     });return this.registrationQueue;
   }
 
-  private async displayedScene(formId:string):Promise<ScheduledScene> {
-    const base=await this.loadState(formId);
+  private async displayedScene(formId:string, preloadedBase?: FridgeState):Promise<ScheduledScene> {
+    const base=preloadedBase ?? await this.loadState(formId);
+    const prefs=await getLibraryPreferences(this.context);
+    const catalog=readCatalog(await prefs.get('fridge_canvases_json','') as string);
     const scene=await resolveScheduledScene(base,Date.now(),async(id:string):Promise<FridgeState|null>=>{
-      const prefs=await getLibraryPreferences(this.context);const catalog=readCatalog(await prefs.get('fridge_canvases_json','') as string);if(!sceneDocumentExists(catalog,id))return null;
+      if(!sceneDocumentExists(catalog,id))return null;
       const json=await prefs.get(canvasKey(id),'') as string;if(!json)return null;const target=normalizeState(JSON.parse(json) as FridgeState);return target.canvasDimension===base.canvasDimension?target:null;
     });
     return scene;
@@ -80,30 +83,29 @@ export default class FridgeFormAbility extends FormExtensionAbility {
     const prefs=await getLibraryPreferences(this.context);
     return await prefs.get('fridge_render_contours_v1_'+canvasId,'') as string;
   }
-  private async pushForm(formId:string,onlyChanged:boolean=false):Promise<void>{
+  private async pushForm(formId:string,onlyChanged:boolean=false,preloadedScene?:ScheduledScene):Promise<ScheduledScene|null>{
     const started=Date.now();
-    const instance=await widgetInstance(this.context,formId);if(!instance||instance.removed||!instance.canvasId)return; // Unknown/unbound restoration cannot clear cached desktop artwork.
-    const scene=await this.displayedScene(formId);
+    const instance=await widgetInstance(this.context,formId);if(!instance||instance.removed||!instance.canvasId)return null; // Unknown/unbound restoration cannot clear cached desktop artwork.
+    const scene=preloadedScene ?? await this.displayedScene(formId);
     const projected=await projectCapabilityData(scene.state,this.context),json=JSON.stringify(projected),sceneContext=sceneWidgetContext(scene);
-    if(onlyChanged&&projected.cards.some(card=>cardCapabilities(card).some(cap=>cap.k==='battery'&&cap.refreshState==='failed'))){
+    if(onlyChanged&&projected.cards.some((card)=>cardCapabilities(card).some((cap)=>cap.k==='battery'&&cap.refreshState==='failed'))){
       // A display-only poll must not replace a newer desktop reading with an old saved value.
-      hilog.warn(0,'BatteryRefresh','form=%{public}s battery unavailable; retain displayed packet',formId);return;
+      hilog.warn(0,'BatteryRefresh','form=%{public}s battery unavailable; retain displayed packet',formId);return scene;
     }
-    const albumTicks=projected.cards.map(card=>card.capability?.k==='album'?capabilityRenderTick(card.capability,Date.now()):0);
+    const albumTicks=projected.cards.map((card)=>card.capability?.k==='album'?capabilityRenderTick(card.capability,Date.now()):0);
     const signature=widgetRefreshDigest(instance.revision+':'+instance.dimension+':'+sceneContext+':'+JSON.stringify(albumTicks)+':'+json);
 
     const receipts=await preferences.getPreferences(this.context,'fridge_widget_live'),key='delivery_'+formId;
-    if(onlyChanged&&await receipts.get(key,'')===signature){hilog.info(0,'BatteryRefresh','form=%{public}s provider unchanged check=%{public}dms',formId,Date.now()-started);return;}
-    await updateWidget(formId,json,instance.dimension,sceneContext,await this.contourCache(scene.state.canvasId),new WidgetGuard(this.context,instance));
+    if(onlyChanged&&await receipts.get(key,'')===signature){hilog.info(0,'BatteryRefresh','form=%{public}s provider unchanged check=%{public}dms',formId,Date.now()-started);return scene;}
+    const petJson=await (await getLibraryPreferences(this.context)).get(PET_STORAGE_KEY,'') as string;
+    await updateWidget(formId,json,instance.dimension,sceneContext,await this.contourCache(scene.state.canvasId),new WidgetGuard(this.context,instance),petJson);
     await receipts.put(key,signature);await receipts.flush();
     for(const card of projected.cards)for(const cap of cardCapabilities(card))if(cap.k==='battery')hilog.info(0,'BatteryRefresh','form=%{public}s delivered soc=%{public}d charging=%{public}s total=%{public}dms',formId,cap.percent??-1,String(cap.charging===true),Date.now()-started);
+    return scene;
   }
-  private async scheduleForm(formId:string):Promise<void> {
-    const base=await this.loadState(formId);
-    const scene=await resolveScheduledScene(base,Date.now(),async(id:string):Promise<FridgeState|null>=>{
-      const prefs=await getLibraryPreferences(this.context);
-      const json=await prefs.get(canvasKey(id),'') as string;if(!json)return null;const target=normalizeState(JSON.parse(json) as FridgeState);return target.canvasDimension===base.canvasDimension?target:null;
-    });
+  private async scheduleForm(formId:string, preloadedScene?: ScheduledScene):Promise<void> {
+    const base=preloadedScene ? preloadedScene.normalState : await this.loadState(formId);
+    const scene=preloadedScene ?? await this.displayedScene(formId, base);
     const prefs=await getLibraryPreferences(this.context),now=Date.now();
     await scheduleWidget(prefs,formId,Math.min(widgetBoundary(base,now),widgetBoundary(scene.state,now)),now);
   }
@@ -130,8 +132,10 @@ export default class FridgeFormAbility extends FormExtensionAbility {
   onCastToNormalForm(formId:string):void{this.registrationQueue=this.registrationQueue.catch(()=>{}).then(()=>promoteWidget(this.context,formId));this.registrationQueue.catch((e:Error)=>hilog.warn(0,'FridgeForm','promote %{public}s',e.message));}
   onUpdateForm(formId: string): void {
     this.actionQueue = this.actionQueue.catch(() => {}).then(async () => {
-      try {await this.refreshDueData(formId);}catch(e){hilog.warn(0,'FridgeForm','local data refresh: %{public}s',(e as Error).message);}
-      await this.pushForm(formId); await this.scheduleForm(formId);
+      let dueChanged = false;
+      try { dueChanged = await this.refreshDueData(formId); } catch (e) { hilog.warn(0, 'FridgeForm', 'local data refresh: %{public}s', (e as Error).message); }
+      const scene = await this.pushForm(formId, !dueChanged);
+      await this.scheduleForm(formId, scene ?? undefined);
     }).catch((e: Error) => hilog.error(0x0000, 'FridgeForm', 'update %{public}s', e.message));
   }
 
@@ -167,6 +171,14 @@ export default class FridgeFormAbility extends FormExtensionAbility {
         hilog.info(0,'BatteryRefresh','Form received provider pulse form=%{public}s',formId);
         await this.pushForm(formId,true);await this.scheduleForm(formId);return;
       }
+      if(message?.operation==='petInteract') {
+        const prefs=await getLibraryPreferences(this.context);
+        const current=await loadPetProfile(prefs);
+        const next=interactWithPet(current, message.kind==='feed'?'feed':'pet', Date.now());
+        await savePetProfile(prefs, next);
+        await this.pushForm(formId, false);
+        return;
+      }
       if(message?.operation==='configure'){formProvider.openFormEditAbility('ability://WidgetConfigAbility',formId,true);return;}
       if(message?.operation==='dismissScene') {
         const base=await this.loadState(formId);
@@ -177,7 +189,7 @@ export default class FridgeFormAbility extends FormExtensionAbility {
       const json=await prefs.get(canvasKey(action.cardId===visible.focusId?visible.focusSourceId||visible.state.canvasId:visible.state.canvasId),'') as string;
       let state=json?normalizeState(JSON.parse(json) as FridgeState):await this.loadState(formId),card=state.cards.find((item)=>item.id===action.cardId);
       if (card === undefined) return;
-      if (!applyCalendarAction(card, action.operation)) return;
+      if (!applyCardWidgetAction(card, action.operation, Date.now())) return;
       await this.saveStateAndWidgets(state,prefs);
     }).catch((e: Error) => hilog.error(0x0000, 'FridgeForm', 'action %{public}s', e.message)).finally(()=>{if(providerPulse)this.providerPulses.delete(formId);});
   }

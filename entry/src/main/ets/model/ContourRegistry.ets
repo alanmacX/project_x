@@ -3,6 +3,7 @@ import { FridgeCard, ShapePoint } from './CardSchema';
 
 // Contours belong to immutable image assets, not to the reactive component tree.
 // Keeping one entry per card avoids @Prop cloning thousands of points at every transition.
+const MAX_REGISTERED_CONTOURS: number = 256;
 const contours = new Map<string, ShapePoint[][]>();
 const compacted = new WeakMap<ShapePoint[][], ShapePoint[][]>();
 export function registerRenderContour(card: FridgeCard, prepared: boolean = false): string {
@@ -10,6 +11,11 @@ export function registerRenderContour(card: FridgeCard, prepared: boolean = fals
   const key = card.id + ':' + card.cutout + ':' + card.subjectVersion;
   let outline = compacted.get(card.outline);
   if (outline === undefined) { outline = prepared ? card.outline : compactContours(card.outline); compacted.set(card.outline, outline); }
+  if (contours.has(key)) contours.delete(key);
+  else if (contours.size >= MAX_REGISTERED_CONTOURS) {
+    const oldest = contours.keys().next().value as string;
+    contours.delete(oldest);
+  }
   contours.set(key, outline);
   return key;
 }

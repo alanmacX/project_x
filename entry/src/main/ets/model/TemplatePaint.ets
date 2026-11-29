@@ -48,6 +48,11 @@ export function paintTemplate(ctx: CanvasRenderingContext2D, scene: TemplateScen
         if (m.layer !== layer || m.kind === 'image')
             continue;
         ctx.save();
+        if (m.clipW > 0 && m.clipH > 0) {
+            ctx.beginPath();
+            ctx.rect(m.clipX, m.clipY, m.clipW, m.clipH);
+            ctx.clip();
+        }
         ctx.globalAlpha = m.opacity;
         if (m.angle) {
             ctx.translate(m.x + m.w / 2, m.y + m.h / 2);

@@ -15,13 +15,14 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 
 import { taskpool } from '@kit.ArkTS';
 import { deliverWidget } from './WidgetDelivery';
+import { PET_STORAGE_KEY } from './PetProfile';
 export { widgetImageKey } from './WidgetImageKey';
 
 interface DeliveredImages { manifest:string; acknowledgedAt:number; completedAt:number; json:string; dim:string; sceneContext:string; }
 const deliveredImages:Map<string,DeliveredImages>=new Map();
 const deliveryQueues:Map<string,Promise<void>>=new Map();
 /** Deliver the scene, including native binding serialization, without blocking app gestures. */
-export async function updateWidget(formId: string, json: string, dim: string, sceneContext:string='', contourCache:string='', guard:WidgetGuard|undefined=undefined): Promise<void> {
+export async function updateWidget(formId: string, json: string, dim: string, sceneContext:string='', contourCache:string='', guard:WidgetGuard|undefined=undefined, petProfileJson:string=''): Promise<void> {
   const queuedAt=Date.now(),overlapping=deliveryQueues.has(formId);
   // Serialize per form across canvases. Never reuse an unacknowledged image set or let
   // an older task finish after a newer document.
@@ -36,7 +37,7 @@ export async function updateWidget(formId: string, json: string, dim: string, sc
     }
     const manifest=previous&&Date.now()-previous.acknowledgedAt<60000?previous.manifest:'';
     try {
-      const result=await taskpool.execute(new taskpool.Task(deliverWidget,formId,json,dim,sceneContext,contourCache,queuedAt,manifest)) as string;
+      const result=await taskpool.execute(new taskpool.Task(deliverWidget,formId,json,dim,sceneContext,contourCache,queuedAt,manifest,petProfileJson)) as string;
       const completedAt=Date.now();
       deliveredImages.set(formId,{manifest:result,acknowledgedAt:manifest&&result===manifest?previous!.acknowledgedAt:completedAt,completedAt:completedAt,json:json,dim:dim,sceneContext:sceneContext});
     }catch(e){deliveredImages.delete(formId);throw e as Error;}
@@ -106,7 +107,7 @@ export async function pushWidgets(context: Context, json: string, refreshAll:boo
       try {
         const latest=await widgetInstance(context,id);
         if(!latest||latest.revision!==instance.revision||latest.removed||latestPush.get(id)!==sequence)return;
-        await updateWidget(id, sceneJson, instance.dimension,sceneWidgetContext(scene),await prefs.get('fridge_render_contours_v1_'+scene.state.canvasId,'') as string,new WidgetGuard(context,instance));
+        await updateWidget(id, sceneJson, instance.dimension,sceneWidgetContext(scene),await prefs.get('fridge_render_contours_v1_'+scene.state.canvasId,'') as string,new WidgetGuard(context,instance),await prefs.get(PET_STORAGE_KEY,'') as string);
         await scheduleWidget(prefs,id,deadline,now);
         if(latestPush.get(id)===sequence)liveDeliveries.set(id,liveKey);
         return;

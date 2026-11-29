@@ -1,5 +1,5 @@
 import { fileIo } from '@kit.CoreFileKit';
-export class GalleryThumbnail { source:string=''; path:string=''; dimension:string=''; aspect:number=1; rects:Record<string,number[]>={}; }
+export class GalleryThumbnail { source:string=''; path:string=''; dimension:string=''; aspect:number=1; empty:boolean=false; rects:Record<string,number[]>={}; }
 const memory:Map<string,GalleryThumbnail>=new Map();
 function memoryKey(dir:string,id:string):string{return dir+'/'+id;}
 export function rememberedGalleryPreview(dir:string,id:string):GalleryThumbnail|null{return memory.get(memoryKey(dir,id))??null;}
@@ -23,6 +23,7 @@ export async function cachedGalleryPreview(dir:string,id:string):Promise<Gallery
     if(item.rects&&typeof item.rects==='object')for(const dimension of ['2*2','2*4','4*4','6*4']){
       const rect=item.rects[dimension];if(Array.isArray(rect)&&rect.length===2&&rect.every(value=>Number.isFinite(value)&&value>0))rects[dimension]=rect;
     }
+    item.empty=item.empty===true;
     item.rects=rects;
     memory.set(memoryKey(dir,id),item);return item;
   }catch(_){return null;}

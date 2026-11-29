@@ -26,9 +26,9 @@ export struct TemplateSettings {
       if(compositionDefinition(this.card.template?.id??'')||compositionSlot(this.card.template?.id??'')){
         Text(compositionDefinition(this.card.template?.id??'')?.name??compositionSlot(this.card.template?.id??'')?.role??'').fontSize(16).fontColor(AppDesign.text(this.appDark)).width('100%')
       }else{
-        Scroll(){Row({space:8}){ForEach(CARD_TEMPLATES.filter(t=>t.kind===this.card.capability?.k),(item:TemplateDefinition)=>{
+        Scroll(){Row({space:8}){ForEach(CARD_TEMPLATES.filter((t)=>t.kind===this.card.capability?.k),(item:TemplateDefinition)=>{
           Button(item.name,{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(38).fontSize(14).fontColor(this.card.template?.id===item.id?AppDesign.background(this.appDark):AppDesign.text(this.appDark)).backgroundColor(this.card.template?.id===item.id?AppDesign.text(this.appDark):AppDesign.control(this.appDark)).onClick(()=>this.onDesign(item.id))
-        })}}.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+        },(item:TemplateDefinition):string=>item.id)}}.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
       }
       if(this.photographic()){
         Row({space:12}){
@@ -41,7 +41,7 @@ export struct TemplateSettings {
       Row({space:12}){Text('配色').fontSize(15).fontColor(AppDesign.text(this.appDark));ForEach(['','cream','cobalt','ink'],(p:string,index:number)=>{
         Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}){if((this.card.template?.palette??'')===p){SymbolGlyph($r('sys.symbol.checkmark')).fontSize(14).fontColor([this.paletteColors(p)[1]])}}
           .width(38).height(38).backgroundColor(this.paletteColors(p)[0]).border({width:1,color:'#40808080'}).accessibilityText(['原色','奶油','钴蓝','墨色'][index]).onClick(()=>this.onPalette(p))
-      })}.width('100%')
+      },(p:string):string=>p||'default')}.width('100%')
       if(!compositionSlot(this.card.template?.id??'')){
         Row(){Text('铺满画布').fontSize(15).fontColor(AppDesign.text(this.appDark)).layoutWeight(1);Toggle({type:ToggleType.Switch,isOn:this.card.template?.fill===true}).onChange((v:boolean)=>this.onFill(v))}.width('100%')
         if(this.card.template?.fill){SettingsSegmented({labels:['模板底色','智能多色'],selectedIndex:this.card.template?.background==='smart'?1:0,appDark:this.appDark,onSelect:(i:number)=>this.onBackground(i===1?'smart':'template')})}

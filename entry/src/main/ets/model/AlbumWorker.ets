@@ -2,7 +2,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { CapBlock } from './CardSchema';
 import { imagePalette } from './BackgroundInputs';
-import { blendPixels } from './BackgroundPalette';
+import { blendPixels, colorLab } from './BackgroundPalette';
 import { albumAnchors, isSquareAlbumCover } from './AlbumLayout';
 @Concurrent
 export async function importAlbumCover(uri:string,json:string,filesDir:string):Promise<string> {
@@ -17,9 +17,11 @@ export async function importAlbumCover(uri:string,json:string,filesDir:string):P
     const ratio=Math.min(1,500/Math.max(info.size.width,info.size.height));pixel=await source.createPixelMap({desiredSize:{width:Math.max(1,Math.round(info.size.width*ratio)),height:Math.max(1,Math.round(info.size.height*ratio))}});
     packer=image.createImagePacker();created.push(cover);file=await fileIo.open(cover,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE);await packer.packToFile(pixel,file.fd,{format:'image/jpeg',quality:94});fileIo.closeSync(file.fd);file=null;await pixel.release();pixel=null;
     const palette=await imagePalette('file://'+cover),rgba=blendPixels(albumAnchors(palette),palette[0],320,320);
+    let vivid=palette[0]??'#2855BC',bestChroma=-1;
+    for(const hex of palette){const lab=colorLab(hex),ch=Math.hypot(lab.a,lab.b);if(lab.l<88&&lab.l>10&&ch>bestChroma){bestChroma=ch;vivid=hex;}}
     pixel=await image.createPixelMap(rgba.buffer as ArrayBuffer,{size:{width:320,height:320},srcPixelFormat:image.PixelMapFormat.RGBA_8888,pixelFormat:image.PixelMapFormat.RGBA_8888,alphaType:image.AlphaType.OPAQUE});
     created.push(background);file=await fileIo.open(background,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE);await packer.packToFile(pixel,file.fd,{format:'image/png',quality:100});
-    cap.k='album';cap.albumId='';cap.albumSource='local';cap.albumCover='file://'+cover;cap.albumBackground='file://'+background;return JSON.stringify(cap);
+    cap.k='album';cap.albumId='';cap.albumSource='local';cap.albumCover='file://'+cover;cap.albumBackground='file://'+background;cap.readingTint=vivid;return JSON.stringify(cap);
   } catch(e) {if(file!==null){fileIo.closeSync(file.fd);file=null;}for(const p of created){try{await fileIo.unlink(p);}catch(_){}}throw e as Error;}
   finally {if(input!==null)fileIo.closeSync(input.fd);if(file!==null)fileIo.closeSync(file.fd);if(pixel!==null)await pixel.release();if(source!==null)await source.release();if(packer!==null)await packer.release();}
 }

@@ -74,12 +74,15 @@ export struct TemplatePhotoEditor {
  }
  private finish():void{this.publish();if(this.live.template)this.onDone(this.live.template);}
  private measureTitle():void {
-  if(!this.alive)return;const root=this.getUIContext().getFrameNodeById('photoCompositionNav');if(!root)return;
-  const pending:FrameNode[]=[root];let visited=0;
-  while(pending.length&&visited++<256){const node=pending.shift()!;if(node.getId()==='HdsTitleBar'){
-    const height=this.getUIContext().px2vp(node.getMeasuredSize().height);if(height>0&&Math.abs(height-this.titleInset)>.1)this.titleInset=height;return;
-   }let child=node.getFirstChild();while(child){pending.push(child);child=child.getNextSibling();}
+  if(!this.alive)return;const root=this.getUIContext().getFrameNodeById('photoCompositionNav');
+  if(root){
+   const pending:FrameNode[]=[root];let visited=0;
+   while(pending.length&&visited++<256){const node=pending.shift()!;if(node.getId()==='HdsTitleBar'){
+     const height=this.getUIContext().px2vp(node.getMeasuredSize().height);if(height>0){if(Math.abs(height-this.titleInset)>.1)this.titleInset=height;return;}
+    }let child=node.getFirstChild();while(child){pending.push(child);child=child.getNextSibling();}
+   }
   }
+  if(this.titleInset<=0)this.titleInset=56;
  }
  @Builder
  stage(){
@@ -108,7 +111,7 @@ export struct TemplatePhotoEditor {
     }.width('100%')
     Row({space:6}){ForEach(PHOTO_CLOCK_POSITIONS,(position:string,index:number)=>{
      Button(['左上','上方','右上','左下','下方','右下'][index],{type:ButtonType.ROUNDED_RECTANGLE,buttonStyle:ButtonStyleMode.NORMAL}).layoutWeight(1).height(44).padding({left:0,right:0}).fontSize(12).fontColor(this.draft.template?.clockPosition===position&&!this.draft.template?.clockAuto?AppDesign.background(this.appDark):AppDesign.text(this.appDark)).backgroundColor(this.draft.template?.clockPosition===position&&!this.draft.template?.clockAuto?AppDesign.text(this.appDark):AppDesign.control(this.appDark)).onClick(()=>this.change('position',position))
-    })}.width('100%')
+    },(position:string):string=>position)}.width('100%')
    }
    if(!this.compact()){Text('拖动照片 · 双指缩放').fontSize(13).fontColor(AppDesign.muted(this.appDark)).height(24)}
   }.width('100%').padding(this.compact()?12:16)

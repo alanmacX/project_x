@@ -8,17 +8,19 @@ import { picker } from '@kit.CoreFileKit';
 import { LessonExceptionEditor } from './LessonExceptionEditor';
 @CustomDialog
 export struct CalendarRulesDialog {
-  controller:CustomDialogController;
+  controller?:CustomDialogController;
   cap:CapBlock={k:'timetable'};
   appDark:boolean=false;
+  onClose:()=>void=()=>{};
   onSave:(cap:CapBlock)=>void=()=>{};
   @State draft:CapBlock={k:'timetable'};
   @State busy:boolean=false;
   @State error:string='';
   private alive:boolean=true;
   private lessonDialog:CustomDialogController|null=null;
+  private dismissDialog():void {this.controller?.close();this.onClose();}
   aboutToAppear():void {this.draft=JSON.parse(JSON.stringify(this.cap)) as CapBlock;}
-  aboutToDisappear():void {this.alive=false;this.lessonDialog?.close();}
+  aboutToDisappear():void {this.alive=false;this.lessonDialog?.close();this.lessonDialog=null;}
   private missingYears():number[] {return missingHolidayYears(this.draft.semester??'',Math.max(1,...(this.draft.courses??[]).map((c)=>c.lastWeek)));}
   private update():void {this.draft=JSON.parse(JSON.stringify(this.draft)) as CapBlock;}
   private day(run:(date:string)=>void,initial:string=dateKey(new Date())):void {
@@ -41,7 +43,7 @@ export struct CalendarRulesDialog {
   }
   private lesson():void {
     if(!(this.draft.courses??[]).length){this.error='请先导入或添加课程';return;}
-    this.lessonDialog=new CustomDialogController({builder:LessonExceptionEditor({courses:this.draft.courses??[],semester:this.draft.semester??'',appDark:this.appDark,onSave:(change:CourseChange)=>{
+    this.lessonDialog=new CustomDialogController({builder:LessonExceptionEditor({courses:this.draft.courses??[],semester:this.draft.semester??'',appDark:this.appDark,onClose:()=>{this.lessonDialog?.close();},onSave:(change:CourseChange)=>{
       if(!this.alive)return;
       const changes=(this.draft.courseChanges??[]).filter((c:CourseChange)=>!(c.courseId===change.courseId&&c.date===change.date));
       if(changes.length>=256){this.error='单次调课最多 256 条';return;}
@@ -88,7 +90,7 @@ export struct CalendarRulesDialog {
         }.width('100%')
       }.width('100%')}.width('100%').layoutWeight(1).scrollBar(BarState.Off)
       if(this.error){Text(this.error).fontSize(12).fontColor('#C43A35').width('100%').maxLines(3)}
-      Row({space:12}) {Button('取消',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL}).height(44).layoutWeight(1).backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).onClick(()=>this.controller.close());Button('保存',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL}).height(44).layoutWeight(1).enabled(!this.busy).backgroundColor(AppDesign.selected(this.appDark)).fontColor(AppDesign.onSelected(this.appDark)).onClick(()=>{this.onSave(this.draft);this.controller.close();})}.width('100%')
+      Row({space:12}) {Button('取消',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL}).height(44).layoutWeight(1).backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).onClick(()=>this.dismissDialog());Button('保存',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL}).height(44).layoutWeight(1).enabled(!this.busy).backgroundColor(AppDesign.selected(this.appDark)).fontColor(AppDesign.onSelected(this.appDark)).onClick(()=>{this.onSave(this.draft);this.dismissDialog();})}.width('100%')
     }.width('94%').height('85%').constraintSize({maxWidth:620,maxHeight:640}).padding(20).borderRadius(24).backgroundColor(AppDesign.surface(this.appDark))
   }
 }

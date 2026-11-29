@@ -1,7 +1,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),ts=require('typescript');
 const core=vm.createContext({});vm.runInContext(fs.readFileSync('previewer/shared-models.js','utf8'),core);const nativeCache=new Map();const load=n=>{try{return core.FridgeCore.load(n);}catch(e){if(!String(e.message).startsWith('Unknown shared model'))throw e;}if(nativeCache.has(n))return nativeCache.get(n);const out={exports:{}};nativeCache.set(n,out.exports);vm.runInNewContext(ts.transpileModule(fs.readFileSync('entry/src/main/ets/model/'+n+'.ets','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports:out.exports,require:p=>load(p.split('/').pop())});return out.exports;};
 const source=fs.readFileSync('entry/src/main/ets/pages/Index.ets','utf8');
-const local=source.slice(source.indexOf('  @State customizerOpen:'),source.indexOf('  private openMaterialLibrary(')).replaceAll('@State ','');
+const local=source.slice(source.indexOf('  @State customizerOpen:'),source.indexOf('  @Builder\n  materialLibraryPage()')).replaceAll('@State ','');
 const route=source.slice(source.indexOf('  private openEditor('),source.indexOf('  private mountEditorSection('));
 const env={exports:{},templateFillState:load('TemplateFillPolicy').templateFillState,SceneRect:load('SceneLayout').SceneRect,cardViewSnapshot:load('CardViewSnapshot').cardViewSnapshot,compositionPaletteState:load('CompositionPalette').compositionPaletteState,CardEditHistory:load('CardEditHistory').CardEditHistory};
 vm.runInNewContext(ts.transpileModule(`export class Host {

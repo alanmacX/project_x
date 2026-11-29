@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src blob:">
+<title>小贴空间</title>
+<style>
+html,body,#viewport,canvas{margin:0;width:100%;height:100%;overflow:hidden;background:#F7F4EE}
+#viewport{position:relative;touch-action:none}
+canvas{position:absolute;inset:0;display:block}
+canvas[hidden]{display:none}
+#status{position:absolute;inset:0;display:grid;place-items:center;color:#746B61;font:13px sans-serif;pointer-events:none}
+#status[hidden]{display:none}
+</style>
+<div id="viewport" role="img" aria-label="小贴空间，轻点互动，左右拖动可转动视角">
+  <canvas id="stage"></canvas><canvas id="software" hidden></canvas>
+</div>
+<div id="status" role="status">正在布置小贴空间…</div>
+<script>
+'use strict';
+const canvas = document.getElementById('stage');
+const viewport = document.getElementById('viewport');
+const software = document.getElementById('software');
+const message = document.getElementById('status');
+const unit = [1, 1, 1], zero = [0, 0, 0], identityQ = [0, 0, 0, 1];
+const palettes = {
+  'cream-apricot': '#EEEADF', 'taro-milk': '#9AA8BC', 'matcha-oat': '#A5AD93',
+  'sesame-latte': '#777477', 'cocoa-toast': '#C58D77'
+};
+const state = {species:'mochi-cat', materialId:'clay', paletteId:'cream-apricot',
+  hat:'none', showLamp:true, showPlant:true, showVinyl:true, lampOn:false, hopTrigger:0};
+let pendingHop = false, updateScene = () => {};
+window.applyPetState = json => {
+  const next = JSON.parse(json);
+  if (next.hopTrigger !== undefined && next.hopTrigger !== state.hopTrigger) pendingHop = true;
+  Object.assign(state, next);
+  updateScene();
+};
+
+let orbit = 0, drag = null;
+viewport.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0) return;
+  drag = {id:e.pointerId, x:e.clientX, y:e.clientY, orbit, moved:false};
+  viewport.setPointerCapture(e.pointerId);
+});
+viewport.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x;
+  if (Math.hypot(dx, e.clientY - drag.y) > 6) drag.moved = true;
+  if (drag.moved) orbit = Math.max(-38, Math.min(38, drag.orbit + dx * 0.35));
+});
+viewport.addEventListener('pointerup', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 6) pendingHop = true;
+  drag = null;
+});
+viewport.addEventListener('lostpointercapture', () => { drag = null; });
+
+async function asset(name) {
+  if (typeof window.petBridge?.readAssetBase64 === 'function') {
+    // Match PetWebBridge's chunk size to keep each proxy response small.
+    const chunkSize = 96 * 1024;
+    const chunks = [];
+    let size = 0;
+    for (let offset = 0; ; offset += chunkSize) {
+      const encoded = window.petBridge.readAssetBase64(name, offset);
+      if (typeof encoded !== 'string') throw new Error('Invalid bridge response: ' + name);
+      const chunk = atob(encoded);
+      chunks.push(chunk);
+      size += chunk.length;
+      if (chunk.length < chunkSize) break;
+    }
+    if (!size) throw new Error('Empty packaged asset: ' + name);
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      for (let i = 0; i < chunk.length; i++) bytes[offset++] = chunk.charCodeAt(i);
+    }
+    return bytes.buffer;
+  }
+  // Standalone browser preview only: packaged ArkWeb must never fetch.
+  if (!browserPreview || nativeStartup) throw new Error('Native petBridge unavailable: ' + name);
+  const response = await fetch('./' + name);
+  if (!response.ok) throw new Error('Missing preview asset: ' + name);
+  return response.arrayBuffer();
+}
+
+function multiply(a, b) {
+  const out = new Float32Array(16);
+  for (let c = 0; c < 16; c += 4) {
+    for (let r = 0; r < 4; r++) {
+      out[c+r] = a[r]*b[c] + a[r+4]*b[c+1] + a[r+8]*b[c+2] + a[r+12]*b[c+3];
+    }
+  }
+  return out;
+}
+
+function trs(t, q, s) {
+  const [x,y,z,w] = q, [a,b,c] = s;
+  return new Float32Array([
+    (1-2*(y*y+z*z))*a, 2*(x*y+z*w)*a, 2*(x*z-y*w)*a, 0,
+    2*(x*y-z*w)*b, (1-2*(x*x+z*z))*b, 2*(y*z+x*w)*b, 0,
+    2*(x*z+y*w)*c, 2*(y*z-x*w)*c, (1-2*(x*x+y*y))*c, 0,
+    t[0],t[1],t[2],1
+  ]);
+}
+
+function rigidInverse(m) {
+  const [x,y,z] = m.subarray(12,15);
+  return new Float32Array([
+    m[0],m[4],m[8],0, m[1],m[5],m[9],0, m[2],m[6],m[10],0,
+    -m[0]*x-m[1]*y-m[2]*z, -m[4]*x-m[5]*y-m[6]*z, -m[8]*x-m[9]*y-m[10]*z,1
+  ]);
+}
+
+function slerp(a, b, u) {
+  const dot = a.reduce((sum, x, i) => sum + x*b[i], 0);
+  const angle = Math.acos(Math.min(1, Math.abs(dot)));
+  const sin = Math.sin(angle);
+  const l = sin > 1e-5 ? Math.sin((1-u)*angle)/sin : 1-u;
+  const r = (dot < 0 ? -1 : 1) * (sin > 1e-5 ? Math.sin(u*angle)/sin : u);
+  const q = a.map((x,i) => l*x + r*b[i]);
+  const norm = Math.hypot(...q);
+  return q.map(x => x/norm);
+}
+
+function sample(track, time) {
+  const {times, values, width, interpolation, path} = track;
+  let i = 0;
+  while (i + 1 < times.length && times[i+1] <= time) i++;
+  const j = Math.min(i+1, times.length-1);
+  const dt = times[j]-times[i], u = dt ? Math.max(0,(time-times[i])/dt) : 0;
+  const cubic = interpolation === 'CUBICSPLINE';
+  const key = (k, part) => values.slice((cubic ? k*3+part : k)*width,
+    (cubic ? k*3+part : k)*width+width);
+  const a = key(i,1), b = key(j,1);
+  if (interpolation === 'STEP') return a;
+  if (!cubic) return path === 'rotation' ? slerp(a,b,u) : a.map((x,k) => x+(b[k]-x)*u);
+  const out = key(i,2), incoming = key(j,0), u2 = u*u, u3 = u2*u;
+  const result = a.map((x,k) => (2*u3-3*u2+1)*x + (u3-2*u2+u)*dt*out[k] +
+    (-2*u3+3*u2)*b[k] + (u3-u2)*dt*incoming[k]);
+  if (path !== 'rotation') return result;
+  const norm = Math.hypot(...result);
+  return result.map(x => x/norm);
+}
+
+const vertex = `
+attribute vec3 position, normal;
+attribute vec2 uv;
+uniform mat4 model, viewProjection;
+varying mediump vec3 worldPosition, worldNormal;
+varying mediump vec2 texcoord;
+void main() {
+  vec4 p = model * vec4(position,1.0);
+  vec3 a = model[0].xyz, b = model[1].xyz, c = model[2].xyz;
+  worldNormal = normalize(mat3(cross(b,c),cross(c,a),cross(a,b))*normal);
+  worldPosition = p.xyz;
+  texcoord = uv;
+  gl_Position = viewProjection*p;
+}`;
+const fragment = `
+precision mediump float;
+varying mediump vec3 worldPosition, worldNormal;
+varying mediump vec2 texcoord;
+uniform sampler2D albedo;
+uniform vec3 tint, emission, bulb;
+uniform float lamp, petBody;
+void main() {
+  vec3 n = normalize(worldNormal);
+  vec3 base = pow(texture2D(albedo,texcoord).rgb,vec3(2.2))*tint;
+  float hemi = 0.5+0.5*n.y;
+  vec3 ambient = mix(vec3(0.41,0.36,0.35),vec3(0.83,0.85,0.88),hemi);
+  float nl = dot(n,normalize(vec3(0.45,0.8,0.6)));
+  float diffuse = mix(max(nl,0.0),clamp((nl+0.45)/1.45,0.0,1.0),0.65);
+  vec3 delta = bulb-worldPosition;
+  float distance2 = dot(delta,delta);
+  float point = lamp*max(dot(n,delta*inversesqrt(max(distance2,0.001))),0.0)/(1.0+5.0*distance2);
+  // Diffuse-only dielectric response, with soft contact and room-corner occlusion.
+  float ao = 1.0-0.14*(1.0-hemi)*(1.0-smoothstep(0.03,0.55,worldPosition.y));
+  float shadow = exp(-3.5*dot(worldPosition.xz-vec2(0.0,0.08),worldPosition.xz-vec2(0.0,0.08)));
+  ao *= 1.0-0.22*shadow*(1.0-petBody)*(1.0-smoothstep(0.02,0.15,worldPosition.y));
+  vec3 lit = base*ao*(ambient+diffuse*vec3(0.45,0.37,0.30)+point*vec3(0.85,0.50,0.24));
+  gl_FragColor = vec4(pow(clamp(lit+emission,0.0,1.0),vec3(1.0/2.2)),1.0);
+}`;
+
+async function decodeImage(data, type) {
+    const url = URL.createObjectURL(new Blob([data],{type}));
+    try {
+      const image = new Image();
+      await new Promise((resolve,reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error('Stage texture decode failed'));
+        image.src = url;
+      });
+      return image;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+const materialIds = ['clay','felt','ceramic'];
+let scenePromise;
+function loadStage() {
+  return scenePromise ?? (scenePromise = readStage());
+}
+
+async function readStage() {
+  const textureRequests = materialIds.map(async id => {
+    try { return await decodeImage(await asset('tex_'+id+'.jpg'),'image/jpeg'); }
+    catch (error) { console.warn('[PetStage3D]',error); return null; }
+  });
+  const binary = await asset('xiaotie_space.glb');
+  const header = new DataView(binary);
+  if (header.getUint32(0,true) !== 0x46546c67 || header.getUint32(4,true) !== 2 ||
+      header.getUint32(8,true) !== binary.byteLength || header.getUint32(16,true) !== 0x4e4f534a) {
+    throw new Error('Invalid GLB header');
+  }
+  const jsonSize = header.getUint32(12,true);
+  const bin = 28+jsonSize;
+  if (header.getUint32(bin-4,true) !== 0x004e4942) throw new Error('Missing GLB BIN chunk');
+  const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(binary,20,jsonSize)));
+  const bytesOf = index => {
+    const view = doc.bufferViews[index];
+    return new Uint8Array(binary,bin+(view.byteOffset || 0),view.byteLength);
+  };
+  const widths = {SCALAR:1,VEC2:2,VEC3:3,VEC4:4};
+  function accessor(index) {
+    const a = doc.accessors[index], view = doc.bufferViews[a.bufferView];
+    const width = widths[a.type];
+    const Type = {5123:Uint16Array,5126:Float32Array}[a.componentType];
+    if (!Type || !width || a.sparse ||
+        (view.byteStride && view.byteStride !== width*Type.BYTES_PER_ELEMENT)) {
+      throw new Error('Unsupported stage accessor');
+    }
+    return new Type(binary,bin+(view.byteOffset || 0)+(a.byteOffset || 0),a.count*width);
+  }
+
+  const primitives = doc.meshes.map(mesh => mesh.primitives.map(p => ({
+    attributes: ['POSITION','NORMAL','TEXCOORD_0'].map(name => accessor(p.attributes[name])),
+    indices: accessor(p.indices), material: doc.materials[p.material]
+  })));
+  const [images, embedded] = await Promise.all([
+    Promise.all(textureRequests),
+    Promise.all(doc.textures.map(async ({source}) => {
+      const image = doc.images[source];
+      try { return await decodeImage(bytesOf(image.bufferView),image.mimeType); }
+      catch (error) { console.warn('[PetStage3D]',error); return null; }
+    }))
+  ]);
+  const nodes = doc.nodes;
+  const named = Object.fromEntries(nodes.map(n => [n.name,n]));
+  const roots = doc.scenes[doc.scene || 0].nodes;
+  const forms = named.Pet_Rig.extras.forms;
+  let tint;
+  updateScene = () => {
+    const body = state.species === 'mochi-cat' ? 'Body_Orb' : 'Body_Pebble';
+    for (const name of Object.keys(forms)) {
+      named[name].hidden = name !== body;
+      named[name].scale = unit;
+    }
+    for (const [name, transform] of Object.entries(forms[body].eyes)) Object.assign(named[name],transform);
+    for (const [name, transform] of Object.entries(forms[body].hats)) {
+      Object.assign(named[name],transform);
+      named[name].hidden = name.slice(4).toLowerCase() !== state.hat;
+    }
+    named.Decor_Lamp.hidden = !state.showLamp;
+    named.Decor_Plant.hidden = !state.showPlant;
+    named.Decor_Vinyl.hidden = !state.showVinyl;
+    const hex = parseInt((state.color || palettes[state.paletteId] || palettes['cream-apricot']).slice(1),16);
+    tint = [16,8,0].map(shift => {
+      const s = ((hex >> shift) & 255)/255;
+      return s <= 0.04045 ? s/12.92 : ((s+0.055)/1.055)**2.4;
+    });
+  };
+  updateScene();
+
+  const clips = Object.fromEntries(doc.animations.map(animation => {
+    const tracks = animation.channels.map(({sampler,target}) => {
+      const s = animation.samplers[sampler];
+      return {node:nodes[target.node], path:target.path, times:accessor(s.input),
+        values:accessor(s.output), width:widths[doc.accessors[s.output].type],
+        interpolation:s.interpolation || 'LINEAR'};
+    });
+    return [animation.name,{tracks,duration:Math.max(...tracks.map(t => t.times[t.times.length-1]))}];
+  }));
+  const idle = clips.Idle_Alive, hop = clips.Happy_Hop;
+  const camera = named.Camera_Isometric;
+  const cameraMatrix = trs(camera.translation,camera.rotation,unit);
+  const ortho = doc.cameras[camera.camera].orthographic;
+  const identity = trs(zero,identityQ,unit);
+  // Bulb position from the authored hierarchy.
+  const bulb = [0,1,2].map(i => named.Decor_Lamp.translation[i] +
+    named.Lamp_Head.translation[i] + named.Lamp_Bulb.translation[i]);
+
+  const rig = nodes.indexOf(named.Pet_Rig);
+  function visit(index,parent,draw) {
+    const n = nodes[index];
+    if (n.hidden) return;
+    const model = multiply(parent,n.matrix || trs(n.translation || zero,n.rotation || identityQ,n.scale || unit));
+    if (n.mesh !== undefined) draw(n,model);
+    for (const child of n.children || []) visit(child,model,draw);
+  }
+  function drawRoom(draw) {
+    for (const root of roots) if (root !== rig) visit(root,identity,draw);
+  }
+  function drawPet(draw) { visit(rig,identity,draw); }
+
+  let idleStart = performance.now(), hopStart = null, previous = idleStart, angle = 0;
+  function animate(now) {
+    let idleTime = ((now-idleStart)/1000)%idle.duration;
+    if (pendingHop) {
+      if (hopStart === null || now-hopStart >= hop.duration*1000) hopStart = now;
+      pendingHop = false;
+    }
+    const hopTime = hopStart === null ? 0 : (now-hopStart)/1000;
+    if (hopStart !== null && hopTime >= hop.duration) {
+      idleStart = now;
+      idleTime = 0;
+      hopStart = null;
+    }
+    const blend = t => { const s = Math.min(1,Math.max(0,t)); return s*s*(3-2*s); };
+    for (const track of idle.tracks) {
+      let pose = sample(track,idleTime);
+      if (hopStart !== null) {
+        const h = hop.tracks.find(t => t.node === track.node && t.path === track.path);
+        if (h) {
+          const end = hop.duration-hopTime;
+          const weight = blend(hopTime/0.12)*blend(end/0.16);
+          if (end < 0.16) {
+            const rest = sample(track,0), mix = 1-blend(end/0.16);
+            pose = track.path === 'rotation' ? slerp(pose,rest,mix) :
+              pose.map((x,i) => x+(rest[i]-x)*mix);
+          }
+          const target = sample(h,hopTime);
+          pose = track.path === 'rotation' ? slerp(pose,target,weight) :
+            pose.map((x,i) => x+(target[i]-x)*weight);
+        }
+      }
+      track.node[track.path] = pose;
+    }
+
+    angle += (orbit-angle)*(1-Math.exp(-(now-previous)/65));
+    if (Math.abs(orbit-angle) < 0.02) angle = orbit;
+    previous = now;
+    return hopStart === null ? null : hopTime;
+  }
+  function cameraView(width,height) {
+    const aspect = width/height;
+    const x = ortho.xmag*Math.max(1,aspect), y = ortho.ymag*Math.max(1,1/aspect);
+    const near = ortho.znear, far = ortho.zfar;
+    const yaw = angle*Math.PI/360;
+    const pivot = trs([0,0,-0.35],identityQ,unit);
+    const spin = trs(zero,[0,Math.sin(yaw),0,Math.cos(yaw)],unit);
+    const offset = trs([0,0,0.35],identityQ,unit);
+    const view = rigidInverse(multiply(multiply(multiply(pivot,spin),offset),cameraMatrix));
+
+    const projection = new Float32Array([1/x,0,0,0, 0,1/y,0,0,
+      0,0,-2/(far-near),0, 0,0,-(far+near)/(far-near),1]);
+    return multiply(projection,view);
+  }
+  return {primitives,images,embedded,bulb,animate,cameraView,drawRoom,drawPet,
+    get tint() { return tint; }, get angle() { return angle; }};
+}
+
+async function startWebGL() {
+  const gl = canvas.getContext('webgl', {alpha:false, antialias:true});
+  if (!gl) throw new Error('WebGL 1 unavailable');
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader,source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program,shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  const u = Object.fromEntries(['model','viewProjection','albedo','tint','emission','bulb','lamp','petBody']
+    .map(name => [name,gl.getUniformLocation(program,name)]));
+  const locations = ['position','normal','uv'].map(name => gl.getAttribLocation(program,name));
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(247/255,244/255,238/255,1);
+  gl.uniform1i(u.albedo,0);
+
+  const scene = await loadStage();
+  if (softwareActive) return;
+  if (gl.isContextLost()) return useSoftware('WebGL context lost during setup');
+  function buffer(data,target) {
+    const b = gl.createBuffer();
+    gl.bindBuffer(target,b);
+    gl.bufferData(target,data,gl.STATIC_DRAW);
+    return b;
+  }
+  const meshes = scene.primitives.map(mesh => mesh.map(p => ({
+    attributes: p.attributes.map(data => buffer(data,gl.ARRAY_BUFFER)),
+    indices: buffer(p.indices,gl.ELEMENT_ARRAY_BUFFER),
+    count: p.indices.length, material: p.material
+  })));
+  function makeTexture(image) {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    if (image) gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+    else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,
+      new Uint8Array([255,255,255,255]));
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    if (image && (image.width & (image.width-1)) === 0 && (image.height & (image.height-1)) === 0) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    }
+    return texture;
+  }
+
+  const white = makeTexture(null);
+  const embedded = scene.embedded.map(image => image ? makeTexture(image) : white);
+  const textures = new Map();
+  scene.images.forEach((image,i) => { if (image) textures.set(materialIds[i],makeTexture(image)); });
+  const bulb = scene.bulb;
+  gl.uniform3fv(u.bulb,bulb);
+
+  function draw(n, model) {
+    gl.uniformMatrix4fv(u.model,false,model);
+    for (const p of meshes[n.mesh]) {
+      const mat = p.material, pbr = mat.pbrMetallicRoughness;
+      const body = mat.name === 'Mat_PetBody';
+      gl.uniform1f(u.petBody,body ? 1 : 0);
+      gl.uniform3fv(u.tint,body ? scene.tint : pbr.baseColorFactor.slice(0,3));
+      gl.uniform3fv(u.emission,mat.emissiveFactor && state.showLamp && state.lampOn ?
+        mat.emissiveFactor.map(v => v*0.35) : zero);
+      gl.bindTexture(gl.TEXTURE_2D,body ? textures.get(state.materialId) || textures.get('clay') || embedded[0] || white : embedded[pbr.baseColorTexture?.index] || white);
+      p.attributes.forEach((attribute,i) => {
+        gl.bindBuffer(gl.ARRAY_BUFFER,attribute);
+        gl.enableVertexAttribArray(locations[i]);
+        gl.vertexAttribPointer(locations[i],i === 2 ? 2 : 3,gl.FLOAT,false,0,0);
+      });
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,p.indices);
+      gl.drawElements(gl.TRIANGLES,p.count,gl.UNSIGNED_SHORT,0);
+    }
+  }
+
+  function frame(now) {
+    if (softwareActive) return;
+    if (gl.isContextLost()) return useSoftware('WebGL context lost during rendering');
+    scene.animate(now);
+    const dpr = Math.min(devicePixelRatio || 1,2);
+    const width = Math.max(1,Math.round(canvas.clientWidth*dpr));
+    const height = Math.max(1,Math.round(canvas.clientHeight*dpr));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    gl.viewport(0,0,width,height);
+
+    gl.uniformMatrix4fv(u.viewProjection,false,scene.cameraView(width,height));
+    gl.uniform1f(u.lamp,state.showLamp && state.lampOn ? 1 : 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    scene.drawRoom(draw);
+    scene.drawPet(draw);
+    message.hidden = true;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+// Software path: rasterize the same indexed GLB meshes into a small, depth-tested
+// ImageData buffer. Only the rig is redrawn when the room/camera are stationary.
+const linear = Float32Array.from({length:256},(_,i) => (i/255 <= 0.04045 ?
+  i/255/12.92 : ((i/255+0.055)/1.055)**2.4));
+const display = Uint32Array.from({length:4096},(_,i) => {
+  const x = i/4095;
+  return Math.round(255*(x <= 0.0031308 ? 12.92*x : 1.055*x**(1/2.4)-0.055));
+});
+const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+const rShift = littleEndian ? 0 : 24, gShift = littleEndian ? 8 : 16, bShift = littleEndian ? 16 : 8;
+const alpha = 255 << (littleEndian ? 24 : 0);
+const packed = (r,g,b) => alpha | (r<<rShift) | (g<<gShift) | (b<<bShift);
+const encode = x => display[Math.min(4095,Math.max(0,(x*4095+0.5)|0))];
+
+function readPixels(images) {
+  const scratch = document.createElement('canvas');
+  const ctx = scratch.getContext('2d',{willReadFrequently:true});
+  return images.map(image => {
+    if (!image) return null;
+    scratch.width = scratch.height = 256;
+    ctx.drawImage(image,0,0,256,256);
+    return ctx.getImageData(0,0,256,256).data;
+  });
+}
+
+function smileMesh(material) {
+  // Rounded raised ink ribbon in each eye's tangent plane, so depth testing
+  // still hides the far eye at oblique angles and through hats.
+  const positions = [], normals = [], uv = [], indices = [];
+  for (let i=0; i<=16; ++i) {
+    const a = Math.PI*i/16;
+    for (const edge of [1,-1]) {
+      const round = 0.012*Math.sqrt(Math.max(0,Math.sin(a)));
+      const x = (0.049+edge*round)*Math.cos(a);
+      const y = (0.046+edge*round)*Math.sin(a)-0.018;
+      positions.push(x,y,0.020-2*x*x);
+      normals.push(0,0,1);
+      uv.push(0,0);
+    }
+    const j = i*2;
+    if (i) indices.push(j-2,j,j-1,j,j+1,j-1);
+  }
+  return {attributes:[positions,normals,uv],indices,material};
+}
+
+async function startSoftware() {
+  const ctx = software.getContext('2d',{alpha:false});
+  if (!ctx) throw new Error('Canvas2D unavailable');
+  const scene = await loadStage();
+  const textures = readPixels(scene.images);
+  const embedded = readPixels(scene.embedded);
+  console.info('[PetStage3D] assets loaded');
+  let width = 0, height = 0, image, pixels, depth, roomPixels, roomDepth;
+  let roomKey = '', vp, hopTime, blink, lit;
+  let vertexData = new Float32Array(0);
+  let smile, firstFrame = true, waitingForSize = false;
+
+  function draw(n,model) {
+    const eye = n.name === 'Eye_L' || n.name === 'Eye_R';
+    for (const mesh of scene.primitives[n.mesh]) {
+      if (eye && hopTime !== null && hopTime > 0.14 && hopTime < 1.19) {
+        smile ?? (smile = smileMesh(mesh.material));
+        raster(smile,model,n.name,1);
+      } else {
+        raster(mesh,model,n.name,eye ? blink : 1);
+      }
+    }
+  }
+
+  function raster(mesh,m,name,yScale) {
+    const [positions,normals,uv] = mesh.attributes;
+    const ix = mesh.indices, mat = mesh.material, pbr = mat.pbrMetallicRoughness;
+    const body = mat.name === 'Mat_PetBody';
+    const floor = name === 'Room_Floor';
+    const tint = body ? scene.tint : pbr.baseColorFactor;
+    const texture = body ? textures[materialIds.indexOf(state.materialId)] || textures[0] || embedded[0] :
+      embedded[pbr.baseColorTexture?.index];
+    const emission = lit && mat.emissiveFactor;
+    const [er,eg,eb] = emission || zero;
+    const [tr,tg,tb] = tint;
+    const p = multiply(vp,m);
+    // Inverse transpose (up to a common determinant), including scaled hats.
+    const [a,b,c,,d,e,f,,g,h,k] = m;
+    const nx0=e*k-f*h, nx1=f*g-d*k, nx2=d*h-e*g;
+    const ny0=h*c-k*b, ny1=k*a-g*c, ny2=g*b-h*a;
+    const nz0=b*f-c*e, nz1=c*d-a*f, nz2=a*e-b*d;
+    const [lx,ly,lz] = scene.bulb;
+    const halfW=width/2, halfH=height/2;
+    const stride = 11;
+    if (vertexData.length < positions.length/3*stride) vertexData = new Float32Array(positions.length/3*stride);
+    const v = vertexData;
+    for (let i=0,j=0,u=0; i<positions.length; i+=3,j+=stride,u+=2) {
+      const x=positions[i], y=positions[i+1]*yScale, z=positions[i+2];
+      const wx=a*x+d*y+g*z+m[12], wy=b*x+e*y+h*z+m[13], wz=c*x+f*y+k*z+m[14];
+      let nx=normals[i], ny=normals[i+1]/yScale, nz=normals[i+2];
+      const sx=nx0*nx+ny0*ny+nz0*nz, sy=nx1*nx+ny1*ny+nz1*nz, sz=nx2*nx+ny2*ny+nz2*nz;
+      const length=1/Math.sqrt(sx*sx+sy*sy+sz*sz);
+      nx=sx*length; ny=sy*length; nz=sz*length;
+      const hemi=0.5+0.5*ny, nd=-0.39*nx+0.79*ny+0.47*nz;
+      const diffuse=0.35*Math.max(nd,0)+0.65*Math.max(0,Math.min(1,(nd+0.45)/1.45));
+      const ao=1-0.14*(1-hemi)*Math.max(0,Math.min(1,(0.55-wy)/0.52));
+      let point=0;
+      if (lit && !floor) {
+        const dx=lx-wx, dy=ly-wy, dz=lz-wz, dist=dx*dx+dy*dy+dz*dz;
+        point=Math.max(0,(nx*dx+ny*dy+nz*dz)/Math.sqrt(Math.max(0.001,dist)))/(1+5*dist);
+      }
+      const cw=p[3]*x+p[7]*y+p[11]*z+p[15];
+      const iw=Math.abs(cw)>1e-5?1/cw:1;
+      v[j]=(1+(p[0]*x+p[4]*y+p[8]*z+p[12])*iw)*halfW;
+      v[j+1]=(1-(p[1]*x+p[5]*y+p[9]*z+p[13])*iw)*halfH;
+      v[j+2]=(p[2]*x+p[6]*y+p[10]*z+p[14])*iw;
+      v[j+3]=uv[u]*255; v[j+4]=uv[u+1]*255;
+      v[j+5]=tr*ao*(0.41+0.42*hemi+0.45*diffuse+0.85*point);
+      v[j+6]=tg*ao*(0.36+0.49*hemi+0.37*diffuse+0.50*point);
+      v[j+7]=tb*ao*(0.35+0.53*hemi+0.30*diffuse+0.24*point);
+      v[j+8]=wx; v[j+9]=wy; v[j+10]=wz;
+    }
+    for (let i=0; i<ix.length; i+=3) {
+      const a=ix[i]*stride,b=ix[i+1]*stride,c=ix[i+2]*stride;
+      const ax=v[a], ay=v[a+1], bx=v[b], by=v[b+1], cx=v[c], cy=v[c+1];
+      const abx=bx-ax, aby=by-ay, acx=cx-ax, acy=cy-ay;
+      const area=abx*acy-aby*acx;
+      if (area >= -0.00001) continue; // glTF front faces are CCW before Y inversion.
+      const minX=Math.max(0,Math.ceil(Math.min(ax,bx,cx)-0.5));
+      const maxX=Math.min(width-1,Math.floor(Math.max(ax,bx,cx)-0.5));
+      const minY=Math.max(0,Math.ceil(Math.min(ay,by,cy)-0.5));
+      const maxY=Math.min(height-1,Math.floor(Math.max(ay,by,cy)-0.5));
+      if (minX > maxX || minY > maxY) continue;
+      const inv=1/area, du=acy*inv, dw=-aby*inv;
+      for (let y=minY; y<=maxY; ++y) {
+        const dx=minX+0.5-ax, dy=y+0.5-ay;
+        let u=(dx*acy-dy*acx)*inv, w=(abx*dy-aby*dx)*inv;
+        let offset=y*width+minX;
+        for (let x=minX; x<=maxX; ++x,++offset,u+=du,w+=dw) {
+          const q=1-u-w;
+          if (u < -1e-6 || w < -1e-6 || q < -1e-6) continue;
+          const z=q*v[a+2]+u*v[b+2]+w*v[c+2];
+          if (z >= depth[offset]) continue;
+          depth[offset]=z;
+          let r=q*v[a+5]+u*v[b+5]+w*v[c+5];
+          let g=q*v[a+6]+u*v[b+6]+w*v[c+6];
+          let b0=q*v[a+7]+u*v[b+7]+w*v[c+7];
+          if (floor) {
+            const px=q*v[a+8]+u*v[b+8]+w*v[c+8], py=q*v[a+9]+u*v[b+9]+w*v[c+9];
+            const pz=q*v[a+10]+u*v[b+10]+w*v[c+10];
+            const shadow=1-0.22*Math.exp(-3.5*(px*px+(pz-0.08)**2));
+            let glow=0;
+            if (lit) {
+              const d2=(lx-px)**2+(ly-py)**2+(lz-pz)**2;
+              glow=Math.max(0,ly-py)/(Math.sqrt(Math.max(0.001,d2))*(1+5*d2));
+            }
+            r=(r+tr*0.85*glow)*shadow; g=(g+tg*0.5*glow)*shadow; b0=(b0+tb*0.24*glow)*shadow;
+          }
+          if (texture) {
+            const tx=Math.max(0,Math.min(255,(q*v[a+3]+u*v[b+3]+w*v[c+3]+0.5)|0));
+            const ty=Math.max(0,Math.min(255,(q*v[a+4]+u*v[b+4]+w*v[c+4]+0.5)|0));
+            const texel=(ty*256+tx)*4;
+            r*=linear[texture[texel]]; g*=linear[texture[texel+1]]; b0*=linear[texture[texel+2]];
+          }
+          pixels[offset]=packed(encode(r+er*0.35),encode(g+eg*0.35),encode(b0+eb*0.35));
+        }
+      }
+    }
+  }
+
+  function frame(now) {
+    // Bound work by the CSS stage size, not the emulator's Retina DPR.
+    const cssW=viewport.clientWidth, cssH=viewport.clientHeight;
+    if (!cssW || !cssH) {
+      if (!waitingForSize) console.warn('[PetStage3D] waiting for nonzero viewport');
+      waitingForSize = true;
+      return requestAnimationFrame(drawFrame);
+    }
+    const scale=Math.min(1,512/Math.max(cssW,cssH),384/Math.min(cssW,cssH));
+    const w=Math.max(1,Math.round(cssW*scale)), h=Math.max(1,Math.round(cssH*scale));
+    if (width !== w || height !== h) {
+      software.width=width=w; software.height=height=h;
+      image=ctx.createImageData(w,h);
+      pixels=new Uint32Array(image.data.buffer);
+      depth=new Float32Array(w*h);
+      roomPixels=new Uint32Array(w*h);
+      roomDepth=new Float32Array(w*h);
+      roomKey='';
+    }
+    hopTime=scene.animate(now);
+    const sinceBlink=(now+1700)%4270;
+    blink=sinceBlink < 120 ? 1-0.90*Math.sin(Math.PI*sinceBlink/120)**2 : 1;
+    lit=state.showLamp && state.lampOn;
+    vp=scene.cameraView(w,h);
+    const key=[scene.angle,lit,state.showLamp,state.showPlant,state.showVinyl].join();
+    if (key !== roomKey) {
+      pixels.fill(packed(247,244,238));
+      depth.fill(Infinity);
+      scene.drawRoom(draw);
+      roomPixels.set(pixels);
+      roomDepth.set(depth);
+      roomKey=key;
+    } else {
+      pixels.set(roomPixels);
+      depth.set(roomDepth);
+    }
+    scene.drawPet(draw);
+    ctx.putImageData(image,0,0);
+    if (firstFrame) {
+      canvas.hidden = true;
+      software.hidden = false;
+      message.hidden = true;
+      const bg = packed(247,244,238);
+      let nonBgPixels = 0;
+      for (const pixel of pixels) if (pixel !== bg) nonBgPixels++;
+      console.info(`[PetStage3D] first frame drawn w=${w} h=${h} nonBgPixels=${nonBgPixels}`);
+      firstFrame = false;
+    }
+    requestAnimationFrame(drawFrame);
+  }
+  function drawFrame(now) {
+    try { frame(now); }
+    catch (error) { showStageError(error); }
+  }
+  requestAnimationFrame(drawFrame);
+}
+
+function showStageError(error) {
+  console.error('[PetStage3D] ' + (error?.stack || error));
+  message.hidden = false;
+  message.textContent = '暂时无法打开小贴空间';
+}
+
+const browserPreview = /^(http:|https:)$/.test(location.protocol);
+let softwareActive = false, nativeStartup = false;
+window.startPetStage = (native = true) => {
+  if (softwareActive) return;
+  softwareActive = true;
+  nativeStartup = native;
+  console.info('[PetStage3D] Using Canvas2D: ' +
+    (window.petBridge ? 'native asset bridge' : 'browser preview'));
+  startSoftware().catch(showStageError);
+};
+if (browserPreview && !window.petBridge) window.startPetStage(false);
+</script>
+</html>

@@ -58,7 +58,78 @@ async function readGeneration(store: relationalStore.RdbStore | relationalStore.
   }
 }
 
-/** Artwork lives in transactional rows, not a process-local XML preferences snapshot. */
+interface TelemetryCapRecord {
+  k?: string;
+  agendaSource?: string;
+  percent?: number;
+  charging?: boolean;
+  chargeState?: string;
+  updatedAt?: number;
+  attemptedAt?: number;
+  refreshState?: string;
+  desc?: string;
+  events?: Object[];
+}
+
+interface TelemetryTemplateRecord {
+  sources?: TelemetryCapRecord[];
+}
+
+interface TelemetryCardRecord {
+  capability?: TelemetryCapRecord | null;
+  template?: TelemetryTemplateRecord;
+}
+
+interface TelemetryStateRecord {
+  cards?: TelemetryCardRecord[];
+}
+
+function scrubVolatileCap(cap: TelemetryCapRecord | null | undefined): void {
+  if (!cap) return;
+  if (cap.k === 'battery') {
+    cap.percent = undefined;
+    cap.charging = undefined;
+    cap.chargeState = undefined;
+    cap.updatedAt = undefined;
+    cap.attemptedAt = undefined;
+    cap.refreshState = undefined;
+    cap.desc = undefined;
+  } else if (cap.k === 'agenda' && cap.agendaSource === 'system') {
+    cap.events = undefined;
+    cap.updatedAt = undefined;
+    cap.attemptedAt = undefined;
+    cap.refreshState = undefined;
+    cap.desc = undefined;
+  }
+}
+
+function creativeStateSignature(encodedRow: string | null): string | null {
+  if (encodedRow === null) return null;
+  try {
+    const stateJson = JSON.parse(encodedRow) as string;
+    if (typeof stateJson !== 'string') return encodedRow;
+    const state = JSON.parse(stateJson) as TelemetryStateRecord;
+    if (!state || !Array.isArray(state.cards)) return encodedRow;
+    for (const card of state.cards) {
+      if (!card) continue;
+      scrubVolatileCap(card.capability);
+      if (card.template && Array.isArray(card.template.sources)) {
+        for (const src of card.template.sources) scrubVolatileCap(src);
+      }
+    }
+    return JSON.stringify(state);
+  } catch (_) {
+    return encodedRow;
+  }
+}
+
+function sameCreativeRecord(key: string, currentRaw: string | null, observedRaw: string | null): boolean {
+  if (currentRaw === observedRaw) return true;
+  if (key === 'fridge_state_json' || (key.startsWith('fridge_canvas_') && key !== 'fridge_canvas_specs_json')) {
+    return creativeStateSignature(currentRaw) === creativeStateSignature(observedRaw);
+  }
+  return false;
+}
 export interface LibraryPreferences {
   get(key: string, fallback: nativePreferences.ValueType): Promise<nativePreferences.ValueType>;
   put(key: string, value: nativePreferences.ValueType): Promise<void>;
@@ -112,7 +183,7 @@ class LibrarySession implements LibraryPreferences {
         for (const key of batch.keys()) if (artworkKey(key)) {
           const current = await transaction.querySql('SELECT value FROM library_values WHERE key=?', [key]); let raw: string | null = null;
           try { if (current.goToFirstRow()) raw = current.getString(0); } finally { current.close(); }
-          if (raw !== (this.observed.get(key) ?? null)) throw new Error('画布已由其他操作更新，请重新打开画布');
+          if (!sameCreativeRecord(key, raw, this.observed.get(key) ?? null)) throw new Error('画布已由其他操作更新，请重新打开画布');
         }
         for (const key of batch.keys()) {
           const value = batch.get(key);

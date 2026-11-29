@@ -52,6 +52,23 @@ export default class EntryAbility extends UIAbility {
   private orientationUpdating: boolean = false;
   private foldStatusChanged = (status: display.FoldStatus): void => { this.updateOrientation(status); };
   private foldModeChanged = (_mode: display.FoldDisplayMode): void => { this.updateOrientation(); };
+  private windowEventChanged = (event: window.WindowEventType): void => {
+    if (event === window.WindowEventType.WINDOW_ACTIVE) AppStorage.setOrCreate('appWindowFocused', true);
+    else if (event === window.WindowEventType.WINDOW_INACTIVE || event === window.WindowEventType.WINDOW_HIDDEN) AppStorage.setOrCreate('appWindowFocused', false);
+  };
+  private avoidAreaChanged = (): void => { this.updateWindowInsets(); };
+  private updateWindowInsets(): void {
+    const target = this.mainWindow;
+    if (!this.windowReady || !target) return;
+    try {
+      const ui = target.getUIContext();
+      const sysTop = target.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM).topRect.height;
+      let cutoutTop = 0;
+      try { cutoutTop = target.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT).topRect.height; } catch (_) {}
+      AppStorage.setOrCreate('safeTop', ui.px2vp(Math.max(sysTop, cutoutTop)));
+      AppStorage.setOrCreate('safeBottom', ui.px2vp(target.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR).bottomRect.height));
+    } catch (_) {}
+  }
   private watchOrientation(): void {
     try {if(display.isFoldable()) {
       if(!this.foldStatusWatching){display.on('foldStatusChange',this.foldStatusChanged);this.foldStatusWatching=true;}
@@ -167,17 +184,9 @@ export default class EntryAbility extends UIAbility {
         this.watchOrientation();this.updateOrientation();
         mainWindow.setImmersiveModeEnabledState(true);
         this.updateAppearance(this.context.config.colorMode);
-        const updateInsets = (): void => {
-          const ui = mainWindow.getUIContext();
-          AppStorage.setOrCreate('safeTop', ui.px2vp(mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM).topRect.height));
-          AppStorage.setOrCreate('safeBottom', ui.px2vp(mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR).bottomRect.height));
-        };
-        updateInsets();
-        mainWindow.on('windowEvent',(event:window.WindowEventType)=>{
-          if(event===window.WindowEventType.WINDOW_ACTIVE)AppStorage.setOrCreate('appWindowFocused',true);
-          else if(event===window.WindowEventType.WINDOW_INACTIVE||event===window.WindowEventType.WINDOW_HIDDEN)AppStorage.setOrCreate('appWindowFocused',false);
-        });
-        mainWindow.on('avoidAreaChange', () => updateInsets());
+        this.updateWindowInsets();
+        mainWindow.on('windowEvent', this.windowEventChanged);
+        mainWindow.on('avoidAreaChange', this.avoidAreaChanged);
       } catch (e) { hilog.error(0x0000, TAG, 'immersive %{public}s', (e as Error).message); }
       startupMark('content-loaded');
       if (this.launchPage !== 'pages/Index') revealStartup();
@@ -185,7 +194,17 @@ export default class EntryAbility extends UIAbility {
     });
   }
 
-  onWindowStageDestroy(): void { this.stopOrientation();cancelStartupReveal(); this.appliedAppearance=null;this.windowReady = false; this.mainWindow = null; }
+  onWindowStageDestroy(): void {
+    this.stopOrientation();
+    cancelStartupReveal();
+    if (this.mainWindow !== null) {
+      try { this.mainWindow.off('windowEvent', this.windowEventChanged); } catch (_) {}
+      try { this.mainWindow.off('avoidAreaChange', this.avoidAreaChanged); } catch (_) {}
+    }
+    this.appliedAppearance = null;
+    this.windowReady = false;
+    this.mainWindow = null;
+  }
 
   onForeground(): void {this.backgroundActive=false;this.backgroundBattery.stop(); AppStorage.setOrCreate('appBackgrounded', false); this.updateAppearance(this.context.config.colorMode);this.watchOrientation();this.updateOrientation(); }
 

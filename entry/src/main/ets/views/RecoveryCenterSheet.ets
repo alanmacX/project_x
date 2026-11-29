@@ -103,6 +103,9 @@ export struct RecoveryCenterSheet {
           .height('100%')
         ForEach(this.artworkCards(item.state), (card: FridgeCard) => {
           CardFace({
+            snapshot: true,
+            offscreen: true,
+            widget: true,
             card: card,
             scaleFactor: this.thumbWidth(item.state.canvasAspect) / BOARD_W,
             tick: capabilityRenderTick(card.capability, this.renderTick),
@@ -241,6 +244,7 @@ export struct RecoveryCenterSheet {
         }
         .width('100%')
         .height('100%')
+        .cachedCount(4)
         .padding({ left: 16, right: 16 })
         .contentStartOffset(76 + this.safeTop)
         .contentEndOffset(28 + this.safeBottom)
