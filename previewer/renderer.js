@@ -124,6 +124,7 @@
   }
   const media=ref=>assets.get(ref)||'';
   let defs=assetDefs+(global.FridgeMaterials.template_digits?`<style>@font-face{font-family:TemplateDigits;src:url(${global.FridgeMaterials.template_digits})}</style>`:''),body=scene.background.mode==='transparent'?'':`<rect width="${width}" height="${height}" fill="${color(scene.background.color)}"/>`;
+  if(global.FridgeMaterials.pet_course_numbers&&scene.cards.some(card=>card.template?.id==='pet-timetable'))defs+=`<style>@font-face{font-family:PetCourseNumbers;src:url(${global.FridgeMaterials.pet_course_numbers});font-weight:550}</style>`;
   if(scene.background.mode!=='transparent'&&scene.background.src&&scene.background.mode!=='solid'&&scene.background.mode!=='smart')body+=image(media(scene.background.src),0,0,width,height,0,namespace+'backdrop','xMidYMid slice');
   const background=body,cards=[];
   composition.depthRenderCards(scene.cards).filter(c=>!c.hidden).sort((a,b)=>a.z-b.z).forEach((c,i)=>{

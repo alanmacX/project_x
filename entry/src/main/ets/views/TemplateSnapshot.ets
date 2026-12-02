@@ -1,3 +1,5 @@
+import { isPetTemplate } from '../model/CardTemplate';
+import { prepareTemplateDigits, preparePetCourseFont } from '../model/TemplateFont';
 import { layoutTemplateText, TemplateTextLayout } from '../model/TemplateTextLayout';
 import { FridgeCard } from '../model/CardSchema';
 import { TemplateMark, TemplateScene, cardTemplateScene } from '../model/TemplateScene';
@@ -9,12 +11,36 @@ export struct TemplateSnapshot {
   @Prop @Watch('syncScene') card:FridgeCard=new FridgeCard();
   @Prop @Watch('syncScene') tick:number=0;
   @Prop scaleFactor:number=1;
+  @Prop @Watch('playPetHop') petHop: number = 0;
+  @State private petLift: number = 0;
+  @State private petTilt: number = 0;
+  @State private petStretch: number = 1;
+  private petMotionGeneration: number = 0;
   @State scene:TemplateScene=new TemplateScene();
   private digitsRegistered:boolean=false;
   private textCache:Map<TemplateMark,TemplateTextLayout>=new Map();
   aboutToAppear():void {
-    try{this.getUIContext().getFont().registerFont({familyName:'TemplateDigits',familySrc:$rawfile('template-digits.ttf')});this.digitsRegistered=true;}catch(_){}
+    this.digitsRegistered=prepareTemplateDigits(this.getUIContext());
+    if(this.card.template?.id==='pet-timetable')preparePetCourseFont(this.getUIContext());
     this.syncScene();
+    this.playPetHop();
+  }
+  aboutToDisappear(): void {
+    this.petMotionGeneration++;
+    this.petLift=0;this.petTilt=0;this.petStretch=1;
+  }
+  private playPetHop(): void {
+    if(this.petHop===0||!isPetTemplate(this.card.template?.id??''))return;
+    const generation=++this.petMotionGeneration;
+    this.petLift=0;this.petTilt=0;this.petStretch=1;
+    animateTo({duration:145,curve:Curve.EaseOut,onFinish:()=>{
+      if(generation!==this.petMotionGeneration)return;
+      animateTo({duration:240,curve:Curve.EaseInOut},()=>{
+        this.petLift=0;this.petTilt=0;this.petStretch=1;
+      });
+    }},()=>{
+      this.petLift=-.096;this.petTilt=(this.petHop%2===0?-1:1)*7;this.petStretch=1.045;
+    });
   }
   private syncScene():void {
     this.textCache.clear();
@@ -58,7 +84,10 @@ export struct TemplateSnapshot {
         .textAlign(m.align==='center'?TextAlign.Center:m.align==='right'?TextAlign.End:TextAlign.Start).width('100%').height(this.fitted(m).lineHeight*this.unit())},(value:string,index:number)=>String(index)+'_'+value+'_'+m.color+'_'+String(this.scaleFactor))}
         .width(m.w*this.unit()).height(m.h*this.unit()).clip(true).position({x:this.x(m),y:this.y(m)})
     }else if(m.kind==='image'){
-      Image(sceneImage(m.src)).syncLoad(true).objectFit(m.fit==='contain'?ImageFit.Contain:ImageFit.Cover).width(m.w*this.unit()).height(m.h*this.unit()).position({x:this.x(m),y:this.y(m)}).rotate({angle:m.angle}).borderRadius(m.r*this.unit()).clip(m.r>0)
+      Image(sceneImage(m.src)).syncLoad(true).objectFit(m.fit==='contain'?ImageFit.Contain:ImageFit.Cover).width(m.w*this.unit()).height(m.h*this.unit()).position({x:this.x(m),y:this.y(m)})
+        .translate({y:this.petLift*m.h*this.unit()})
+        .scale({x:2-this.petStretch,y:this.petStretch})
+        .rotate({angle:m.angle+this.petTilt}).borderRadius(m.r*this.unit()).clip(m.r>0)
     }else if(m.kind==='line'){
       Line().startPoint([m.x*this.unit(),m.y*this.unit()]).endPoint([m.w*this.unit(),m.h*this.unit()]).stroke(this.arkColor(m.color)).strokeWidth(m.stroke*this.unit()).strokeLineCap(LineCapStyle.Round)
         .shadow(m.shadowBlur>0?{radius:m.shadowBlur*this.unit(),offsetY:m.shadowY*this.unit(),color:this.arkColor(m.shadowColor||'#55000000')}:undefined)

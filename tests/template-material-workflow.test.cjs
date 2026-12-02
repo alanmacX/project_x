@@ -1,8 +1,8 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),ts=require('typescript');
 const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('previewer/shared-models.js','utf8'),ctx);
 const cache=new Map();function load(name){try{return ctx.FridgeCore.load(name);}catch(e){if(!e.message.startsWith('Unknown shared model'))throw e;}if(cache.has(name))return cache.get(name);const env={exports:{},require:p=>load(p.split('/').pop())};cache.set(name,env.exports);vm.runInNewContext(ts.transpileModule(fs.readFileSync(`entry/src/main/ets/model/${name}.ets`,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,env);return env.exports;}
-const {toggleTemplateCanvasFill}=load('TemplateCanvasPlacement'),{CARD_TEMPLATES,normalizeCardTemplate,copyCardTemplate}=load('CardTemplate'),factory=load('TemplateFactory'),{cardViewSnapshot}=load('CardViewSnapshot');
-let cases=0;for(const t of CARD_TEMPLATES)for(const aspect of [.5,1,2])for(const rotation of [-18,0,23]){
+const {toggleTemplateCanvasFill}=load('TemplateCanvasPlacement'),{ALL_CARD_TEMPLATES,normalizeCardTemplate,copyCardTemplate}=load('CardTemplate'),factory=load('TemplateFactory'),{cardViewSnapshot}=load('CardViewSnapshot');
+let cases=0;for(const t of ALL_CARD_TEMPLATES)for(const aspect of [.5,1,2])for(const rotation of [-18,0,23]){
  const c=factory.makeTemplateCards(t.id,aspect,()=>t.id)[0];assert.equal(c.template.fill,true);toggleTemplateCanvasFill(c,aspect);Object.assign(c,{x:35,y:58,w:150,h:130,rot:rotation,groupId:'group'});const before=JSON.stringify([c.x,c.y,c.w,c.h,c.rot,c.groupId]);
  toggleTemplateCanvasFill(c,aspect);assert.equal(c.w,344);assert.equal(c.h,344/aspect);assert.equal(c.rot,0);assert.equal(c.template.fill,true);
  const saved=cardViewSnapshot(c);saved.template=normalizeCardTemplate(JSON.parse(JSON.stringify(saved.template)));toggleTemplateCanvasFill(saved,aspect);

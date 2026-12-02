@@ -179,24 +179,27 @@ class LibrarySession implements LibraryPreferences {
         if (liveGeneration !== this.sessionGeneration) {
           throw new Error('作品库已完成恢复更新，旧会话写入已拦截');
         }
-        changedArtwork = Array.from(batch.keys()).some((key: string): boolean => artworkKey(key));
+        const unchangedArtwork = new Set<string>();
         for (const key of batch.keys()) if (artworkKey(key)) {
           const current = await transaction.querySql('SELECT value FROM library_values WHERE key=?', [key]); let raw: string | null = null;
           try { if (current.goToFirstRow()) raw = current.getString(0); } finally { current.close(); }
           if (!sameCreativeRecord(key, raw, this.observed.get(key) ?? null)) throw new Error('画布已由其他操作更新，请重新打开画布');
+          if (raw === (batch.get(key) ?? null)) unchangedArtwork.add(key);
+          else changedArtwork = true;
         }
         for (const key of batch.keys()) {
+          if (unchangedArtwork.has(key)) continue;
           const value = batch.get(key);
           if (key === 'fridge_canvases_json' || key.startsWith('fridge_canvas_')) await transaction.execute('INSERT OR REPLACE INTO library_recovery(key,value) SELECT key,value FROM library_values WHERE key=?', [key]);
           if (value === null) await transaction.execute('DELETE FROM library_values WHERE key=?', [key]);
           else await transaction.execute('INSERT OR REPLACE INTO library_values(key,value) VALUES(?,?)', [key, value]);
         }
         if (changedArtwork) {
-          for (const key of batch.keys()) if (key === 'fridge_state_json' || key.startsWith('fridge_canvas_') && key !== 'fridge_canvas_specs_json') {
+          for (const key of batch.keys()) if (!unchangedArtwork.has(key) && (key === 'fridge_state_json' || key.startsWith('fridge_canvas_') && key !== 'fridge_canvas_specs_json')) {
             const raw = batch.get(key); if (raw !== null && raw !== undefined) validateCanvas(JSON.parse(raw) as string, key === 'fridge_state_json' ? '' : key.slice('fridge_canvas_'.length));
           }
           // Directory changes/deletions must retain every referenced document in the same commit.
-          if (batch.has('fridge_canvases_json') || Array.from(batch.keys()).some((key: string): boolean => artworkKey(key) && batch.get(key) === null)) {
+          if ((batch.has('fridge_canvases_json') && !unchangedArtwork.has('fridge_canvases_json')) || Array.from(batch.keys()).some((key: string): boolean => artworkKey(key) && !unchangedArtwork.has(key) && batch.get(key) === null)) {
             const records = await transaction.querySql('SELECT key,value FROM library_values'); const values: Record<string, string> = {};
             try { while (records.goToNextRow()) { const key = records.getString(0); if (artworkKey(key)) values[key] = JSON.parse(records.getString(1)) as string; } } finally { records.close(); }
             validateLibraryValues(values);

@@ -1,7 +1,7 @@
 import { compositionSlot, compositionDefinition } from '../model/CompositionCatalog';
 import { FridgeCard } from '../model/CardSchema';
 import { templateColors } from '../model/TemplateScene';
-import { CARD_TEMPLATES, TemplateDefinition, newCardTemplate } from '../model/CardTemplate';
+import { CARD_TEMPLATES, TemplateDefinition, newCardTemplate, isPetTemplate } from '../model/CardTemplate';
 import { AppDesign } from '../model/AppDesign';
 import { SettingsSegmented } from './SettingsSegmented';
 @Component
@@ -26,7 +26,7 @@ export struct TemplateSettings {
       if(compositionDefinition(this.card.template?.id??'')||compositionSlot(this.card.template?.id??'')){
         Text(compositionDefinition(this.card.template?.id??'')?.name??compositionSlot(this.card.template?.id??'')?.role??'').fontSize(16).fontColor(AppDesign.text(this.appDark)).width('100%')
       }else{
-        Scroll(){Row({space:8}){ForEach(CARD_TEMPLATES.filter((t)=>t.kind===this.card.capability?.k),(item:TemplateDefinition)=>{
+        Scroll(){Row({space:8}){ForEach(CARD_TEMPLATES.filter((t)=>t.kind===this.card.capability?.k&&isPetTemplate(t.id)===isPetTemplate(this.card.template?.id??'')),(item:TemplateDefinition)=>{
           Button(item.name,{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(38).fontSize(14).fontColor(this.card.template?.id===item.id?AppDesign.background(this.appDark):AppDesign.text(this.appDark)).backgroundColor(this.card.template?.id===item.id?AppDesign.text(this.appDark):AppDesign.control(this.appDark)).onClick(()=>this.onDesign(item.id))
         },(item:TemplateDefinition):string=>item.id)}}.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
       }

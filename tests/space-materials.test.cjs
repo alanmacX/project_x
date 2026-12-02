@@ -23,3 +23,32 @@ const stored=fileData;diskFailure=true;assert.throws(()=>reopened.save(full,'翻
 reopened.remove(reopened.items[0].id);const empty=new SpaceCollection();empty.init({filesDir:'/local'});assert.equal(empty.items.length,0);assert.equal(card.memento,'新的留言');
 fileData='{broken';assert.throws(()=>new SpaceCollection().init({filesDir:'/local'}));assert.equal(fileData,'{broken');
 console.log('PASS space materials: legacy/space persistence, portable inscriptions, undo/redo, detached copies, deduplication, full-template release, HTML metadata, reload, removal, corrupt file and disk-full preservation');
+
+(async()=>{
+ const files=new Map(),descriptors=new Map(),paths=[];let nextFd=0,failWrite=false;
+ const target='/local/material-library.json';
+ const fileIo={
+  OpenMode:{CREATE:1,READ_WRITE:2,TRUNC:4},
+  async open(path){paths.push(path);files.set(path,'');const fd=++nextFd;descriptors.set(fd,path);return {fd};},
+  async write(fd,value){await new Promise(resolve=>setImmediate(resolve));if(failWrite)throw Error('disk full');files.set(descriptors.get(fd),value);},
+  async fsync(){},async close(file){descriptors.delete(file.fd);},
+  async rename(from,to){if(!files.has(from))throw Error('missing staging file');files.set(to,files.get(from));files.delete(from);},
+  async unlink(name){files.delete(name);},
+  accessSync:name=>files.has(name),readText:async name=>files.get(name),
+ };
+ const assetsEnv={exports:{},require:name=>name==='@kit.CoreFileKit'?{fileIo}:name==='./AlbumRotation'?{albumLibrary:cap=>cap.albumItems}:name==='./CardSchema'?{ElementBox:class{}}:{}};
+ const source=fs.readFileSync(path.join(base,'model/MaterialAssets.ets'),'utf8').replace(/^@Concurrent\s*$/gm,'');
+ vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,assetsEnv);
+ const assets=assetsEnv.exports,lib=new assets.MaterialAssets();
+ assert.equal(await assets.readExistingMaterials('/local'),null,'reading the room never creates a missing material library');
+ const item={id:'cover',cover:'file:///cover.jpg',background:'file:///sleeve.jpg',title:'Album',artist:'Artist',tint:'#FFFFFF'};
+ assert.equal(lib.rememberAlbums({k:'album',albumItems:[item]},false),true);
+ assert.equal(lib.rememberAlbums({k:'album',albumItems:[item]},false),false,'reopening an unchanged album does not enqueue a write');
+ await Promise.all([assets.writeMaterialFileAsync(target,'[{"id":"a"}]'),assets.writeMaterialFileAsync(target,'[{"id":"b"}]')]);
+ assert.equal(new Set(paths).size,2,'overlapping writers never share a staging file');
+ assert.equal(JSON.stringify(await assets.readExistingMaterials('/local')),'[{"id":"b"}]');
+ failWrite=true;await assert.rejects(assets.writeMaterialFileAsync(target,'[]'),/disk full/);
+ assert.equal(files.get(target),'[{"id":"b"}]','a failed replacement leaves the last complete index intact');
+ assert.equal(files.size,1);assert.equal(descriptors.size,0);
+ console.log('PASS material index: read-only room lookup, no-op album recognition, independent staging and failed-write preservation.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,7 +1,8 @@
+import { projectCurrentPet } from '../model/PetAppearanceHost';
 import { selectWidgetCanvas } from '../model/WidgetRegistry';
-import { cardCapabilities, replaceCardCapability } from '../model/TemplateSources';
+import { cardCapabilities } from '../model/TemplateSources';
 import { getLibraryPreferences, LibraryPreferences } from '../model/LibraryStorage';
-import { projectCapabilityData } from '../model/CapabilityProjection';
+import { projectCapabilityData, hasUnavailableLiveData } from '../model/CapabilityProjection';
 import { widgetRefreshDigest } from '../model/WidgetRefreshDigest';
 import { capabilityRenderTick } from '../model/CapabilityClock';
 import { registerWidget, removeWidget, promoteWidget, widgetInstance, widgetInstances, WidgetGuard } from '../model/WidgetRegistry';
@@ -11,7 +12,6 @@ import { systemIsDark } from '../model/SystemAppearance';
 import { resolveScheduledScene, sceneWidgetContext, dismissScene, ScheduledScene } from '../model/SceneSchedule';
 import { pushWidgets } from '../model/WidgetSync';
 import { widgetBoundary, scheduleWidget } from '../model/WidgetSchedule';
-import { needsDataRefresh, capabilityRequestKey, mergeCapabilityResult } from '../model/CapabilityData';
 import { readCatalog, withScenePolicy, sceneDocumentExists, canvasKey } from '../model/CanvasLibrary';
 import { FormExtensionAbility, formBindingData, formProvider } from '@kit.FormKit';
 import { Want, Configuration } from '@kit.AbilityKit';
@@ -83,22 +83,25 @@ export default class FridgeFormAbility extends FormExtensionAbility {
     const prefs=await getLibraryPreferences(this.context);
     return await prefs.get('fridge_render_contours_v1_'+canvasId,'') as string;
   }
-  private async pushForm(formId:string,onlyChanged:boolean=false,preloadedScene?:ScheduledScene):Promise<ScheduledScene|null>{
+  private async pushForm(formId:string,onlyChanged:boolean=false,preloadedScene?:ScheduledScene,resetImages:boolean=false):Promise<ScheduledScene|null>{
     const started=Date.now();
     const instance=await widgetInstance(this.context,formId);if(!instance||instance.removed||!instance.canvasId)return null; // Unknown/unbound restoration cannot clear cached desktop artwork.
     const scene=preloadedScene ?? await this.displayedScene(formId);
-    const projected=await projectCapabilityData(scene.state,this.context),json=JSON.stringify(projected),sceneContext=sceneWidgetContext(scene);
-    if(onlyChanged&&projected.cards.some((card)=>cardCapabilities(card).some((cap)=>cap.k==='battery'&&cap.refreshState==='failed'))){
+    const live=await projectCapabilityData(scene.state,this.context);
+    if(onlyChanged&&hasUnavailableLiveData(live)){
       // A display-only poll must not replace a newer desktop reading with an old saved value.
-      hilog.warn(0,'BatteryRefresh','form=%{public}s battery unavailable; retain displayed packet',formId);return scene;
+      hilog.warn(0,'BatteryRefresh','form=%{public}s live data unavailable; retain displayed packet',formId);return scene;
     }
-    const albumTicks=projected.cards.map((card)=>card.capability?.k==='album'?capabilityRenderTick(card.capability,Date.now()):0);
-    const signature=widgetRefreshDigest(instance.revision+':'+instance.dimension+':'+sceneContext+':'+JSON.stringify(albumTicks)+':'+json);
+    const projected=await projectCurrentPet(live,this.context),json=JSON.stringify(projected),sceneContext=sceneWidgetContext(scene);
+    const now=Date.now();
+    const albumTicks=projected.cards.filter(card=>!card.hidden).map(card=>cardCapabilities(card).filter(cap=>cap.k==='album').map(cap=>capabilityRenderTick(cap,now)));
+    const petJson=projected.pet?.enabled?await (await getLibraryPreferences(this.context)).get(PET_STORAGE_KEY,'') as string:'';
+    const signature=widgetRefreshDigest(JSON.stringify([instance.revision,instance.dimension,sceneContext,albumTicks,json,petJson]));
 
     const receipts=await preferences.getPreferences(this.context,'fridge_widget_live'),key='delivery_'+formId;
-    if(onlyChanged&&await receipts.get(key,'')===signature){hilog.info(0,'BatteryRefresh','form=%{public}s provider unchanged check=%{public}dms',formId,Date.now()-started);return scene;}
-    const petJson=await (await getLibraryPreferences(this.context)).get(PET_STORAGE_KEY,'') as string;
-    await updateWidget(formId,json,instance.dimension,sceneContext,await this.contourCache(scene.state.canvasId),new WidgetGuard(this.context,instance),petJson);
+    if(onlyChanged&&await receipts.get(key,'')===signature){hilog.debug(0,'BatteryRefresh','form=%{public}s provider unchanged check=%{public}dms',formId,Date.now()-started);return scene;}
+    const delivered=await updateWidget(formId,json,instance.dimension,sceneContext,await this.contourCache(scene.state.canvasId),new WidgetGuard(this.context,instance),petJson,resetImages);
+    if(delivered===false)return null;
     await receipts.put(key,signature);await receipts.flush();
     for(const card of projected.cards)for(const cap of cardCapabilities(card))if(cap.k==='battery')hilog.info(0,'BatteryRefresh','form=%{public}s delivered soc=%{public}d charging=%{public}s total=%{public}dms',formId,cap.percent??-1,String(cap.charging===true),Date.now()-started);
     return scene;
@@ -119,8 +122,8 @@ export default class FridgeFormAbility extends FormExtensionAbility {
     this.register(id,dim,false,width,height,typeof editFormId==='string'?editFormId:'',want.parameters?.['ohos.extra.param.key.form_temporary']===true).then(async()=>{
       const selectedCanvas=want.parameters?.['canvasId'];
       if(typeof selectedCanvas==='string'&&selectedCanvas)await selectWidgetCanvas(this.context,id,selectedCanvas,dim);
-      await this.pushForm(id);
-      if(await this.refreshDueData(id))await this.pushForm(id);await this.scheduleForm(id);
+      const scene=await this.pushForm(id,false,undefined,true);
+      await this.scheduleForm(id,scene??undefined);
     }).catch((e: Error) => {
       hilog.error(0x0000, 'FridgeForm', 'add %{public}s', e.message);
     });
@@ -132,34 +135,12 @@ export default class FridgeFormAbility extends FormExtensionAbility {
   onCastToNormalForm(formId:string):void{this.registrationQueue=this.registrationQueue.catch(()=>{}).then(()=>promoteWidget(this.context,formId));this.registrationQueue.catch((e:Error)=>hilog.warn(0,'FridgeForm','promote %{public}s',e.message));}
   onUpdateForm(formId: string): void {
     this.actionQueue = this.actionQueue.catch(() => {}).then(async () => {
-      let dueChanged = false;
-      try { dueChanged = await this.refreshDueData(formId); } catch (e) { hilog.warn(0, 'FridgeForm', 'local data refresh: %{public}s', (e as Error).message); }
-      const scene = await this.pushForm(formId, !dueChanged);
-      await this.scheduleForm(formId, scene ?? undefined);
+      // Refreshes are display-only. Do not modify the source canvas or create a recovery generation.
+      const scene = await this.pushForm(formId,true);
+      if(scene)await this.scheduleForm(formId,scene);
     }).catch((e: Error) => hilog.error(0x0000, 'FridgeForm', 'update %{public}s', e.message));
   }
 
-  private async refreshDueData(formId:string):Promise<boolean> {
-    let changed=false;
-    const visibleScene=await this.displayedScene(formId);let state=visibleScene.state,canvasId=state.canvasId;
-    for(const original of state.cards.slice())for(const cap of cardCapabilities(original)) {
-      if(!needsDataRefresh(cap))continue;
-      const key=capabilityRequestKey(cap),attempted=cap.attemptedAt??0;
-      const service=await import('../model/CapabilityService');
-      const next=await service.readCapability(cap,this.context);
-      // Only merge this result after reloading the bound canvas; never replace a newer edit or another canvas.
-      state=(await this.displayedScene(formId)).state;const card=state.cards.find((c)=>c.id===original.id);
-      const current=card?cardCapabilities(card).find(c=>capabilityRequestKey(c)===key):undefined;
-      if(state.canvasId!==canvasId||!current||(current.attemptedAt??0)!==attempted)continue;
-      if(cap.k==='battery'&&current.percent===next.percent&&current.charging===next.charging&&current.chargeState===next.chargeState&&current.refreshState===next.refreshState)continue;
-      const prefs=await getLibraryPreferences(this.context);const sourceId=original.id===visibleScene.focusId?visibleScene.focusSourceId||canvasId:canvasId;const raw=await prefs.get(canvasKey(sourceId),'') as string;
-      const originalState=raw?normalizeState(JSON.parse(raw) as FridgeState):await this.loadState(formId);const stored=originalState.cards.find(c=>c.id===original.id);
-      const previous=stored?cardCapabilities(stored).find(c=>capabilityRequestKey(c)===key):undefined;
-      if(!stored||!previous||(previous.attemptedAt??0)!==attempted)continue;
-      replaceCardCapability(stored,previous,mergeCapabilityResult(previous,next));await prefs.put(canvasKey(originalState.canvasId),JSON.stringify(originalState));await prefs.flush();changed=true;
-    }
-    return changed;
-  }
   private actionQueue: Promise<void> = Promise.resolve();
   private providerPulses:Set<string>=new Set();
   onFormEvent(formId: string, event: string): void {
@@ -168,8 +149,8 @@ export default class FridgeFormAbility extends FormExtensionAbility {
     this.actionQueue = this.actionQueue.catch(() => {}).then(async () => {
       let message:Record<string,string>|null=null;try{message=JSON.parse(event) as Record<string,string>;}catch(_){}
       if(message?.operation==='refreshProvider') {
-        hilog.info(0,'BatteryRefresh','Form received provider pulse form=%{public}s',formId);
-        await this.pushForm(formId,true);await this.scheduleForm(formId);return;
+        hilog.debug(0,'BatteryRefresh','Form received provider pulse form=%{public}s',formId);
+        const scene=await this.pushForm(formId,true);if(scene)await this.scheduleForm(formId,scene);return;
       }
       if(message?.operation==='petInteract') {
         const prefs=await getLibraryPreferences(this.context);

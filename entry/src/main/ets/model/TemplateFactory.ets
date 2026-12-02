@@ -1,6 +1,8 @@
+import { petPortraitTint } from './PetStagePalette';
+import { PetPoseAsset, petPosePrefix, petTemplatePoses } from './PetTemplatePerformance';
 import { compositionDefinition, compositionLayout } from './CompositionCatalog';
-import { FridgeCard, BOARD_W } from './CardSchema';
-import { templateDefinition, newCardTemplate } from './CardTemplate';
+import { FridgeCard, CanvasElement, BOARD_W } from './CardSchema';
+import { templateDefinition, newCardTemplate, isPetTemplate } from './CardTemplate';
 
 function templateCard(id: string, kind: string, makeId: () => string, now: number): FridgeCard {
     const card = new FridgeCard();
@@ -11,7 +13,7 @@ function templateCard(id: string, kind: string, makeId: () => string, now: numbe
     card.frame = false;
     card.rot = 0;
     card.z = 0;
-    if (kind === 'anniversary' || kind === 'countdown') {
+    if (kind === 'anniversary' || (kind === 'countdown' && id !== 'pet-countdown')) {
         const offsetMs = id === 'anniversary-ritual' ? 11 * 86400000 : 0;
         const day = new Date(now - offsetMs);
         const date = day.getFullYear() + '-' + ('0' + (day.getMonth() + 1)).slice(-2) + '-' + ('0' + day.getDate()).slice(-2);
@@ -56,4 +58,37 @@ export function makeTemplateCards(id: string, aspect: number, makeId: () => stri
     card.w = BOARD_W;
     card.h = height;
     return [card];
+}
+
+/** Only the host resolves a portrait; the exported recipe carries a normal image asset. */
+export function applyPetTemplatePortrait(card: FridgeCard, src: string, makeId: () => string): void {
+    if (!src || !isPetTemplate(card.template?.id ?? '')) return;
+    const el = new CanvasElement();
+    el.id = makeId();
+    el.kind = 'image';
+    el.src = src;
+    if (card.template?.id === 'pet-battery') el.color = petPortraitTint(src);
+    el.w = 1;
+    el.h = 1;
+    card.elements = [el];
+}
+
+export function applyPetPoseAssets(card: FridgeCard, assets: PetPoseAsset[], makeId: () => string): void {
+    const id = card.template?.id ?? '';
+    const poses = petTemplatePoses(id);
+    if (!poses.length) return;
+    const images = card.elements.filter(el => !el.text.startsWith('pet-pose-'));
+    if (!images.length) return;
+    for (const asset of assets) {
+        if (!asset.src || !poses.includes(asset.pose)) continue;
+        const el = new CanvasElement();
+        el.id = makeId();
+        el.text = petPosePrefix(asset.pose);
+        el.kind = 'image';
+        el.src = asset.src;
+        el.w = 1;
+        el.h = 1;
+        images.push(el);
+    }
+    card.elements = images;
 }

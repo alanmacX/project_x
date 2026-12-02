@@ -21,6 +21,7 @@ export struct CardFace {
   @Prop tick: number = 0;
   @Prop lifted: boolean = false;
   @Prop widget: boolean = false;
+  @Prop petHop: number = 0;
   @Prop snapshot: boolean = false;
   @Prop offscreen: boolean = false;
   @Prop hideContent: boolean = false;
@@ -69,7 +70,7 @@ export struct CardFace {
     Stack() {
       if(this.card.template){
         if(this.card.template.fill&&this.templateBackground){CanvasBackdrop({sceneBackground:this.templateBackground,showFrame:false,snapshot:this.snapshot}).width('100%').height('100%')}
-        if(this.offscreen){TemplateSnapshot({card:this.card,tick:this.tick,scaleFactor:this.scaleFactor}).width('100%').height('100%').borderRadius(this.card.template.fill||compositionSlot(this.card.template.id)?.primary===false?0:cardCornerRadius(this.card,this.scaleFactor)).clip(true)}else if(this.widget){TemplateSnapshot({card:this.card,tick:this.tick,scaleFactor:this.scaleFactor}).width('100%').height('100%').borderRadius(this.card.template.fill||compositionSlot(this.card.template.id)?.primary===false?0:cardCornerRadius(this.card,this.scaleFactor)).clip(true)}else{
+        if(this.offscreen){TemplateSnapshot({card:this.card,tick:this.tick,scaleFactor:this.scaleFactor}).width('100%').height('100%').borderRadius(this.card.template.fill||compositionSlot(this.card.template.id)?.primary===false?0:cardCornerRadius(this.card,this.scaleFactor)).clip(true)}else if(this.widget){TemplateSnapshot({card:this.card,tick:this.tick,scaleFactor:this.scaleFactor,petHop:this.petHop}).width('100%').height('100%').borderRadius(this.card.template.fill||compositionSlot(this.card.template.id)?.primary===false?0:cardCornerRadius(this.card,this.scaleFactor)).clip(true)}else{
         TemplateFace({card:this.card,tick:this.tick,scaleFactor:this.scaleFactor,snapshot:this.snapshot}).width('100%').height('100%').borderRadius(this.card.template.fill||compositionSlot(this.card.template.id)?.primary===false?0:cardCornerRadius(this.card,this.scaleFactor)).clip(true)
         }
         if(this.card.template.fill&&this.templateBackground&&this.templateBackground.frameStyle!=='none'){CanvasFrame({material:this.templateBackground.frameMaterial,style:this.templateBackground.frameStyle}).width('100%').height('100%').hitTestBehavior(HitTestMode.None)}

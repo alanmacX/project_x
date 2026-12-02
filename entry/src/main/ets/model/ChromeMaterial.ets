@@ -3,6 +3,8 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { AppDesign } from './AppDesign';
 let preparation: Promise<void> | undefined = undefined;
 const chromeMaterials: (uiMaterial.ImmersiveMaterial | undefined)[] = [];
+const sheetMaterials: (uiMaterial.ImmersiveMaterial | undefined)[] = [];
+const menuMaterials: (uiMaterial.ImmersiveMaterial | undefined)[] = [];
 let factory: ((tint:string,interactive:boolean)=>uiMaterial.ImmersiveMaterial) | undefined = undefined;
 /** Load the new native module only on supported OS versions, before exposing the scene. */
 export function prepareChromeMaterial():Promise<void> {
@@ -17,14 +19,22 @@ async function loadMaterial():Promise<void> {
     factory=(tint:string,interactive:boolean):uiMaterial.ImmersiveMaterial=>new module.default.ImmersiveMaterial({
       style:interactive?module.default.ImmersiveStyle.REGULAR:module.default.ImmersiveStyle.THIN,
       materialColor:tint||Color.Transparent,interactive:interactive,applyShadow:interactive,colorInvert:false,lightEffect:interactive?{color:undefined}:null});
+    const thickStyle=module.default.ImmersiveStyle.THICK??module.default.ImmersiveStyle.REGULAR;
+    const overlayFactory=(tint:string,interactive:boolean):uiMaterial.ImmersiveMaterial=>new module.default.ImmersiveMaterial({
+      style:thickStyle,materialColor:tint,interactive:interactive,applyShadow:true,colorInvert:false,lightEffect:interactive?{color:undefined}:null});
     chromeMaterials[0]=factory('#E6F6F2E9',true);
     chromeMaterials[1]=factory('#E63B3933',true);
     chromeMaterials[2]=factory('#30332E',true);
     chromeMaterials[3]=factory('#EEE8DC',true);
+    sheetMaterials[0]=overlayFactory('#A6F7F4EC',false);
+    sheetMaterials[1]=overlayFactory('#921E1D1A',false);
+    menuMaterials[0]=overlayFactory('#9CF7F4EC',true);
+    menuMaterials[1]=overlayFactory('#8A24231F',true);
   } catch (_) { /* Native styling and the contrast tint remain usable without material support. */ }
 }
 export function chromeMaterial(dark:boolean=false,emphasized:boolean=false):uiMaterial.ImmersiveMaterial|undefined {return chromeMaterials[(dark?1:0)+(emphasized?2:0)];}
-/** Secondary controls need an opaque backing independent of HDS or render target. */
+export function sheetMaterial(dark:boolean=false):uiMaterial.ImmersiveMaterial|undefined {return sheetMaterials[dark?1:0];}
+export function menuMaterial(dark:boolean=false):uiMaterial.ImmersiveMaterial|undefined {return menuMaterials[dark?1:0];}
 export function sheetBackground(dark:boolean=false):ResourceColor {return AppDesign.surface(dark);}
 export function menuBackground(dark:boolean=false):ResourceColor {return AppDesign.popup(dark);}
 const readingMaterials=new Map<string,uiMaterial.ImmersiveMaterial>();

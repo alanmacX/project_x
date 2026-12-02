@@ -40,7 +40,7 @@ const kits = {
     open: async name => { opened.push(name); if (name.includes('missing')) throw Error('missing photo'); return {fd: 11}; },
     closeSync: fd => closed.push(fd),
   } },
-  '@kit.PerformanceAnalysisKit': { hilog: {info: () => {},warn: () => {}, error: () => {}} },
+  '@kit.PerformanceAnalysisKit': { hilog: { debug() {},info: () => {},warn: () => {}, error: () => {}} },
 };
 const jobs = [];
 kits['@kit.ArkTS'] = { taskpool: { Task: class { constructor(fn,...args){this.fn=fn;this.args=args;} setTransferList(list){this.transfer=list;} }, execute: async task => { jobs.push(task.fn.name); await new Promise(resolve=>setImmediate(resolve)); return task.fn(...task.args); } } };
@@ -538,17 +538,18 @@ function load(name) {
   formAbility.onFormEvent('native','{"cardId":"action-calendar","operation":"nextMonth"}');
   formAbility.onFormEvent('native','{"cardId":"action-calendar","operation":"nextMonth"}');await formAbility.actionQueue;
   const b1=new FridgeCard(),b2=new FridgeCard();b1.id='battery1';b2.id='battery2';b1.capability={k:'battery'};b2.capability={k:'battery'};
-  disk.set(nativeKey,nativeSnapshot([b1,b2]));
+  const originalBatteryScene=nativeSnapshot([b1,b2]);disk.set(nativeKey,originalBatteryScene);
   const refreshBefore=updates.length;formAbility.onUpdateForm('native');await formAbility.actionQueue;
   assert.equal(updates.length-refreshBefore,1,'multiple local capability results publish one complete frame');
-  assert.equal(JSON.parse(disk.get(nativeKey)).cards[1].capability.percent,60);
+  assert.equal(JSON.parse(JSON.parse(updates.at(-1).data.scenePacket).cards)[1].capability.percent,60);
+  assert.equal(disk.get(nativeKey),originalBatteryScene,'system Form refresh leaves the authored scene untouched');
   const unchangedCount=updates.length;
   formAbility.onFormEvent('native','{"operation":"refreshProvider"}');await formAbility.actionQueue;
   assert.equal(updates.length,unchangedCount,'unchanged desktop pulse does not prepare or send an image packet');
   kits['@kit.BasicServicesKit'].batteryInfo.batterySOC=61;load('CapabilityService').invalidateCapabilityRead('battery');
   formAbility.onFormEvent('native','{"operation":"refreshProvider"}');await formAbility.actionQueue;
   assert.equal(updates.length,unchangedCount+1);assert.equal(JSON.parse(updates.at(-1).data.scenePacket).cards.includes('61'),true);
-  assert.equal(JSON.parse(disk.get(nativeKey)).cards[0].capability.percent,60,'desktop pulse never saves over the source document');
+  assert.equal(disk.get(nativeKey),originalBatteryScene,'desktop pulse never saves over the source document');
   kits['@kit.BasicServicesKit'].batteryInfo.batterySOC=62;load('CapabilityService').invalidateCapabilityRead('battery');failForm=true;
   formAbility.onFormEvent('native','{"operation":"refreshProvider"}');await formAbility.actionQueue;assert.equal(updates.length,unchangedCount+1,'failed delivery is not acknowledged');
   formAbility.onFormEvent('native','{"operation":"refreshProvider"}');await formAbility.actionQueue;assert.equal(updates.length,unchangedCount+2,'next pulse retries an unacknowledged battery reading');
@@ -607,5 +608,19 @@ function load(name) {
   await updateWidget('123',JSON.stringify({schemaVersion:2,cards:[albumCard]}),'4*4');
   const albumTransfer=JSON.parse(JSON.parse(updates.at(-1).data.scenePacket).cards)[0].capability;
   assert.equal(albumTransfer.albumCover,'memory://'+widgetImageKey('album_albumCover',albumCard.capability.albumCover));assert.equal(albumTransfer.albumBackground,'memory://'+widgetImageKey('album_albumBackground',albumCard.capability.albumBackground));assert.equal(closed.length,closedBeforeAlbum+2,'album descriptors released');
+  const beforeLooks=updates.length,noAssets=JSON.stringify({schemaVersion:2,cards:[]});
+  await Promise.all([updateWidget('pet-appearance',noAssets,'4*4','','',undefined,'one'),
+    updateWidget('pet-appearance',noAssets,'4*4','','',undefined,'two')]);
+  assert.deepEqual(updates.slice(beforeLooks).map(row=>row.data.petProfile),['one','two'],'overlapping scene writes retain a later appearance-only change');
+  const restoreForm='restored-cache',restoreAsset=JSON.parse(snapshot);
+  restoreAsset.cards=[];
+  const bg=restoreAsset.background??{};bg.src='file:///restored.png';restoreAsset.background=bg;
+  const restoredJson=JSON.stringify(restoreAsset),opensBeforeRestore=opened.length,closedBeforeRestore=closed.length;
+  await updateWidget(restoreForm,restoredJson,'4*4');
+  await updateWidget(restoreForm,restoredJson,'4*4');
+  assert.equal(opened.length,opensBeforeRestore+1,'normal refresh reuses acknowledged images');
+  await updateWidget(restoreForm,restoredJson,'4*4','','',undefined,'',true);
+  assert.equal(opened.length,opensBeforeRestore+2,'system re-add must resend images even with identical document bytes');
+  assert.equal(closed.length,closedBeforeRestore+2,'both transferred image sets close their descriptors');
   console.log('PASS: compact/full capability layouts and substantially smaller subject date minimum; isolated noise/spur cleanup with preserved interior/thin subject; subject white-edge safe bounds; serialized FormExtension calendar actions and retired-capability migration; three advertised widget sizes and legacy native size; app/widget geometry parity across four viewports, preserved card aspect and off-canvas positions, actual FormKit dimensions; TaskPool dispatch and failure cleanup, 1024px decode limit, optimized/reference Gaussian equality; smoothing alpha, tight crop, coordinate preservation, 32 capability minima, thin-shape refusal; safe layout, non-overlap, cropped bounds, resize projection, full-foreground overlay; v2 zero/one capability, legacy migration, canvas content/captions, box constraints, save queue/retry/reload, corrupt-data preservation, image+subject form transfer/cleanup, mask contours/holes/disconnected parts, native segmentation cleanup/failures');
 })().catch(error => { console.error(error); process.exitCode=1; });

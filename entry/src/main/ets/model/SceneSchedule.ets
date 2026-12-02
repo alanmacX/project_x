@@ -95,7 +95,7 @@ export function projectScheduledScene(base:FridgeState,current:SceneOccurrence|n
   if(rule.kind==='focus'&&(rule.centralOnly?(!target||target.cards.length!==1):!base.cards.some(c=>c.id===rule.targetId)))return out;
   out.ruleId=rule.id;out.occurrence=current.token;out.key=rule.id+':'+current.token;out.name=rule.name;
   if(rule.kind==='canvas'){out.state=target!;return out;}
-  const state=new FridgeState();state.canvasId=base.canvasId;state.background=base.background;state.canvasAspect=base.canvasAspect;state.canvasDimension=base.canvasDimension;state.maxZ=base.maxZ;
+  const state=new FridgeState();state.canvasId=base.canvasId;state.background=base.background;state.canvasAspect=base.canvasAspect;state.canvasDimension=base.canvasDimension;state.maxZ=base.maxZ;state.pet=base.pet;
   state.cards=base.cards.map(cardViewSnapshot);if(rule.centralOnly&&target){state.cards.push(cardViewSnapshot(target.cards[0]));out.focusSourceId=target.canvasId;}out.state=state;
   if(rule.kind==='layout') {
     const layout=base.sceneLayouts.find(s=>s.id===rule.targetId)!;
@@ -127,7 +127,7 @@ export async function resolveScheduledScene(base:FridgeState,now:number,loadTarg
   const rules=normalizeSceneRules(base.sceneRules);
   const id=rotatedCanvas(base.canvasRotation,now,base.systemDark===true,base.canvasId);
   const normal=id===base.canvasId?base:await load(id)??base;
-  const policy=new FridgeState();policy.canvasId=normal.canvasId;policy.cards=normal.cards;policy.background=normal.background;policy.canvasAspect=normal.canvasAspect;policy.canvasDimension=normal.canvasDimension;policy.maxZ=normal.maxZ;policy.sceneLayouts=normal.sceneLayouts;policy.sceneRules=rules;policy.canvasRotation=base.canvasRotation;policy.scenePolicyV2=base.scenePolicyV2;policy.systemDark=base.systemDark;
+  const policy=new FridgeState();policy.canvasId=normal.canvasId;policy.cards=normal.cards;policy.background=normal.background;policy.canvasAspect=normal.canvasAspect;policy.canvasDimension=normal.canvasDimension;policy.maxZ=normal.maxZ;policy.pet=normal.pet;policy.sceneLayouts=normal.sceneLayouts;policy.sceneRules=rules;policy.canvasRotation=base.canvasRotation;policy.scenePolicyV2=base.scenePolicyV2;policy.systemDark=base.systemDark;
   const current=activeSceneRule(policy,now);
   const target=current&&(current.rule.kind==='canvas'||current.rule.centralOnly)?await load(current.rule.targetId):null;
   const out=projectScheduledScene(policy,current,target);out.normalState=normal;return out;

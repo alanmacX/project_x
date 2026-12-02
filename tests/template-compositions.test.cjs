@@ -2,13 +2,13 @@ process.env.TZ='Asia/Shanghai';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('previewer/shared-models.js','utf8'),ctx);
 const load=n=>ctx.FridgeCore.load(n),catalog=load('CompositionCatalog'),factory=load('TemplateFactory'),schema=load('CardSchema'),sceneModel=load('TemplateScene'),text=load('TemplateTextLayout'),layout=load('CanvasLayout'),pack=load('TemplatePackage'),sources=load('TemplateSources'),snap=load('CardViewSnapshot');
-const publicFaces=load('CardTemplate').CARD_TEMPLATES.filter(x=>x.kind==='ensemble');
-assert.deepEqual(Array.from(catalog.COMPOSITIONS,c=>c.id).sort(),Array.from(publicFaces,c=>c.id).sort());
+const allFaces=load('CardTemplate').ALL_CARD_TEMPLATES.filter(x=>x.kind==='ensemble');
+assert.deepEqual(Array.from(catalog.COMPOSITIONS,c=>c.id).sort(),Array.from(allFaces,c=>c.id).sort());
 let sequence=0,scenes=0,labels=0;
 const tick=Date.parse('2026-11-01T10:08:00+08:00'),long='超长名称·👨‍👩‍👧‍👦Cafe\u0301🇨🇳 '.repeat(25),measure=(v,size)=>text.templateClusters(v).reduce((n,c)=>n+size*(/[^\x00-\xff]/.test(c)?1:.62),0);
 function fixture(card,mode){for(const cap of sources.cardCapabilities(card)){cap.title=mode==='long'?long:'设计评审';cap.city=mode==='long'?long:'上海';cap.zone='Asia/Shanghai';cap.date=mode==='invalid'?'2026-02-31':'2027-01-01';cap.percent=mode==='invalid'?NaN:76;if(mode!=='empty'){cap.events=[{id:'event',title:cap.title,start:tick+3600000,end:tick+7200000,location:long}];cap.semester='2026-08-31';cap.courses=[{id:'course',name:long,room:long,day:7,start:'11:00',end:'12:00',firstWeek:1,lastWeek:60,parity:0}];}}if(mode==='photo'){const p=new schema.CanvasElement();Object.assign(p,{kind:'image',src:'file:///photo.webp',depthForeground:'file:///cutout.png',depthEnabled:true,depthSourceAspect:8});card.elements=[p];}}
 for(const face of catalog.COMPOSITIONS){
- assert.deepEqual(Array.from(face.slots,s=>s.kind),Array.from(publicFaces.find(f=>f.id===face.id).sources));
+ assert.deepEqual(Array.from(face.slots,s=>s.kind),Array.from(allFaces.find(f=>f.id===face.id).sources));
  for(const aspect of [.3,.9,1,2,3])for(const palette of ['','cream','cobalt','ink'])for(const mode of ['empty','long','invalid','photo']){
   const cards=factory.makeTemplateCards(face.id,aspect,()=>String(++sequence),tick);assert.equal(cards.length,1,'one template is one layer/card');const card=cards[0];assert.equal(card.groupId,'');assert.equal(card.template.id,face.id);assert.equal(sources.cardCapabilities(card).length,face.slots.length);
   card.template.palette=palette;fixture(card,mode);const before=JSON.stringify(card),scene=sceneModel.cardTemplateScene(card,tick);scenes++;assert.equal(JSON.stringify(card),before);assert.equal(scene.surface,true);assert.ok(layout.ensureCapabilitySize(card));

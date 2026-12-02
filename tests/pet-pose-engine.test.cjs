@@ -6,6 +6,10 @@ const exportsObject = {};
 const deterministicMath = Object.create(Math);
 let seed = 5209;
 deterministicMath.random = () => ((seed = (Math.imul(seed,1664525)+1013904223)>>>0) / 2**32);
+const faces = {};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('entry/src/main/ets/model/PetFace.ets','utf8'),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}
+}).outputText,{exports:faces});
 const source = fs.readFileSync('entry/src/main/ets/model/PetPoseEngine.ets','utf8');
 vm.runInNewContext(ts.transpileModule(source,{
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}
@@ -43,9 +47,49 @@ assert.ok(transitions >= 12);
 assert.ok(squash<-.085&&stretch>.09&&wink>.4&&follow>.022);
 assert.ok(worstBoundaryVelocityJump < .55,'pose velocity jumps at clip seams: '+worstBoundaryVelocityJump);
 
+const expressions = new Set();
+for (let frame=0; frame<4400; ++frame) {
+  const idle = engine.sample(true,true);
+  if (idle.faceAmount > .65) expressions.add(idle.face);
+  engine.time += 1/60;
+}
+assert.ok(expressions.has('curious') && expressions.has('sleepy') && expressions.has('content'));
+const rig = new faces.PetFaceRig();
+for (const [mood,nodes] of [
+  ['calm',[0,1]], ['joy',[2,3]], ['sleepy',[4,5]], ['surprised',[6,7]], ['content',[0,1]], ['curious',[0,1]]
+]) {
+  assert.equal(rig.sample(mood,1,1,0),true);
+  assert.deepEqual(Array.from(rig.slots.flatMap((shape,i)=>shape.visible?[i]:[])),nodes);
+  assert.equal(rig.sample(mood,1,1,0),false,'static face should not touch any rig nodes');
+}
+assert.ok(rig.slots[0].y > rig.slots[1].y,'curious should read asymmetrically without rolling the head');
+rig.sample('curious',1,1,0,-.65);
+assert.ok(rig.slots[0].y < rig.slots[1].y,'curiosity can swap which eye is leading');
+rig.sample('calm',0,1,.92);
+assert.ok(rig.slots[4].visible && rig.slots[1].visible,'one eye can close without the other');
+rig.sample('joy',.43,1,0,.65);
+assert.ok(rig.slots[2].visible && rig.slots[1].visible,'a grin starts in one eye');
+rig.sample('joy',.9,1,0);
+assert.ok(rig.slots[2].visible && rig.slots[3].visible);
+rig.sample('surprised',1,1,0);
+assert.ok(rig.slots[6].visible && rig.slots[7].visible && !rig.slots[0].visible,'surprise uses the round solid eyes, not the default pills');
+const blinkEngine = new PetPoseEngine();
+for (const side of [1,-1]) {
+  blinkEngine.blinkAt=5;
+  blinkEngine.blinkSide=side;
+  blinkEngine.time=5.052;
+  let eyes=blinkEngine.sample(false,false);
+  const left=eyes.blink*(1-eyes.blinkSkew), right=eyes.blink;
+  assert.ok(side*(right-left)>.25,'the leading eye closes first');
+  blinkEngine.time=5.198;
+  eyes=blinkEngine.sample(false,false);
+  assert.ok(eyes.blink>.98 && Math.abs(eyes.blinkSkew)<.02,'the blink opens again');
+}
 const file = fs.readFileSync('entry/src/main/resources/rawfile/pet3d/xiaotie_space.glb');
 const jsonSize = file.readUInt32LE(12);
 const model = JSON.parse(file.subarray(20, 20 + jsonSize));
+const children = model.nodes.find(n=>n.name==='Pet_Rig').children.map(i=>model.nodes[i].name);
+assert.deepEqual(children.filter(n=>n.startsWith('Eye_')||n.startsWith('Face_')).sort(),Array.from(faces.PET_FACE_NODES).sort(),'only eye meshes should be mounted on the real rig');
 for (const name of ['Body_Orb','Body_Pebble','Body_Star']) {
   const node = model.nodes.find(n => n.name === name);
   const attrs = model.meshes[node.mesh].primitives[0].attributes;

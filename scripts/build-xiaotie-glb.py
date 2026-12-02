@@ -26,6 +26,7 @@ RIG = [0, .55, .08]
 FORM_NAMES = ("Body_Orb", "Body_Pebble", "Body_Star")
 HAT_NAMES = ("Hat_Sprout", "Hat_Beret", "Hat_Headphones", "Hat_Crown", "Hat_Ribbon", "Hat_Halo", "Hat_Bunny")
 EYEWEAR_NAMES = ("Wear_Round", "Wear_Shades", "Wear_Stars")
+FACE_NAMES = ("Face_Arch_L", "Face_Arch_R", "Face_Doze_L", "Face_Doze_R", "Face_Round_L", "Face_Round_R")
 DECOR_NAMES = ("Decor_Lamp", "Decor_Plant", "Decor_Vinyl")
 COMPONENTS = {5123: "<u2", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -614,6 +615,26 @@ def make_scene(textures):
         ball(name, (.039,.039,.024), eye, rig, pose["translation"], straight=.073,
              rotation=pose["rotation"])
 
+    # Small inset face marks share the eye material, not a floating 2D decal.
+    def face_curve(name, half, bend, radius, at, **transform):
+        def curve(t):
+            u = 2*t-1
+            return (half*u, bend*(1-u*u), -.005*u*u)
+        def tangent(t):
+            u = 2*t-1
+            return (2*half, -4*bend*u, -.020*u)
+        mesh = tube(curve, tangent, radius, rows=10, cols=8)
+        caps = [lathe(radius,radius,radius,cols=8,rings_per_half=4) for _ in range(2)]
+        for i, cap in enumerate(caps):
+            caps[i] = (cap[0]+curve(i), *cap[1:])
+        s.mesh(name, combine([mesh,*caps]), eye, rig, at, **transform, **hidden)
+
+    for side in ("L", "R"):
+        mount = form_eyes["Body_Orb"]["Eye_"+side]
+        face_curve("Face_Arch_"+side, .056, .035, .0125, mount["translation"], rotation=mount["rotation"])
+        face_curve("Face_Doze_"+side, .057, -.013, .010, mount["translation"], rotation=mount["rotation"])
+        ball("Face_Round_"+side, (.058,.061,.026), eye, rig, mount["translation"], cols=14, rotation=mount["rotation"], **hidden)
+
     sprout = s.node("Hat_Sprout", rig)
     s.mesh("Sprout_Stem", tube(lambda t: (.062*t*t,.488+.219*t,0),
                               lambda t: (.124*t,.219,0), .021), stem, sprout)
@@ -1023,7 +1044,7 @@ def validate(payload, textures):
     for i in roots:
         walk(i)
     require(len(visited) == len(names), "unreachable nodes")
-    for parent, expected in ((rig, (*FORM_NAMES, *HAT_NAMES, *EYEWEAR_NAMES, "Eye_L", "Eye_R")),
+    for parent, expected in ((rig, (*FORM_NAMES, *HAT_NAMES, *EYEWEAR_NAMES, *FACE_NAMES, "Eye_L", "Eye_R")),
                              (room, (*DECOR_NAMES, *VINYL_PROPS, "Room_Floor", "Room_Wall_R",
                                      "Room_Wall_L", "Room_Shelf", "Room_Details"))):
         require(all(names[n] in doc["nodes"][parent]["children"] for n in expected),

@@ -1,7 +1,6 @@
 import { AppDesign } from '../model/AppDesign';
+import { menuMaterial, menuBackground } from '../model/ChromeMaterial';
 
-/** ArkUI's generated array menu may still sample the host surface. Give its actual
- * content a solid fill while keeping native menu dismissal and focus traversal. */
 @Builder
 export function SecondaryMenu(items: MenuElement[], dark: boolean) {
   Menu() {
@@ -17,5 +16,6 @@ export function SecondaryMenu(items: MenuElement[], dark: boolean) {
   }
   .constraintSize({ minWidth: 168, maxWidth: 256 })
   .padding(6).borderRadius(16)
-  .backgroundColor(AppDesign.popup(dark)).backgroundBlurStyle(BlurStyle.NONE)
+  .backgroundColor(menuBackground(dark))
+  .systemMaterial(menuMaterial(dark))
 }

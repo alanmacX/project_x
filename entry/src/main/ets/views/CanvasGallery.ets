@@ -1,6 +1,6 @@
 import { SecondaryMenu } from './SecondaryMenu';
 import { PREVIEW_RENDER_FINGERPRINT } from '../model/PreviewDesignContract';
-import { capabilityRenderTick } from '../model/CapabilityClock';
+import { cardCapabilityRenderTick } from '../model/CapabilityClock';
 import { sceneRect } from '../model/SceneLayout';
 import { widgetFrameMetrics } from '../model/WidgetFrameGeometry';
 import { widgetRectangles } from '../model/WidgetGeometry';
@@ -343,7 +343,7 @@ export struct CanvasGallery {
         if(this.previewSource(this.documents.get(id)??state)!==source){retry=true;return;}
         // syncLoad only settles image decoding. Capability labels also measure text and their paper surface
         // through onSizeChange; forcing delay=0 snapshots the fallback height before those layout passes.
-        const layoutDelay=state.cards.some((card:FridgeCard)=>!card.hidden&&card.capability!==null)?GALLERY_MEASUREMENT_DELAY_MS:0;
+        const layoutDelay=state.cards.some((card:FridgeCard)=>!card.hidden&&!card.template&&card.capability!==null)?GALLERY_MEASUREMENT_DELAY_MS:0;
         let pixel:image.PixelMap;
         try{pixel=await this.getUIContext().getComponentSnapshot().createFromBuilder(()=>{this.artwork(state);},layoutDelay,true,
           {scale:1,waitUntilRenderFinished:true});}
@@ -397,7 +397,7 @@ export struct CanvasGallery {
   }
   private previewSource(state:FridgeState):string {
     let source=this.sourceCache.get(state);if(source===undefined){source=storageSnapshot(state);this.sourceCache.set(state,source);}
-    return 'v14-template-native-snapshot:'+PREVIEW_RENDER_FINGERPRINT+':'+source+':hostAspect='+this.previewAspect(state)+':corner='+this.previewFrameCorner(state)+':ticks='+state.cards.map((card:FridgeCard)=>capabilityRenderTick(card.capability,this.previewTick)).join(',');
+    return 'v14-template-native-snapshot:'+PREVIEW_RENDER_FINGERPRINT+':'+source+':hostAspect='+this.previewAspect(state)+':corner='+this.previewFrameCorner(state)+':ticks='+state.cards.map((card:FridgeCard)=>cardCapabilityRenderTick(card,this.previewTick)).join(',');
   }
   private artworkCards(state: FridgeState): FridgeCard[] {
     return depthRenderCards(state.cards.filter((card: FridgeCard) => !card.hidden).map((card: FridgeCard) => cardRenderSnapshot(card)))
@@ -408,7 +408,7 @@ export struct CanvasGallery {
     Stack({ alignContent: Alignment.TopStart }) {
       CanvasBackdrop({ snapshot:true, sceneBackground: state.background, showFrame: false }).width('100%').height('100%').zIndex(-1000000)
       ForEach(this.artworkCards(state), (card: FridgeCard) => {
-        CardFace({ snapshot:true, offscreen:true, card: card, scaleFactor: 1, tick: capabilityRenderTick(card.capability,this.previewTick), widget: true })
+        CardFace({ snapshot:true, offscreen:true, card: card, scaleFactor: 1, tick: cardCapabilityRenderTick(card,this.previewTick), widget: true })
           .width(card.w).height(card.h).position(sceneRect(card,BOARD_W,BOARD_W/this.previewAspect(state)))
           .rotate({ angle: card.rot, centerX: 0, centerY: '100%' }).zIndex(card.z)
       }, (card: FridgeCard) => card.id)
@@ -459,7 +459,7 @@ export struct CanvasGallery {
     Column({ space: 4 }) {
       Button({ type: ButtonType.ROUNDED_RECTANGLE, buttonStyle: ButtonStyleMode.NORMAL }) {
         Stack() {
-          if (item.preview) { Image(item.preview).width('100%').height('100%').objectFit(ImageFit.Contain).draggable(false).onComplete(()=>this.previewDecoded(item.id,item.preview)).onError(() => this.previewUnavailable(item.id, item.preview)) }
+          if (item.preview) { Image(item.preview).syncLoad(true).width('100%').height('100%').objectFit(ImageFit.Contain).draggable(false).onComplete(()=>this.previewDecoded(item.id,item.preview)).onError(() => this.previewUnavailable(item.id, item.preview)) }
           else {
             Column({ space: 10 }) {
               SymbolGlyph($r('sys.symbol.square_stack_3d')).fontSize(28).fontColor([AppDesign.muted(this.appDark)])
@@ -504,7 +504,7 @@ export struct CanvasGallery {
           Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
             SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(20).fontColor([AppDesign.muted(this.appDark)]).hitTestBehavior(HitTestMode.None)
           }.id('shareCanvas_' + item.id).width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.busy).accessibilityText(item.name + '的更多操作')
-            .bindMenu(this.secondaryMenu(this.menu(item)), { backgroundColor: menuBackground(this.appDark), backgroundBlurStyle: BlurStyle.NONE })
+            .bindMenu(this.menu(item))
         }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 2, right: 2, top: 4 })
       }
     }.width(this.tileWidth(item)).alignItems(HorizontalAlign.Start)
@@ -572,10 +572,10 @@ export struct CanvasGallery {
         .hideTitleBar(false).visibility(this.chromeVisible?Visibility.Visible:Visibility.Hidden)
         .hitTestBehavior(HitTestMode.Transparent).clip(false).backgroundColor(Color.Transparent)
       Column().width(1).height(1).position({ x: this.viewportWidth - 24, y: this.safeTop + 60 }).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-        .bindMenu(this.toolsOpen, this.secondaryMenu(this.toolsChoices()),
-          { backgroundColor: menuBackground(this.appDark), backgroundBlurStyle: BlurStyle.NONE, onDisappear: () => this.toolsOpen = false })
+        .bindMenu(this.toolsOpen, this.toolsChoices(),
+          { onDisappear: () => this.toolsOpen = false })
       Column().width(1).height(1).position({x:this.sizeMenuX,y:this.sizeMenuY}).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-        .bindMenu(this.sizeMenuOpen,this.secondaryMenu(this.sizeChoices()),{placement:Placement.BottomRight,backgroundColor:menuBackground(this.appDark),backgroundBlurStyle:BlurStyle.NONE,onDisappear:()=>this.sizeMenuOpen=false})
+        .bindMenu(this.sizeMenuOpen,this.sizeChoices(),{placement:Placement.BottomRight,onDisappear:()=>this.sizeMenuOpen=false})
       this.splitCreationButton()
     }.width('100%').height('100%').backgroundColor(Color.Transparent)
       .bindSheet($$this.creating,this.creationSheet,{height:SheetSize.FIT_CONTENT,preferType:this.viewportWidth>=600?SheetType.CENTER:SheetType.BOTTOM,

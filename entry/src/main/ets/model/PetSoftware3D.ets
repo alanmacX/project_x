@@ -1,8 +1,10 @@
+import { PetPortraitPose } from './PetTemplatePerformance';
+import { PET_FACE_NODES, PetFaceKind, PetFaceRig } from './PetFace';
 import { util } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
 import { resourceManager } from '@kit.LocalizationKit';
 import { fileIo } from '@kit.CoreFileKit';
-import { CAMERA_HALF_FOV, PetCameraFocus, petHomeShot, petRoomShot } from './PetCamera';
+import { CAMERA_HALF_FOV, PetCameraFocus, PetCameraShot, petRoomShot } from './PetCamera';
 import { PetEyewear, PetHat, PetSpecies, petBodyMesh } from './PetProfile';
 import { PetPose, PetStageTarget, petFlexHat, petGroundY, poseRotation } from './PetPoseEngine';
 
@@ -20,13 +22,15 @@ const ZERO: number[] = [0, 0, 0];
 const UNIT: number[] = [1, 1, 1];
 const IDENTITY_Q: number[] = [0, 0, 0, 1];
 const MATERIAL_IDS: string[] = ['clay', 'felt', 'ceramic'];
+// Widget portraits use an eye-level camera. The room still uses its own perspective and pose engine.
+const PORTRAIT_SHOT = new PetCameraShot(0, .53, 0, 0, -.075, 16);
 
 export const PET_VINYL_PROPS: string[] = ['Decor_MusicNote', 'Decor_AlbumFloat'];
 
 export const PET_STAGE_OBJECTS: PetStageTarget[] = ['pet', 'lamp', 'vinyl', 'plant', 'frame'];
 
 export function petStageTarget(name: string): PetStageTarget {
-  if (name === 'Pet_Rig' || name.startsWith('Body_') || name.startsWith('Eye_') || name.startsWith('Hat_') || name.startsWith('Wear_')) {
+  if (name === 'Pet_Rig' || name.startsWith('Body_') || name.startsWith('Eye_') || name.startsWith('Face_') || name.startsWith('Hat_') || name.startsWith('Wear_')) {
     return 'pet';
   }
   if (name === 'Room_FramedPrint' || name.startsWith('Room_Print') || name === 'Room_Wood_Print' ||
@@ -266,7 +270,7 @@ export class PetSoftware3D {
   private rasterW: number = SIZE;
   private rasterH: number = SIZE;
   private normalStrength: number = 0.38;
-  private readonly camera: Float32Array;
+  private readonly portraitView: Float32Array;
   private roomRendering: boolean = false;
   private readonly projection: Float32Array;
   private readonly bulb: number[] = [0, 0, 0];
@@ -288,6 +292,7 @@ export class PetSoftware3D {
   private floatingVinylBounds: ProjectedPetBounds | undefined;
   private bounds: Map<PetStageTarget, ProjectedPetBounds> = new Map();
   private pose: PetPose = new PetPose();
+  private readonly faceRig: PetFaceRig = new PetFaceRig();
   private boundsOnly: boolean = false;
   private readonly restRig: number[];
   private readonly noteHome: number[];
@@ -360,8 +365,7 @@ export class PetSoftware3D {
     this.restRig = this.nodes[this.rig].translation ?? ZERO;
     this.noteHome = this.node('Decor_MusicNote').translation ?? ZERO;
     this.albumHome = this.node('Decor_AlbumFloat').translation ?? ZERO;
-    const home = petHomeShot();
-    this.camera = trs(home.eye(), poseRotation(home.pitch, home.yaw, 0), UNIT);
+    this.portraitView = rigidInverse(trs(PORTRAIT_SHOT.eye(), poseRotation(PORTRAIT_SHOT.pitch, PORTRAIT_SHOT.yaw, 0), UNIT));
     const f = 1 / Math.tan(CAMERA_HALF_FOV);
     this.projection = new Float32Array([f, 0, 0, 0, 0, f, 0, 0,
       0, 0, -(CLIP_FAR + CLIP_NEAR) / (CLIP_FAR - CLIP_NEAR), -1,
@@ -427,6 +431,7 @@ export class PetSoftware3D {
     }
     const form = forms[body];
     for (const name of Object.keys(form.eyes)) this.applyTransform(this.node(name), form.eyes[name]);
+    for (let i = 2; i < PET_FACE_NODES.length; ++i) this.applyTransform(this.node(PET_FACE_NODES[i]), form.eyes[PET_FACE_NODES[i % 2]]);
     for (const name of Object.keys(form.hats)) {
       const n = this.node(name);
       this.applyTransform(n, form.hats[name]);
@@ -471,9 +476,8 @@ export class PetSoftware3D {
       this.bounds.set(target, bounds);
     }
     if (n.mesh !== undefined) {
-      const eye = n.name === 'Eye_L' || n.name === 'Eye_R';
       for (const mesh of this.meshes[n.mesh]) {
-        this.raster(mesh, model, n.name, eye ? Math.max(.08,this.pose.blink*(n.name==='Eye_L'?1-this.pose.blinkSkew:1)) : 1, bounds);
+        this.raster(mesh, model, n.name, 1, bounds);
       }
     }
     if (n.children) {
@@ -574,6 +578,13 @@ export class PetSoftware3D {
     this.pose = pose;
     this.normalStrength = petNormalScale(state.materialId);
     this.fitPet(state);
+    if (this.faceRig.sample(pose.face, pose.faceAmount, pose.blink, pose.blinkSkew, pose.eyeLead)) {
+      for (let i = 0; i < PET_FACE_NODES.length; ++i) {
+        const slot = this.faceRig.slots[i], node = this.node(PET_FACE_NODES[i]);
+        node.hidden = !slot.visible;
+        if (slot.visible) node.scale = [slot.x, slot.y, 1];
+      }
+    }
     const rgb = parseInt(state.color.slice(1), 16);
     this.tint = [this.linear[(rgb >> 16) & 255], this.linear[(rgb >> 8) & 255], this.linear[rgb & 255]];
     this.bodyTexture = this.textures[MATERIAL_IDS.indexOf(state.materialId)] ?? this.textures[0] ?? this.embedded[0];
@@ -592,7 +603,7 @@ export class PetSoftware3D {
   }
 
   static async renderFramedPortrait(resources: resourceManager.ResourceManager, state: PetSoftwareState,
-    size: number = 192): Promise<PetRenderedPortrait> {
+    size: number = 192, performance: PetPortraitPose = 'rest'): Promise<PetRenderedPortrait> {
     if (!PetSoftware3D.portraitRenderer) {
       PetSoftware3D.portraitRenderer = PetSoftware3D.load(resources).catch((err: Error): PetSoftware3D => {
         PetSoftware3D.portraitRenderer = undefined;
@@ -600,15 +611,23 @@ export class PetSoftware3D {
       });
     }
     const renderer = await PetSoftware3D.portraitRenderer;
-    return renderer.portrait(state, size);
+    return renderer.portrait(state, size, performance);
   }
 
-  portrait(state: PetSoftwareState, size: number): PetRenderedPortrait {
+  portrait(state: PetSoftwareState, size: number, performance: PetPortraitPose = 'rest', expression?: PetFaceKind): PetRenderedPortrait {
     this.roomKey = '';
     // Force setViewport to rebuild room buffers even if the next room is square.
     this.roomPixels = new Uint32Array(0);
     this.roomDepth = new Float32Array(0);
-    this.configurePet(state, new PetPose());
+    const pose = new PetPose();
+    // Keep all four silhouettes upright. Emotion is an expression or a small turn, not head roll.
+    if (performance === 'peek') { pose.yaw = .09; pose.face = 'curious'; }
+    else if (performance === 'cheer') { pose.pitch = -.06; pose.stretch = .10; pose.face = 'joy'; }
+    else if (performance === 'lookback') { pose.yaw = -.12; pose.face = 'content'; }
+    else if (performance === 'sleep') { pose.face = 'sleepy'; }
+    if (expression) pose.face = expression;
+    pose.faceAmount = pose.face === 'calm' ? 0 : 1;
+    this.configurePet(state, pose);
     this.bounds.clear();
     this.roomRendering = false;
     this.rasterW = size;
@@ -617,7 +636,7 @@ export class PetSoftware3D {
     this.depth = new Float32Array(size * size);
     this.depth.fill(Infinity);
     const projection = new Float32Array(this.projection);
-    const view = rigidInverse(this.camera);
+    const view = this.portraitView;
     this.vp = multiply(projection, view);
     this.boundsOnly = true;
     this.drawTree(this.rig, this.identity);

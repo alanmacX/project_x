@@ -15,13 +15,49 @@ export function batteryTint(cap:CapBlock,ink:string):string {
   return batteryLevel(cap)<=20?'#C8443D':ink;
 }
 
+export const BATTERY_RING_START: number = 126;
+export const BATTERY_RING_SWEEP: number = 288;
+
+export interface BatteryRingPoint { x: number; y: number; }
+
+export function batteryRingPoint(cx: number, cy: number, radius: number, percent: number): BatteryRingPoint {
+  const angle = (BATTERY_RING_START + BATTERY_RING_SWEEP * Math.max(0, Math.min(100, percent)) / 100) * Math.PI / 180;
+  return { x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) };
+}
+
 /** A 288° arc leaves the bottom fifth open. Native Path commands use physical pixels; callers convert their vp diameter. */
 export function batteryRingPath(diameter:number,percent:number=100):string {
   if(!Number.isFinite(diameter)||diameter<=0||!Number.isFinite(percent)||percent<=0)return '';
-  const center=diameter/2,radius=diameter*.44,start=126*Math.PI/180;
-  const sweep=288*Math.min(100,percent)/100,end=start+sweep*Math.PI/180;
-  const x=center+radius*Math.cos(start),y=center+radius*Math.sin(start);
-  return 'M '+x.toFixed(3)+' '+y.toFixed(3)+' A '+radius.toFixed(3)+' '+radius.toFixed(3)+' 0 '+(sweep>180?'1':'0')+' 1 '+(center+radius*Math.cos(end)).toFixed(3)+' '+(center+radius*Math.sin(end)).toFixed(3);
+  const center=diameter/2,radius=diameter*.44;
+  const sweep=BATTERY_RING_SWEEP*Math.min(100,percent)/100;
+  const start=batteryRingPoint(center,center,radius,0),end=batteryRingPoint(center,center,radius,percent);
+  return 'M '+start.x.toFixed(3)+' '+start.y.toFixed(3)+' A '+radius.toFixed(3)+' '+radius.toFixed(3)+' 0 '+(sweep>180?'1':'0')+' 1 '+end.x.toFixed(3)+' '+end.y.toFixed(3);
+}
+
+export function batteryRibbonWidth(sweep: number, progress: number, width: number, flare: number): number {
+  const u = Math.max(0, Math.min(1, 1 - (sweep - progress) / Math.min(24, sweep * .76)));
+  return width + flare * u * u * (3 - 2 * u);
+}
+
+/** Rounded annular strip with a continuous flare in its final degrees. */
+export function batteryRibbonPath(cx: number, cy: number, radius: number, sweep: number, width: number, flare: number): string {
+  if (sweep <= 0 || width <= 0) return '';
+  const outside: string[] = [], inside: string[] = [];
+  const count = Math.max(1, Math.ceil(sweep / 4));
+  let tail = '';
+  let nose = '';
+  for (let i = 0; i <= count; i++) {
+    const step = sweep * i / count, angle = (BATTERY_RING_START + step) * Math.PI / 180;
+    const x = Math.cos(angle), y = Math.sin(angle);
+    const half = batteryRibbonWidth(sweep, step, width, flare) / 2;
+    outside.push((cx + x * (radius + half)).toFixed(2) + ' ' + (cy + y * (radius + half)).toFixed(2));
+    inside.push((cx + x * (radius - half)).toFixed(2) + ' ' + (cy + y * (radius - half)).toFixed(2));
+    const cap = half * 1.55;
+    if (i === 0) tail = (cx + x * radius + y * cap).toFixed(2) + ' ' + (cy + y * radius - x * cap).toFixed(2);
+    if (i === count) nose = (cx + x * radius - y * cap).toFixed(2) + ' ' + (cy + y * radius + x * cap).toFixed(2);
+  }
+  return 'M ' + outside.join(' L ') + ' Q ' + nose + ' ' + inside[count] +
+    ' L ' + inside.slice(0, count).reverse().join(' L ') + ' Q ' + tail + ' ' + outside[0] + ' Z';
 }
 
 export class BatteryArcGlyph {

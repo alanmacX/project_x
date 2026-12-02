@@ -13,16 +13,33 @@ export class MaterialAsset {
   albumCover:string=''; albumBackground:string=''; albumTitle:string=''; albumArtist:string=''; albumTint:string='';
   crop:ElementBox=new ElementBox(); category:string='照片'; tones:string[]=[];
 }
+let materialWriteSequence:number=0;
+function materialTemp(path:string):string {return path+'.'+Date.now()+'_'+(++materialWriteSequence)+'.tmp';}
 export function writeMaterialFile(path:string,value:string):void {
-  const temporary=path+'.tmp',file=fileIo.openSync(temporary,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE|fileIo.OpenMode.TRUNC);
-  try{fileIo.writeSync(file.fd,value);fileIo.fsyncSync(file.fd);}finally{fileIo.closeSync(file);}
-  fileIo.renameSync(temporary,path);
+  const temporary=materialTemp(path);
+  try {
+    const file=fileIo.openSync(temporary,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE|fileIo.OpenMode.TRUNC);
+    try{fileIo.writeSync(file.fd,value);fileIo.fsyncSync(file.fd);}finally{fileIo.closeSync(file);}
+    fileIo.renameSync(temporary,path);
+  }finally{try{fileIo.unlinkSync(temporary);}catch(_){}}
 }
 export async function writeMaterialFileAsync(path:string,value:string):Promise<void> {
-  const temporary=path+'.tmp',file=await fileIo.open(temporary,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE|fileIo.OpenMode.TRUNC);
-  try{await fileIo.write(file.fd,value);await fileIo.fsync(file.fd);}finally{await fileIo.close(file);}
-  await fileIo.rename(temporary,path);
+  const temporary=materialTemp(path);
+  try {
+    const file=await fileIo.open(temporary,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE|fileIo.OpenMode.TRUNC);
+    try{await fileIo.write(file.fd,value);await fileIo.fsync(file.fd);}finally{await fileIo.close(file);}
+    await fileIo.rename(temporary,path);
+  }finally{try{await fileIo.unlink(temporary);}catch(_){}}
 }
+
+export async function readExistingMaterials(filesDir:string):Promise<MaterialAsset[]|null>{
+  const path=filesDir+'/material-library.json';
+  if(!fileIo.accessSync(path))return null;
+  const items=JSON.parse(await fileIo.readText(path)) as MaterialAsset[];
+  if(!Array.isArray(items))throw new Error('素材库记录无法读取');
+  return items;
+}
+
 export class MaterialAssets {
   items:MaterialAsset[]=[];
   private context:Context|null=null;
@@ -35,8 +52,9 @@ export class MaterialAssets {
     return this.saveQueue;
   }
   async init(context:Context):Promise<void>{
-    this.context=context;const path=context.filesDir+'/material-library.json';
-    if(fileIo.accessSync(path)){this.items=JSON.parse(await fileIo.readText(path)) as MaterialAsset[];return;}
+    this.context=context;
+    const existing=await readExistingMaterials(context.filesDir);
+    if(existing){this.items=existing;return;}
     const item=new MaterialAsset();item.id='sample-tabby';item.name='窗边的猫';item.category='示例';item.aspect=960/1480;
     item.original=await this.resource('sample-tabby.jpg');item.subject=await this.resource('sample-tabby-cutout.png');
     item.crop.x=0;item.crop.y=0;item.crop.w=1;item.crop.h=1;this.items=[item];await this.flushAsync();
@@ -55,10 +73,10 @@ export class MaterialAssets {
     const file=await fileIo.open(path,fileIo.OpenMode.READ_ONLY),decoder=image.createImageSource(file.fd);
     try{const info=await decoder.getImageInfo();item.aspect=info.size.width/info.size.height;}finally{await decoder.release();await fileIo.close(file);}
     item.original='file://'+path;item.crop.x=0;item.crop.y=0;item.crop.w=1;item.crop.h=1;
-    this.items.push(item);this.save();return item;
+    this.items.push(item);await this.flushAsync();return item;
   }
   async cutout(id:string):Promise<void>{const item=this.items.find((a:MaterialAsset):boolean=>a.id===id);if(!item)return;
-    const result=await extractSubject(item.original,this.context!.filesDir);item.subject=result.src;item.crop=result.crop;item.aspect=result.sourceAspect;item.tones=[];this.save();
+    const result=await extractSubject(item.original,this.context!.filesDir);item.subject=result.src;item.crop=result.crop;item.aspect=result.sourceAspect;item.tones=[];await this.flushAsync();
   }
   remember(element:CanvasElement, persistNow:boolean=true):boolean{
     if(!element.src||this.match(element.src))return false;
@@ -72,24 +90,28 @@ export class MaterialAssets {
       if(!album.cover)continue;
       let item=this.match(album.cover);
       if(!item){item=new MaterialAsset();item.id='album_'+Date.now()+'_'+this.items.length;item.original=album.cover;item.photoSource=false;item.aspect=1;item.crop.w=1;item.crop.h=1;this.items.push(item);}
-      item.category='专辑';if(!item.name)item.name=album.title||'专辑封面';item.albumCover=album.cover;item.albumBackground=album.background;item.albumTitle=album.title;item.albumArtist=album.artist;if(album.tint)item.albumTint=album.tint;changed=true;
+      const name=item.name||album.title||'专辑封面',tint=album.tint||item.albumTint;
+      if(item.category==='专辑'&&item.name===name&&item.albumCover===album.cover&&item.albumBackground===album.background&&
+        item.albumTitle===album.title&&item.albumArtist===album.artist&&item.albumTint===tint)continue;
+      item.category='专辑';item.name=name;item.albumCover=album.cover;item.albumBackground=album.background;
+      item.albumTitle=album.title;item.albumArtist=album.artist;item.albumTint=tint;changed=true;
     }
     if(changed&&persistNow)this.save();
     return changed;
   }
-  categorizeAlbum(item:MaterialAsset):void{if(item.category!=='专辑')item.photoSource=true;item.category='专辑';this.save();}
+  async categorizeAlbum(item:MaterialAsset):Promise<void>{if(item.category!=='专辑')item.photoSource=true;item.category='专辑';await this.flushAsync();}
   async prepareAlbum(item:MaterialAsset):Promise<void>{
     if(!item.albumCover||!item.albumBackground){
       const cap=JSON.parse(await taskpool.execute(new taskpool.Task(prepareMaterialAlbum,item.original,this.context!.filesDir)) as string) as CapBlock;
       item.albumCover=cap.albumCover??'';item.albumBackground=cap.albumBackground??'';item.albumTint=cap.readingTint??'';
     }
-    this.categorizeAlbum(item);
+    await this.categorizeAlbum(item);
   }
-  match(src:string):MaterialAsset|undefined{return this.items.find((a:MaterialAsset):boolean=>a.original===src||a.subject===src||a.albumCover===src||a.tones.includes(src));}
+  match(src:string):MaterialAsset|undefined{return this.items.find((a:MaterialAsset):boolean=>a.original===src||a.subject===src||a.albumCover===src||(a.tones??[]).includes(src));}
   async tone(item:MaterialAsset,index:number):Promise<string>{
     if(index===0)return item.original;if(item.tones[index])return item.tones[index];
     const target=this.context!.filesDir+'/'+item.id+'_tone_'+index+'.png';
-    item.tones[index]=await taskpool.execute(new taskpool.Task(toneMaterialPhoto,item.original,item.subject,JSON.stringify(item.crop),index,target)) as string;this.save();return item.tones[index];
+    item.tones[index]=await taskpool.execute(new taskpool.Task(toneMaterialPhoto,item.original,item.subject,JSON.stringify(item.crop),index,target)) as string;await this.flushAsync();return item.tones[index];
   }
 }
 @Concurrent

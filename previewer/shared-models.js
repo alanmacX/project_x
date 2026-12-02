@@ -112,12 +112,15 @@ exports.offsetTemplatePath = offsetTemplatePath;
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.cardTemplateScene = exports.templatePhoto = exports.templateContrastInk = exports.templateColors = exports.TemplateScene = exports.TemplateMark = void 0;
+const PetTimetableScene_1 = require("./PetTimetableScene");
+const PetStagePalette_1 = require("./PetStagePalette");
 const TemplatePhotoComposition_1 = require("./TemplatePhotoComposition");
 const CompositionCatalog_1 = require("./CompositionCatalog");
 const TemplatePhotoGeometry_1 = require("./TemplatePhotoGeometry");
 const HolidayCalendar_1 = require("./HolidayCalendar");
 const AlbumRotation_1 = require("./AlbumRotation");
 const CardTemplate_1 = require("./CardTemplate");
+const PetTemplatePerformance_1 = require("./PetTemplatePerformance");
 const AlbumAdaptiveColor_1 = require("./AlbumAdaptiveColor");
 const CapabilityCalendar_1 = require("./CapabilityCalendar");
 const TimeCapabilities_1 = require("./TimeCapabilities");
@@ -125,12 +128,16 @@ const CapabilityData_1 = require("./CapabilityData");
 const TimetableLayout_1 = require("./TimetableLayout");
 const TemplateSceneTypes_1 = require("./TemplateSceneTypes");
 const TemplateHorology_1 = require("./TemplateHorology");
+const BatteryPresentation_1 = require("./BatteryPresentation");
+const TemplateActions_1 = require("./TemplateActions");
 const CompositionScene_1 = require("./CompositionScene");
 var TemplateSceneTypes_2 = require("./TemplateSceneTypes");
 Object.defineProperty(exports, "TemplateMark", { enumerable: true, get: function () { return TemplateSceneTypes_2.TemplateMark; } });
 Object.defineProperty(exports, "TemplateScene", { enumerable: true, get: function () { return TemplateSceneTypes_2.TemplateScene; } });
 function templateColors(card) {
     const id = card.template?.id ?? '', p = card.template?.palette ?? '';
+    if (id === 'pet-timetable')
+        return (0, PetTimetableScene_1.petTimetableColors)(p);
     const face = (0, CompositionCatalog_1.compositionDefinition)(id) ?? (0, CompositionCatalog_1.compositionOwner)(id);
     if (face)
         return (0, CompositionCatalog_1.compositionColors)(face.id, p);
@@ -154,12 +161,12 @@ function templateColors(card) {
     }
     if (id === 'clock-flux') {
         if (p === 'cream')
-            return ['#130B0A', '#FF4824', '#FFFFFF'];
+            return ['#F4EADC', '#8B3D30', '#FFF5E5'];
         if (p === 'cobalt')
-            return ['#0B0E0A', '#C4FF2E', '#0B0E0A'];
+            return ['#101E39', '#A6BDFF', '#17244A'];
         if (p === 'ink')
-            return ['#11100B', '#FACC15', '#11100B'];
-        return ['#0A0D14', '#2E5BFF', '#FFFFFF'];
+            return ['#141A19', '#D4E6A8', '#252E21'];
+        return ['#142224', '#C4DCCF', '#263F36'];
     }
     if (id === 'date-vignelli') {
         if (p === 'cream')
@@ -279,6 +286,8 @@ function templateColors(card) {
         return ['#AB3F32', '#F6E7D3', '#F6E7D3'];
     if (['portrait', 'anniversary-photo', 'date-strip'].includes(id))
         return ['#C9D3B9', '#283D2C', '#52734A'];
+    if ((0, CardTemplate_1.isPetTemplate)(id))
+        return ['#F2EBE0', '#302820', '#836045'];
     if (id === 'album-record')
         return ['#D87C4E', '#38231B', '#273F85'];
     if (id === 'album-cover')
@@ -290,6 +299,14 @@ function templateContrastInk(color) { const light = parseInt(color.slice(1, 3), 
 exports.templateContrastInk = templateContrastInk;
 function templatePhoto(card) { return card.elements.find(e => e.kind === 'image' && e.src.length > 0); }
 exports.templatePhoto = templatePhoto;
+function blendBatteryPigment(base, light, amount) {
+    let mixed = '#';
+    for (let i = 1; i <= 5; i += 2) {
+        const a = parseInt(base.slice(i, i + 2), 16), b = parseInt(light.slice(i, i + 2), 16);
+        mixed += ('0' + Math.round(a + (b - a) * amount).toString(16)).slice(-2);
+    }
+    return mixed;
+}
 function clipMark(m, x, y, w, h) {
     m.clipX = x;
     m.clipY = y;
@@ -300,6 +317,8 @@ function clipMark(m, x, y, w, h) {
 /** Logical 300-square (or 300x150 wide) scene. All hosts consume the same positions and reading data. */
 function cardTemplateScene(card, tick) {
     tick = Number.isFinite(tick) && tick > 0 ? tick : Date.now();
+    if (card.template?.id === 'pet-timetable')
+        return (0, PetTimetableScene_1.petTimetableScene)(card, tick, card.w / Math.max(1, card.h) >= 1.5);
     const composed = (0, CompositionScene_1.compositionScene)(card, tick);
     if (composed)
         return composed;
@@ -364,7 +383,6 @@ function cardTemplateScene(card, tick) {
             const botNum = text(hh + ':' + mm, 14, 18, 98, s.accent, 272, 'center', 900);
             botNum.font = 'digits';
             clipMark(botNum, 0, tideY, 300, s.height - tideY);
-            line(0, tideY, 300, tideY, '#FFFFFF', 2).opacity = 0.42;
         }
         else {
             const h1 = text(hh, 16, 16, 122, s.ink, 268, 'center', 900);
@@ -380,7 +398,6 @@ function cardTemplateScene(card, tick) {
             const m2 = text(mm, 16, 148, 122, s.accent, 268, 'center', 900);
             m2.font = 'digits';
             clipMark(m2, 0, tideY, 300, 300 - tideY);
-            line(0, tideY, 300, tideY, '#FFFFFF', 2).opacity = 0.42;
         }
         return s;
     }
@@ -426,12 +443,13 @@ function cardTemplateScene(card, tick) {
         const cardInk = templateContrastInk(s.accent);
         const darkMode = personal.palette === 'cobalt' || personal.palette === 'ink';
         const subBg = darkMode ? '#1A202C' : '#FFFFFF';
-        const prog = first && first.end > first.start ? Math.max(0.18, Math.min(1, (tick - first.start) / (first.end - first.start))) : 0.62;
+        const prog = first && first.end > first.start ? Math.max(0, Math.min(1, (tick - first.start) / (first.end - first.start))) : 0;
         if (wide) {
             rect(12, 12, 172, 126, s.accent, 22);
-            rect(12, 12, 172 * prog, 126, '#FFFFFF22', 22);
+            if (prog > 0)
+                rect(12, 12, 172 * prog, 126, '#FFFFFF22', 22);
             text(first ? (first.allDay ? '全天' : (0, CapabilityData_1.timeText)(first.start)) : hh + ':' + mm, 26, 24, 19, cardInk, 140, 'left', 800);
-            const t1 = text(first ? first.title : '今日自在留白', 26, 62, 22, cardInk, 144, 'left', 800);
+            const t1 = text(first ? first.title : '暂无日程', 26, 62, 22, cardInk, 144, 'left', 800);
             t1.lines = 2;
             t1.h = 58;
             rect(194, 12, 94, 126, subBg, 22);
@@ -442,14 +460,15 @@ function cardTemplateScene(card, tick) {
         }
         else {
             rect(16, 16, 268, 184, s.accent, 28);
-            rect(16, 16, 268 * prog, 184, '#FFFFFF22', 28);
+            if (prog > 0)
+                rect(16, 16, 268 * prog, 184, '#FFFFFF22', 28);
             text(first ? (first.allDay ? '全天' : (0, CapabilityData_1.timeText)(first.start)) : hh + ':' + mm, 34, 34, 22, cardInk, 160, 'left', 800);
             add('circle', 248, 38, 14, 14, cardInk);
-            const t1 = text(first ? first.title : '今日自在留白', 34, 88, 30, cardInk, 232, 'left', 800);
+            const t1 = text(first ? first.title : '暂无日程', 34, 88, 30, cardInk, 232, 'left', 800);
             t1.lines = 2;
             t1.h = 82;
             rect(16, 212, 268, 72, subBg, 24);
-            text(second ? second.title : '享受当下时光', 34, 234, 20, s.ink, 166, 'left', 700);
+            text(second ? second.title : '暂无后续', 34, 234, 20, s.ink, 166, 'left', 700);
             text(second ? (second.allDay ? '全天' : (0, CapabilityData_1.timeText)(second.start)) : shortWeek, 204, 234, 19, s.accent, 64, 'right', 800);
         }
         return s;
@@ -1431,6 +1450,108 @@ function cardTemplateScene(card, tick) {
             date();
         }
     }
+    else if (id === 'pet-battery') {
+        s.height = wide ? 150 : 300;
+        const level = (0, BatteryPresentation_1.batteryLevel)(cap), dial = (0, TemplateActions_1.petBatteryDial)(wide, level);
+        const stroke = dial.stroke;
+        // The depth stays inside the same open groove; there is no detached halo or second rim.
+        arc(dial.cx, dial.cy + stroke * .13, dial.radius, BatteryPresentation_1.BATTERY_RING_START, BatteryPresentation_1.BATTERY_RING_SWEEP, s.ink, stroke * 1.03).opacity = .19;
+        arc(dial.cx, dial.cy, dial.radius, BatteryPresentation_1.BATTERY_RING_START, BatteryPresentation_1.BATTERY_RING_SWEEP, s.ink, stroke * .88).opacity = .09;
+        if (level > 0) {
+            const sweep = BatteryPresentation_1.BATTERY_RING_SWEEP * level / 100;
+            const statusTint = (0, BatteryPresentation_1.batteryTint)(cap, s.ink), portraitTint = (0, PetStagePalette_1.petPortraitTint)(photo?.src ?? '', photo?.color);
+            const pigment = portraitTint ? (statusTint === s.ink
+                ? blendBatteryPigment(portraitTint, s.ink, .42)
+                : blendBatteryPigment(statusTint, portraitTint, .30)) : statusTint;
+            const fresh = cap.refreshState === 'failed' ? .45 : 1;
+            const band = (cy, radius, length, width, flare, color, opacity) => {
+                const m = add('path', dial.cx, cy, width, flare, color);
+                m.path = (0, BatteryPresentation_1.batteryRibbonPath)(dial.cx, cy, radius, length, width, flare);
+                m.r = radius;
+                m.start = BatteryPresentation_1.BATTERY_RING_START;
+                m.sweep = length;
+                m.opacity = opacity;
+            };
+            band(dial.cy + stroke * .11, dial.radius, sweep, stroke, stroke * .64, blendBatteryPigment(pigment, '#16100E', .34), fresh);
+            band(dial.cy - stroke * .13, dial.radius, sweep, stroke * .80, stroke * .59, blendBatteryPigment(pigment, '#FFF2DC', .17), fresh);
+            if (sweep > 7) {
+                band(dial.cy - stroke * .25, dial.radius + stroke * .13, sweep - 2, stroke * .14, stroke * .14, blendBatteryPigment(pigment, '#FFF6E8', .63), fresh * .67);
+            }
+        }
+        const value = text(level < 0 ? '—' : String(level) + '%', dial.cx - dial.valueWidth / 2, dial.valueY, dial.valueSize, s.ink, dial.valueWidth, 'center', 800);
+        value.font = 'digits';
+        const status = (0, BatteryPresentation_1.batteryStatus)(cap);
+        if (wide) {
+            text('本机电量', 22, status === '本机电量' ? 57 : 45, 24, s.ink, 113, 'left', 730);
+            if (status !== '本机电量')
+                text(status, 23, 79, 14, s.ink, 109, 'left', 590).opacity = .73;
+        }
+        else {
+            text(status, dial.cx - 82, dial.cy - 12, 21, s.ink, 164, 'center', 650).opacity = .83;
+        }
+        const pointer = dial.pointer;
+        if (pointer.size > 0) {
+            const face = (0, PetTemplatePerformance_1.petBatteryFace)(level, cap.charging === true, cap.chargeState === 'full', cap.refreshState === 'failed');
+            const portrait = image((0, PetTemplatePerformance_1.petPoseSource)(card.elements, face) || (photo?.src ?? ''), pointer.x, pointer.y, pointer.size, pointer.size);
+            if (portrait) {
+                portrait.fit = 'contain';
+            }
+            else {
+                const x = pointer.x, y = pointer.y, size = pointer.size;
+                rect(x + size * .28, y + size * .08, size * .15, size * .39, s.accent, size * .075).angle = -14;
+                rect(x + size * .55, y + size * .08, size * .15, size * .39, s.accent, size * .075).angle = 14;
+                rect(x + size * .15, y + size * .34, size * .70, size * .53, s.accent, size * .24);
+                const eyes = templateContrastInk(s.accent);
+                rect(x + size * .35, y + size * .53, size * .07, size * .11, eyes, size * .035);
+                rect(x + size * .58, y + size * .53, size * .07, size * .11, eyes, size * .035);
+            }
+        }
+    }
+    else if ((0, CardTemplate_1.isPetTemplate)(id)) {
+        s.height = wide ? 150 : 300;
+        const clock = id === 'pet-depth-clock';
+        const front = clock && personal.petForeground !== false;
+        const performance = clock ? undefined : (0, PetTemplatePerformance_1.petCountdownPerformance)(left);
+        const offset = performance ? (0, PetTemplatePerformance_1.petDuetOffset)(id, wide, performance.readout) : 0;
+        const box = (0, TemplateActions_1.petTemplatePortraitBox)(id, wide, offset), px = box.x, py = box.y, size = box.size;
+        if (clock) {
+            text(month + '月' + day + '日 · ' + shortWeek, 22, wide ? 117 : 20, wide ? 13 : 15, s.ink, wide ? 119 : 256, wide ? 'left' : 'center', 600);
+            // Let the silhouette cross the lower edge of the numerals; keep the date and the upper glyphs clear.
+            const clockDigits = text(hh + ':' + mm, wide ? 20 : 14, wide ? 13 : 43, wide ? 78 : 99, s.ink, wide ? 255 : 272, wide ? 'left' : 'center', 800);
+            clockDigits.font = 'digits';
+            if (!front)
+                clockDigits.layer = 2;
+        }
+        if (photo) {
+            const face = performance?.pose ?? (!photo.depthEnabled && (hour < 6 || hour >= 22) ? 'sleep' : 'rest');
+            const posed = (0, PetTemplatePerformance_1.petPoseSource)(card.elements, face);
+            const src = posed || (clock && photo.depthEnabled && photo.depthForeground ? photo.depthForeground : photo.src);
+            const portrait = image(src, px, py, size, size, front ? 3 : 1);
+            if (portrait) {
+                portrait.fit = 'contain';
+            }
+        }
+        else {
+            // The fallback is drawn after the clock too, so the depth preview does not depend on a file.
+            rect(px + size * .33, py + size * .16, size * .13, size * .37, s.accent, size * .065).angle = -16;
+            rect(px + size * .54, py + size * .16, size * .13, size * .37, s.accent, size * .065).angle = 16;
+            rect(px + size * .21, py + size * .38, size * .58, size * .44, s.accent, size * .21);
+            const eyes = templateContrastInk(s.accent);
+            rect(px + size * .38, py + size * .53, size * .055, size * .10, eyes, size * .025);
+            rect(px + size * .565, py + size * .53, size * .055, size * .10, eyes, size * .025);
+        }
+        if (performance) {
+            const x = Math.max(9, (wide ? 131 : 132) + offset);
+            const width = Math.min(152, 289 - x);
+            const align = 'left';
+            text(cap.title?.trim() || '重要日子', x, wide ? 18 : 41, wide ? 14 : 16, s.ink, width, align, 650).opacity = .84;
+            const number = text(performance.readout, x, wide ? 35 : 87, wide ? 89 : 105, s.ink, width, align, 800);
+            number.font = 'digits';
+            number.layer = 2;
+            number.h = wide ? 82 : 125;
+            text(performance.line, x, wide ? 120 : 225, wide ? 14 : 18, s.ink, width, align, 650).opacity = .82;
+        }
+    }
     else if (id.startsWith('album-')) {
         const album = (0, AlbumRotation_1.activeAlbum)(cap, tick), cover = album.cover;
         if (id === 'album-standby') {
@@ -1462,6 +1583,1024 @@ function cardTemplateScene(card, tick) {
     return s;
 }
 exports.cardTemplateScene = cardTemplateScene;
+
+},
+"PetTimetableScene":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.petTimetableScene = exports.petLessonPosition = exports.PetLessonPosition = exports.petTimetableColors = exports.PET_COURSE_PALETTE_NAMES = void 0;
+const CapabilityData_1 = require("./CapabilityData");
+const TimetableLayout_1 = require("./TimetableLayout");
+const TemplateSceneTypes_1 = require("./TemplateSceneTypes");
+const PetTemplatePerformance_1 = require("./PetTemplatePerformance");
+exports.PET_COURSE_PALETTE_NAMES = ['松墨', '暖纸', '暮蓝', '深梅'];
+const PINE = { background: '#1D2A23', ink: '#F6F0DF', accent: '#F1AB6E', soft: '#BCCBBC',
+    rule: '#617669', future: '#9EA980', elapsed: '#64826C', fill: '#FFD39A' };
+const PAPER = { background: '#F2E8D3', ink: '#302A21', accent: '#9E411E', soft: '#575044',
+    rule: '#A2977B', future: '#8B9361', elapsed: '#AAA181', fill: '#CA7145' };
+const BLUE = { background: '#1F3047', ink: '#FCF1DE', accent: '#F1BD7C', soft: '#C5D4E5',
+    rule: '#687D96', future: '#7DA0BD', elapsed: '#5F7D95', fill: '#FFDB9E' };
+const PLUM = { background: '#332438', ink: '#FFF0E3', accent: '#F4ABA1', soft: '#DFCBDB',
+    rule: '#896B89', future: '#AA8FA6', elapsed: '#816680', fill: '#FED4BC' };
+function courseColors(palette) {
+    return palette === 'cream' ? PAPER : palette === 'cobalt' ? BLUE : palette === 'ink' ? PLUM : PINE;
+}
+function petTimetableColors(palette) {
+    const colors = courseColors(palette);
+    return [colors.background, colors.ink, colors.accent];
+}
+exports.petTimetableColors = petTimetableColors;
+class PetLessonPosition {
+    constructor() {
+        this.phase = '';
+        this.kind = '';
+        this.lesson = undefined;
+        this.next = undefined;
+        this.lessons = [];
+        this.note = '';
+        this.railX = 0;
+        this.railY = 0;
+        this.railWidth = 0;
+        this.first = 0;
+        this.last = 1;
+        this.pointerX = 0;
+        this.pointerY = 0;
+        this.pointerSize = 0;
+    }
+    track(minute) {
+        return this.railX + Math.max(0, Math.min(1, (minute - this.first) / (this.last - this.first))) * this.railWidth;
+    }
+}
+exports.PetLessonPosition = PetLessonPosition;
+function petLessonPosition(cap, tick, wide) {
+    const p = new PetLessonPosition();
+    const lessons = (0, CapabilityData_1.coursesOnDay)(cap, tick);
+    p.lessons = lessons;
+    p.railX = wide ? 177 : 29;
+    p.railY = wide ? 105 : 252;
+    p.railWidth = wide ? 99 : 242;
+    const active = lessons.find(item => item.start <= tick && tick < item.end);
+    const next = lessons.find(item => item.start > tick);
+    if (active) {
+        p.kind = 'class';
+        p.phase = '正在上课';
+        p.lesson = active;
+        p.next = next;
+        p.note = '剩余 ' + String(Math.ceil((active.end - tick) / 60000)) + ' 分钟';
+    }
+    else if (next) {
+        p.kind = lessons.some(item => item.end <= tick) ? 'break' : 'before';
+        p.phase = p.kind === 'break' ? '课间' : '上课前';
+        p.lesson = next;
+        p.note = String(Math.ceil((next.start - tick) / 60000)) + ' 分钟后上课';
+    }
+    else if (lessons.length) {
+        p.kind = 'done';
+        p.phase = '今天的课上完了';
+        const tomorrow = new Date(tick);
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        p.next = (0, CapabilityData_1.coursesOnDay)(cap, tomorrow.getTime())[0];
+    }
+    else {
+        p.kind = (cap.courses ?? []).length ? 'empty' : 'setup';
+    }
+    if (lessons.length) {
+        p.first = Math.max(0, Math.floor(((0, TimetableLayout_1.minuteOf)(lessons[0].start) - 25) / 30) * 30);
+        p.last = Math.max(p.first + 30, Math.min(1440, Math.ceil((lessons.reduce((v, e) => Math.max(v, (0, TimetableLayout_1.minuteOf)(e.end)), p.first) + 20) / 30) * 30));
+        p.pointerSize = wide ? 36 : 54;
+        p.pointerX = p.track((0, TimetableLayout_1.minuteOf)(tick)) - p.pointerSize / 2;
+        p.pointerY = p.railY - p.pointerSize - (wide ? 3 : 5);
+    }
+    else {
+        p.pointerSize = wide ? 79 : 104;
+        p.pointerX = wide ? 184 : 157;
+        p.pointerY = wide ? 46 : 149;
+    }
+    return p;
+}
+exports.petLessonPosition = petLessonPosition;
+function petTimetableScene(card, tick, wide) {
+    const scene = new TemplateSceneTypes_1.TemplateScene(), c = courseColors(card.template?.palette ?? '');
+    scene.height = wide ? 150 : 300;
+    scene.background = c.background;
+    scene.ink = c.ink;
+    scene.accent = c.accent;
+    const cap = card.capability ?? { k: 'timetable' };
+    const p = petLessonPosition(cap, tick, wide);
+    const add = (kind, x, y, w, h, color) => {
+        const mark = new TemplateSceneTypes_1.TemplateMark();
+        mark.kind = kind;
+        mark.x = x;
+        mark.y = y;
+        mark.w = w;
+        mark.h = h;
+        mark.color = color;
+        scene.marks.push(mark);
+        return mark;
+    };
+    const text = (word, x, y, w, size, color, font = 'sans-serif', align = 'left', weight = 500) => {
+        const mark = add('text', x, y, w, Math.min(size * 1.27, scene.height - y), color);
+        mark.text = word;
+        mark.size = size;
+        mark.font = font;
+        mark.align = align;
+        mark.weight = weight;
+        return mark;
+    };
+    const line = (x, y, toX, toY, color, stroke) => {
+        add('line', x, y, toX, toY, color).stroke = stroke;
+    };
+    const block = (x, y, w, h, color) => {
+        if (w > 0)
+            add('rect', x, y, w, h, color).r = h / 2;
+    };
+    const d = new Date(tick), label = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()] + ' · ' + String(d.getMonth() + 1) + '月' + String(d.getDate()) + '日';
+    const headerY = wide ? 12 : 17, left = wide ? 15 : 21, mainWidth = wide ? 138 : 258;
+    text(label, left, headerY, 120, wide ? 9.5 : 12, c.soft);
+    text((0, CapabilityData_1.timeText)(tick), 216, headerY - 2, 300 - left - 216, wide ? 13 : 17, c.ink, 'PetCourseNumbers', 'right', 550);
+    line(left, wide ? 31 : 41, 300 - left, wide ? 31 : 41, c.rule, .8);
+    if (p.phase)
+        text(p.phase, left, wide ? 46 : 60, wide ? 120 : 152, wide ? 10 : 14, c.accent, 'sans-serif', 'left', 650);
+    const title = p.lesson?.title ?? (p.kind === 'done' ? '放学啦' : p.kind === 'setup' ? '导入课表' : '今天无课');
+    const name = text(title, left, wide ? (p.phase ? 64 : 54) : (p.phase ? 83 : 74), mainWidth, wide ? 26 : 39, c.ink, 'serif', 'left', 650);
+    if (p.lesson) {
+        name.lines = 2;
+        name.h = wide ? 47 : 68;
+    }
+    if (p.lesson) {
+        text((0, CapabilityData_1.timeText)(p.lesson.start) + '–' + (0, CapabilityData_1.timeText)(p.lesson.end), left, wide ? 113 : 154, wide ? 95 : 126, wide ? 9.5 : 13, c.ink, 'PetCourseNumbers');
+        if (p.lesson.location)
+            text(p.lesson.location, left, wide ? 127 : 174, mainWidth, wide ? 9.5 : 13, c.soft);
+        text(p.note, wide ? 177 : left + 69, wide ? 49 : 62, wide ? 107 : 183, wide ? 9 : 11.5, c.soft);
+    }
+    else if (p.kind === 'done' && p.next) {
+        text('明日 ' + (0, CapabilityData_1.timeText)(p.next.start) + ' · ' + p.next.title, left, wide ? 106 : 146, mainWidth, wide ? 10 : 13, c.soft);
+    }
+    else if (p.kind === 'setup') {
+        text('从内容细节添加课程', left, wide ? 93 : 140, mainWidth, wide ? 10 : 13, c.soft);
+    }
+    if (p.lessons.length) {
+        if (wide)
+            line(162, 43, 162, 139, c.rule, .8);
+        line(p.railX, p.railY, p.railX + p.railWidth, p.railY, c.rule, 1);
+        for (const item of p.lessons) {
+            const a = p.track((0, TimetableLayout_1.minuteOf)(item.start)), b = p.track((0, TimetableLayout_1.minuteOf)(item.end));
+            const isLive = item === p.lesson && p.kind === 'class';
+            block(a, p.railY - (wide ? 2.5 : 4), b - a, wide ? 5 : 8, item.end <= tick ? c.elapsed : isLive ? c.accent : c.future);
+            if (isLive)
+                block(a, p.railY - (wide ? 2.5 : 4), p.track((0, TimetableLayout_1.minuteOf)(tick)) - a, wide ? 5 : 8, c.fill);
+        }
+        const steps = wide ? 3 : 5;
+        let previousX = -100;
+        for (let i = 0; i < steps; i++) {
+            const raw = p.first + (p.last - p.first) * i / (steps - 1), minute = Math.round(raw / 30) * 30;
+            const x = p.track(minute);
+            if (x - previousX < (wide ? 23 : 35))
+                continue;
+            previousX = x;
+            const label = String(Math.floor(minute / 60)) + ':' + ('0' + String(minute % 60)).slice(-2);
+            line(x, p.railY + (wide ? 5 : 8), x, p.railY + (wide ? 8 : 12), c.rule, .9);
+            text(label, x - (wide ? 9 : 15), p.railY + (wide ? 11 : 17), wide ? 18 : 30, wide ? 6.8 : 10, c.soft, 'PetCourseNumbers', 'center', 500);
+        }
+        const pin = p.pointerX + p.pointerSize / 2;
+        line(pin, p.railY - (wide ? 7 : 12), pin, p.railY + (wide ? 3 : 5), c.ink, 1.5);
+        if (p.kind !== 'done' && p.next)
+            text('下一节 ' + (0, CapabilityData_1.timeText)(p.next.start) + (wide ? '' : '  ' + p.next.title), wide ? 177 : left, wide ? 134 : 283, wide ? 106 : 245, wide ? 9.4 : 12, c.soft);
+        else if (wide)
+            text(p.kind === 'done' ? '今日课程已结束' : '今日 ' + String(p.lessons.length) + ' 节课', 177, 134, 106, 9.4, c.soft);
+    }
+    const main = card.elements.find(element => element.kind === 'image' && element.src.length > 0);
+    const src = (0, PetTemplatePerformance_1.petPoseSource)(card.elements, p.kind === 'done' ? 'cheer' : p.kind === 'class' ? 'peek' : 'rest') || (main?.src ?? '');
+    if (src) {
+        const mark = add('image', p.pointerX, p.pointerY, p.pointerSize, p.pointerSize, c.ink);
+        mark.src = src;
+        mark.layer = 1;
+        mark.fit = 'contain';
+    }
+    else if (p.lessons.length) {
+        block(p.pointerX + p.pointerSize / 2 - 4, p.railY - 8, 8, 8, c.accent);
+    }
+    return scene;
+}
+exports.petTimetableScene = petTimetableScene;
+
+},
+"CapabilityData":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.mergeCapabilityResult = exports.nextDataBoundary = exports.pendingParcels = exports.pickupCandidates = exports.teachingDayLabel = exports.timetableDisplay = exports.TIMETABLE_EVENING = exports.NEXT_LESSON_LEAD = exports.TimetableDisplay = exports.courseInstances = exports.courseInWeek = exports.coursesOnDay = exports.semesterWeek = exports.eventWhen = exports.timeText = exports.agendaItems = exports.needsDataRefresh = exports.capabilityRequestKey = void 0;
+const AlbumRotation_1 = require("./AlbumRotation");
+const TimeCapabilities_1 = require("./TimeCapabilities");
+const ParcelIntake_1 = require("./ParcelIntake");
+const HolidayCalendar_1 = require("./HolidayCalendar");
+function capabilityRequestKey(cap) { return [cap.k, cap.agendaSource ?? ''].join('|'); }
+exports.capabilityRequestKey = capabilityRequestKey;
+function needsDataRefresh(cap, now = Date.now()) {
+    if (cap === null)
+        return false;
+    if (cap.k === 'battery')
+        return true;
+    if (cap.k === 'agenda')
+        return cap.agendaSource === 'system' && now - (cap.attemptedAt ?? 0) >= 15 * 60000;
+    return false;
+}
+exports.needsDataRefresh = needsDataRefresh;
+function agendaItems(cap, now) { return (cap.events ?? []).filter((e) => e.end > now).sort((a, b) => a.start - b.start).slice(0, 3); }
+exports.agendaItems = agendaItems;
+function timeText(time) { const d = new Date(time); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+exports.timeText = timeText;
+function eventWhen(event, now) {
+    const d = new Date(event.start), today = new Date(now), day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), t = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    return (day === t ? '今天' : day === t + 86400000 ? '明天' : (d.getMonth() + 1) + '月' + d.getDate() + '日') + ' ' + (event.allDay ? '全天' : timeText(event.start));
+}
+exports.eventWhen = eventWhen;
+function semesterWeek(semester, now) {
+    const start = new Date(semester + 'T00:00:00'), d = new Date(now);
+    if (isNaN(start.getTime()))
+        return 0;
+    // UTC dates avoid DST turning a semester week into 6.96 days.
+    return Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())) / 604800000) + 1;
+}
+exports.semesterWeek = semesterWeek;
+/** All effective lessons for one civil day, including finished lessons (brief/week view). */
+function coursesOnDay(cap, time) {
+    const out = [], key = (0, HolidayCalendar_1.dateKey)(new Date(time));
+    const days = cap.teachingDays ?? [], changes = cap.courseChanges ?? [];
+    const override = days.slice().reverse().find((d) => d.date === key);
+    const movedAway = days.some((d) => d.sourceDate === key && d.date !== key);
+    const holiday = (0, HolidayCalendar_1.holidayName)(new Date(time)).length > 0 || (cap.holidayDates ?? []).some((d) => d.date === key);
+    const sourceKey = override ? override.sourceDate : (movedAway || cap.skipHolidays !== false && holiday ? '' : key);
+    if (sourceKey) {
+        const source = new Date(sourceKey + 'T12:00:00'), week = semesterWeek(cap.semester ?? '', source.getTime()), day = source.getDay() || 7;
+        for (const c of cap.courses ?? []) {
+            if (!courseInWeek(c, week) || c.day !== day || changes.some((change) => change.courseId === c.id && change.date === sourceKey))
+                continue;
+            appendCourse(out, c, key, c.start, c.end, c.room, 'regular');
+        }
+    }
+    if (override?.sourceDate !== '')
+        for (const change of changes) {
+            if (change.targetDate !== key)
+                continue;
+            const c = (cap.courses ?? []).find((item) => item.id === change.courseId);
+            if (!c)
+                continue;
+            const source = new Date(change.date + 'T12:00:00');
+            if ((source.getDay() || 7) !== c.day || !courseInWeek(c, semesterWeek(cap.semester ?? '', source.getTime())))
+                continue;
+            appendCourse(out, c, key, change.start, change.end, change.room, change.id);
+        }
+    return out.sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id));
+}
+exports.coursesOnDay = coursesOnDay;
+function courseInWeek(c, week) {
+    return week >= c.firstWeek && week <= c.lastWeek && !(c.parity === 1 && week % 2 === 0) && !(c.parity === 2 && week % 2 !== 0);
+}
+exports.courseInWeek = courseInWeek;
+function courseInstances(cap, now) {
+    const out = [], day = new Date(now);
+    day.setHours(12, 0, 0, 0);
+    for (let offset = 0; offset < 14; offset++) {
+        const date = new Date(day.getTime());
+        date.setDate(date.getDate() + offset);
+        out.push(...coursesOnDay(cap, date.getTime()).filter((e) => e.end > now));
+    }
+    return out.sort((a, b) => a.start - b.start).slice(0, 3);
+}
+exports.courseInstances = courseInstances;
+function appendCourse(out, course, date, startText, endText, room, suffix) {
+    const start = new Date(date + 'T' + startText + ':00'), end = new Date(date + 'T' + endText + ':00');
+    out.push({ id: course.id + '_' + date + '_' + suffix, courseId: course.id, title: course.name, start: start.getTime(), end: end.getTime(), location: room, allDay: false });
+}
+class TimetableDisplay {
+    constructor() {
+        this.date = 0;
+        this.heading = '';
+        this.empty = '';
+        this.lessons = [];
+    }
+}
+exports.TimetableDisplay = TimetableDisplay;
+exports.NEXT_LESSON_LEAD = 10 * 60000;
+exports.TIMETABLE_EVENING = 20;
+function timetableDisplay(cap, now) {
+    const out = new TimetableDisplay(), today = new Date(now), tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const lessons = coursesOnDay(cap, now);
+    let nextDay = false;
+    if (cap.timetableMode === 'day') {
+        nextDay = lessons.length > 0 ? lessons.every((e) => e.end <= now) : today.getHours() >= exports.TIMETABLE_EVENING;
+        out.lessons = nextDay ? coursesOnDay(cap, tomorrow.getTime()) : lessons;
+        out.heading = nextDay ? '明日课程' : '今日课程';
+    }
+    else {
+        // Advance at the end-of-class lead time; short lessons remain visible before they begin.
+        out.lessons = lessons.filter((e) => e.start > now || e.end - exports.NEXT_LESSON_LEAD > now).slice(0, 1);
+        if (!out.lessons.length && today.getHours() >= exports.TIMETABLE_EVENING) {
+            out.lessons = coursesOnDay(cap, tomorrow.getTime()).slice(0, 1);
+            nextDay = true;
+        }
+        out.heading = nextDay ? '明日第一课' : out.lessons.length && out.lessons[0].start <= now ? '正在上课' : '下一课';
+    }
+    if (!out.lessons.length && cap.timetableMode !== 'day')
+        out.heading = '课程表';
+    out.date = nextDay ? tomorrow.getTime() : now;
+    const reason = teachingDayLabel(cap, out.date);
+    out.empty = !(cap.courses ?? []).length ? '添加课程表' : reason || (nextDay ? '明日无课' : lessons.length ? lessons.some((e) => e.end > now) ? '本节即将结束' : '今日课程已结束' : '今日无课');
+    return out;
+}
+exports.timetableDisplay = timetableDisplay;
+function teachingDayLabel(cap, now) {
+    const date = new Date(now), key = (0, HolidayCalendar_1.dateKey)(date), rule = (cap.teachingDays ?? []).slice().reverse().find((d) => d.date === key);
+    if (rule)
+        return rule.sourceDate === '' ? '校历停课' : rule.sourceDate === key ? '按校历上课' : '补 ' + rule.sourceDate.slice(5) + ' 的课程';
+    if ((cap.courseChanges ?? []).some((c) => c.targetDate === key))
+        return '单次调课';
+    const name = (cap.holidayDates ?? []).find((d) => d.date === key)?.name || (0, HolidayCalendar_1.holidayName)(date);
+    return cap.skipHolidays !== false && name ? name + ' · 假期' : (cap.teachingDays ?? []).some((d) => d.sourceDate === key && d.date !== key) ? '今日课程已调走' : '';
+}
+exports.teachingDayLabel = teachingDayLabel;
+/** Contextual pickup labels only: do not mistake login verification or an order number for a pickup code. */
+function pickupCandidates(text) { return (0, ParcelIntake_1.parsePickupNotice)(text); }
+exports.pickupCandidates = pickupCandidates;
+function pendingParcels(cap) { return (cap.parcels ?? []).filter((p) => !p.picked); }
+exports.pendingParcels = pendingParcels;
+function nextDataBoundary(cap, now) {
+    if (cap.k === 'album')
+        return (0, AlbumRotation_1.nextAlbumBoundary)(cap, now);
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const events = cap.k === 'agenda' ? agendaItems(cap, now) : cap.k === 'timetable' ? coursesOnDay(cap, now).concat(coursesOnDay(cap, tomorrow.getTime())) : [];
+    const midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    const boundaries = events.reduce((all, e) => all.concat([e.start, e.end]), []).filter((t) => t > now);
+    if (cap.k === 'worldclock')
+        boundaries.push((0, TimeCapabilities_1.nextCityBoundary)(cap.zone ?? '', now));
+    if (cap.k === 'lunar')
+        boundaries.push(midnight.getTime());
+    if (cap.k === 'timetable' || cap.k === 'agenda')
+        boundaries.push(midnight.getTime());
+    if (cap.k === 'timetable') {
+        const evening = new Date(now);
+        evening.setHours(exports.TIMETABLE_EVENING, 0, 0, 0);
+        if (evening.getTime() > now)
+            boundaries.push(evening.getTime());
+        if (cap.timetableMode !== 'day')
+            for (const e of events)
+                if (e.end - exports.NEXT_LESSON_LEAD > now)
+                    boundaries.push(e.end - exports.NEXT_LESSON_LEAD);
+    }
+    return boundaries.length ? Math.min(...boundaries) : now + 30 * 60000;
+}
+exports.nextDataBoundary = nextDataBoundary;
+function mergeCapabilityResult(current, result) {
+    const next = JSON.parse(JSON.stringify(current));
+    next.attemptedAt = result.attemptedAt;
+    next.refreshState = result.refreshState;
+    next.desc = result.desc;
+    if (result.refreshState !== 'done')
+        return next;
+    next.updatedAt = result.updatedAt;
+    if (current.k === 'battery') {
+        next.percent = result.percent;
+        next.charging = result.charging;
+        next.chargeState = result.chargeState;
+    }
+    if (current.k === 'agenda')
+        next.events = JSON.parse(JSON.stringify(result.events ?? []));
+    return next;
+}
+exports.mergeCapabilityResult = mergeCapabilityResult;
+
+},
+"AlbumRotation":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.selectAlbum = exports.nextAlbumBoundary = exports.activeAlbum = exports.albumLibrary = void 0;
+/** Elapsed wall time, not timer counts: app, widget and reopened app agree. */
+function albumLibrary(cap) {
+    const items = (cap.albumItems ?? []).slice();
+    if (cap.albumCover && !items.some(a => a.cover === cap.albumCover))
+        items.unshift({ id: cap.albumId || cap.albumCover, cover: cap.albumCover, background: cap.albumBackground ?? '', title: cap.title ?? '', artist: cap.artist ?? '', tint: cap.readingTint || undefined });
+    return items.slice(0, 12);
+}
+exports.albumLibrary = albumLibrary;
+function activeAlbum(cap, now = Date.now()) {
+    const items = albumLibrary(cap);
+    if (!items.length)
+        return { id: '', cover: '', background: '', title: '', artist: '', tint: cap.readingTint || undefined };
+    const base = Math.max(0, items.findIndex(a => a.id === cap.albumId));
+    const period = (cap.albumRotationMinutes ?? 0) * 60000, start = cap.albumRotationStart ?? 0;
+    const steps = period > 0 && start > 0 ? Math.floor(Math.max(0, now - start) / period) : 0;
+    return items[(base + steps) % items.length];
+}
+exports.activeAlbum = activeAlbum;
+function nextAlbumBoundary(cap, now) {
+    const period = (cap.albumRotationMinutes ?? 0) * 60000, start = cap.albumRotationStart ?? 0;
+    return period > 0 && start > 0 && albumLibrary(cap).length > 1 ? start + (Math.floor(Math.max(0, now - start) / period) + 1) * period : Infinity;
+}
+exports.nextAlbumBoundary = nextAlbumBoundary;
+function selectAlbum(cap, album, now = Date.now()) {
+    const next = JSON.parse(JSON.stringify(cap));
+    next.albumItems = albumLibrary(cap);
+    next.albumId = album.id;
+    next.albumCover = album.cover;
+    next.albumBackground = album.background;
+    next.title = album.title;
+    next.artist = album.artist;
+    if (album.tint)
+        next.readingTint = album.tint;
+    next.albumRotationStart = now;
+    return next;
+}
+exports.selectAlbum = selectAlbum;
+
+},
+"TimeCapabilities":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.lunarReading = exports.LunarReading = exports.nextCityBoundary = exports.nextCityMidnight = exports.cityReading = exports.CityReading = exports.clockOffset = exports.clockCity = exports.clockZone = exports.CLOCK_CITIES = void 0;
+exports.CLOCK_CITIES = [
+    { value: '北京', zone: 'Asia/Shanghai' }, { value: '东京', zone: 'Asia/Tokyo' },
+    { value: '首尔', zone: 'Asia/Seoul' }, { value: '新加坡', zone: 'Asia/Singapore' },
+    { value: '曼谷', zone: 'Asia/Bangkok' }, { value: '迪拜', zone: 'Asia/Dubai' },
+    { value: '新德里', zone: 'Asia/Kolkata' }, { value: '加德满都', zone: 'Asia/Kathmandu' },
+    { value: '伦敦', zone: 'Europe/London' }, { value: '巴黎', zone: 'Europe/Paris' },
+    { value: '柏林', zone: 'Europe/Berlin' }, { value: '纽约', zone: 'America/New_York' },
+    { value: '洛杉矶', zone: 'America/Los_Angeles' }, { value: '温哥华', zone: 'America/Vancouver' },
+    { value: '悉尼', zone: 'Australia/Sydney' }, { value: '阿德莱德', zone: 'Australia/Adelaide' },
+    { value: '奥克兰', zone: 'Pacific/Auckland' }, { value: '檀香山', zone: 'Pacific/Honolulu' }
+];
+function clockZone(zone = '') { return exports.CLOCK_CITIES.some((city) => city.zone === zone) ? zone : 'Asia/Shanghai'; }
+exports.clockZone = clockZone;
+function clockCity(zone = '') { return exports.CLOCK_CITIES.find((city) => city.zone === clockZone(zone)).value; }
+exports.clockCity = clockCity;
+const formatters = new Map();
+const offsets = new Map();
+function formatter(zone) {
+    let value = formatters.get(zone);
+    if (!value) {
+        value = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+        formatters.set(zone, value);
+    }
+    return value;
+}
+/** TextClock uses the opposite sign to UTC offsets, including supported half/quarter-hour zones. */
+function clockOffset(zone, now) {
+    zone = clockZone(zone);
+    const minute = Math.floor(now / 60000), cached = offsets.get(zone);
+    if (cached?.minute === minute)
+        return cached.offset;
+    const parts = formatter(zone).formatToParts(new Date(now));
+    const field = (key) => Number(parts.find((part) => part.type === key)?.value ?? 0);
+    const offset = -(Date.UTC(field('year'), field('month') - 1, field('day'), field('hour'), field('minute'), field('second')) - Math.floor(now / 1000) * 1000) / 3600000 || 0;
+    offsets.set(zone, { minute: minute, offset: offset });
+    return offset;
+}
+exports.clockOffset = clockOffset;
+class CityReading {
+    constructor() {
+        this.city = '';
+        this.date = '';
+        this.difference = '';
+    }
+}
+exports.CityReading = CityReading;
+function cityReading(zone, now) {
+    const result = new CityReading(), offset = clockOffset(zone, now), date = new Date(now - offset * 3600000), local = new Date(now);
+    const localOffset = local.getTimezoneOffset() / 60, difference = localOffset - offset;
+    result.city = clockCity(zone);
+    result.date = (date.getUTCMonth() + 1) + '月' + date.getUTCDate() + '日 · ' + ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getUTCDay()];
+    result.difference = Math.abs(difference) < .01 ? '与本地同一时区' : (difference > 0 ? '比本地快 ' : '比本地慢 ') + Math.abs(difference) + ' 小时';
+    return result;
+}
+exports.cityReading = cityReading;
+function nextCityMidnight(zone, now) {
+    const offset = clockOffset(zone, now), date = new Date(now - offset * 3600000);
+    const midnight = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+    let result = midnight + offset * 3600000;
+    for (let i = 0; i < 3; i++)
+        result = midnight + clockOffset(zone, result) * 3600000;
+    return result;
+}
+exports.nextCityMidnight = nextCityMidnight;
+/** Prioritize a nearby DST transition; the FormKit caller still honors its 5-minute quota. */
+function nextCityBoundary(zone, now) {
+    let result = nextCityMidnight(zone, now), end = now + 30 * 60000;
+    const offset = clockOffset(zone, now);
+    if (clockOffset(zone, end) !== offset) {
+        let lo = Math.floor(now / 60000), hi = Math.ceil(end / 60000);
+        while (hi - lo > 1) {
+            const mid = Math.floor((lo + hi) / 2);
+            if (clockOffset(zone, mid * 60000) === offset)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        result = Math.min(result, hi * 60000);
+    }
+    return result;
+}
+exports.nextCityBoundary = nextCityBoundary;
+class LunarReading {
+    constructor() {
+        this.date = '';
+        this.year = '';
+    }
+}
+exports.LunarReading = LunarReading;
+let lunarFormatter = undefined;
+let lunarKey = '', lunarValue = new LunarReading();
+function lunarReading(now) {
+    const date = new Date(now), key = date.getFullYear() + ':' + date.getMonth() + ':' + date.getDate() + ':' + date.getTimezoneOffset();
+    if (key === lunarKey)
+        return lunarValue;
+    if (!lunarFormatter)
+        lunarFormatter = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { year: 'numeric', month: 'long', day: 'numeric' });
+    const parts = lunarFormatter.formatToParts(date), day = Number(parts.find((part) => part.type === 'day')?.value ?? 0);
+    const names = ['', '初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十', '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十', '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十'];
+    const result = new LunarReading();
+    result.date = (parts.find((part) => part.type === 'month')?.value ?? '') + ' ' + (names[day] ?? '');
+    result.year = parts.filter((part) => String(part.type) === 'yearName').map((part) => part.value).join('') + '年';
+    lunarKey = key;
+    lunarValue = result;
+    return result;
+}
+exports.lunarReading = lunarReading;
+
+},
+"ParcelIntake":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.mergePickupParcels = exports.parsePickupNotice = void 0;
+/** Parse only an explicit pickup label. Never infer a code from an unlabelled phone/order/OTP. */
+function parsePickupNotice(text) {
+    const normalized = text.slice(0, 16384).replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 65296)).replace(/[－—–]/g, '-');
+    const out = [], pattern = /(?:取件码|提货码|取货码|领取码)[\s：:是为【\[(]*([A-Za-z0-9]{1,8}(?:[ -](?=[A-Za-z0-9]*\d)[A-Za-z0-9]{1,8}){0,3})(?![A-Za-z0-9-])/g;
+    let match;
+    while ((match = pattern.exec(normalized)) !== null && out.length < 12) {
+        const code = match[1].trim().replace(/ +/g, '-');
+        if (!/\d/.test(code) || code.length > 24 || /^1[3-9]\d{9}$/.test(code) || /^\d{14,}$/.test(code))
+            continue;
+        const start = Math.max(0, match.index - 80), end = Math.min(normalized.length, match.index + 100);
+        // Search close to the label first; punctuation prevents swallowing an entire notification.
+        const before = normalized.slice(start, match.index).split(/[。；;\n，,]/).reverse();
+        const after = normalized.slice(pattern.lastIndex, end).split(/[。；;\n，,]/);
+        let place = '';
+        for (const part of before.concat(after)) {
+            const location = part.match(/([\u4e00-\u9fffA-Za-z0-9·]{2,32}(?:驿站|快递柜|自提点|服务站))/);
+            if (location) {
+                place = location[1].replace(/^.*(?:请到|请至|前往|已到达|已到|存放于|放在|送至)/, '');
+                break;
+            }
+        }
+        if (!out.some((item) => item.code === code && item.place === place))
+            out.push({ id: 'p' + match.index, code: code, place: place, picked: false });
+    }
+    return out;
+}
+exports.parsePickupNotice = parsePickupNotice;
+function mergePickupParcels(existing, confirmed, fallbackPlace, now) {
+    const result = existing.slice();
+    let index = 0;
+    for (const item of confirmed) {
+        const code = item.code.trim().slice(0, 24), place = (item.place.trim() || fallbackPlace.trim()).slice(0, 80);
+        if (!code || result.some((p) => !p.picked && p.code === code && p.place === place))
+            continue;
+        result.unshift({ id: 'p' + now + '_' + index++, code: code, place: place, picked: false });
+    }
+    // Active records are never silently evicted to make room for new ones.
+    if (result.length > 64)
+        throw new Error('包裹记录已满，请先清理已取记录');
+    return result;
+}
+exports.mergePickupParcels = mergePickupParcels;
+
+},
+"HolidayCalendar":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.holidayFileDates = exports.daysBetween = exports.holidayMarker = exports.holidayName = exports.missingHolidayYears = exports.holidayDataLabel = exports.holidayKnown = exports.HOLIDAY_DATA_REVISION = exports.HOLIDAY_YEARS = exports.validDay = exports.dateKey = exports.HOLIDAY_PERIODS = void 0;
+exports.HOLIDAY_PERIODS = [
+    { start: '2025-01-01', end: '2025-01-01', name: '元旦' },
+    { start: '2025-01-28', end: '2025-02-04', name: '春节' },
+    { start: '2025-04-04', end: '2025-04-06', name: '清明节' },
+    { start: '2025-05-01', end: '2025-05-05', name: '劳动节' },
+    { start: '2025-05-31', end: '2025-06-02', name: '端午节' },
+    { start: '2025-10-01', end: '2025-10-08', name: '国庆／中秋' },
+    { start: '2026-01-01', end: '2026-01-03', name: '元旦' },
+    { start: '2026-02-15', end: '2026-02-23', name: '春节' },
+    { start: '2026-04-04', end: '2026-04-06', name: '清明节' },
+    { start: '2026-05-01', end: '2026-05-05', name: '劳动节' },
+    { start: '2026-06-19', end: '2026-06-21', name: '端午节' },
+    { start: '2026-09-25', end: '2026-09-27', name: '中秋节' },
+    { start: '2026-10-01', end: '2026-10-07', name: '国庆节' }
+];
+const WORK_DAYS = ['2025-01-26', '2025-02-08', '2025-04-27', '2025-09-28', '2025-10-11',
+    '2026-01-04', '2026-02-14', '2026-02-28', '2026-05-09', '2026-09-20', '2026-10-10'];
+function dateKey(date) { return date.getFullYear() + '-' + ('0' + (date.getMonth() + 1)).slice(-2) + '-' + ('0' + date.getDate()).slice(-2); }
+exports.dateKey = dateKey;
+function validDay(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+        return false;
+    const date = new Date(value + 'T12:00:00');
+    return Number.isFinite(date.getTime()) && dateKey(date) === value;
+}
+exports.validDay = validDay;
+exports.HOLIDAY_YEARS = Array.from(new Set(exports.HOLIDAY_PERIODS.map((p) => Number(p.start.slice(0, 4))))).sort((a, b) => a - b);
+exports.HOLIDAY_DATA_REVISION = 'CN-2026-official-r1';
+function holidayKnown(year) { return exports.HOLIDAY_YEARS.includes(year); }
+exports.holidayKnown = holidayKnown;
+function holidayDataLabel() { return exports.HOLIDAY_YEARS.join('、') + ' 年官方安排 · 随应用版本更新'; }
+exports.holidayDataLabel = holidayDataLabel;
+/** Validate the whole semester, including its next calendar year. Never extrapolate. */
+function missingHolidayYears(semester, weeks) {
+    if (!validDay(semester))
+        return holidayKnown(new Date().getFullYear()) ? [] : [new Date().getFullYear()];
+    const start = new Date(semester + 'T12:00:00'), end = new Date(start.getTime());
+    end.setDate(end.getDate() + Math.max(1, Math.min(60, Number.isFinite(weeks) ? Math.round(weeks) : 1)) * 7 - 1);
+    const missing = [];
+    for (let year = start.getFullYear(); year <= end.getFullYear(); year++)
+        if (!holidayKnown(year))
+            missing.push(year);
+    return missing;
+}
+exports.missingHolidayYears = missingHolidayYears;
+function holidayName(date) {
+    const key = dateKey(date), period = exports.HOLIDAY_PERIODS.find((p) => key >= p.start && key <= p.end);
+    return period?.name ?? '';
+}
+exports.holidayName = holidayName;
+function holidayMarker(date) { return holidayName(date) ? '休' : WORK_DAYS.includes(dateKey(date)) ? '班' : ''; }
+exports.holidayMarker = holidayMarker;
+function daysBetween(start, end) {
+    if (!validDay(start) || !validDay(end) || end < start)
+        throw new Error('请选择有效的起止日期');
+    const out = [], date = new Date(start + 'T12:00:00');
+    while (dateKey(date) <= end && out.length <= 120) {
+        out.push(dateKey(date));
+        date.setDate(date.getDate() + 1);
+    }
+    if (out.length > 120)
+        throw new Error('单次最多设置 120 天');
+    return out;
+}
+exports.daysBetween = daysBetween;
+/** All-day, explicit-date ICS only; recurrence is rejected rather than silently misread. */
+function holidayFileDates(text) {
+    if (text.length > 1048576 || !text.includes('BEGIN:VCALENDAR'))
+        throw new Error('请选择有效的节假日日历 .ics 文件');
+    const blocks = text.replace(/\r?\n[ \t]/g, '').match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) ?? [], out = [];
+    for (const block of blocks) {
+        if (/\n(?:RRULE|RDATE|EXDATE|RECURRENCE-ID)[;:]/.test(block))
+            throw new Error('请导出含明确日期的假期日历，不支持循环规则');
+        const start = block.match(/(?:^|\n)DTSTART(?:;VALUE=DATE)?:([0-9]{8})\r?\n/), end = block.match(/(?:^|\n)DTEND(?:;VALUE=DATE)?:([0-9]{8})\r?\n/);
+        if (!start)
+            throw new Error('假期日历须为全天事件，普通日程请从日程能力导入');
+        const key = (v) => v.slice(0, 4) + '-' + v.slice(4, 6) + '-' + v.slice(6);
+        const first = key(start[1]);
+        let last = first;
+        if (end) {
+            const exclusive = key(end[1]);
+            if (!validDay(exclusive) || exclusive <= first)
+                throw new Error('假期结束日期无效');
+            const date = new Date(exclusive + 'T12:00:00');
+            date.setDate(date.getDate() - 1);
+            last = dateKey(date);
+        }
+        const name = (block.match(/(?:^|\n)SUMMARY(?:;[^:]*)?:([^\r\n]*)/)?.[1] ?? '校历假期').replace(/\\n/g, ' ').replace(/\\([,;\\])/g, '$1').slice(0, 60);
+        for (const date of daysBetween(first, last))
+            if (!out.some((v) => v.date === date))
+                out.push({ date: date, name: name });
+        if (out.length > 512)
+            throw new Error('假期日历超过 512 天');
+    }
+    if (!out.length)
+        throw new Error('文件中没有明确的全天假期');
+    return out;
+}
+exports.holidayFileDates = holidayFileDates;
+
+},
+"TimetableLayout":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.visibleLessonCount = exports.minuteOf = exports.weekLessons = exports.weekStart = exports.WeekLesson = exports.briefHeight = exports.lessonContext = exports.lessonRowHeight = exports.briefColumns = exports.timetableCapacity = exports.BRIEF_HEADER_HEIGHT = exports.LESSON_CELL_HEIGHT = exports.LESSON_MIN_WIDTH = void 0;
+const CapabilityData_1 = require("./CapabilityData");
+exports.LESSON_MIN_WIDTH = 104;
+exports.LESSON_CELL_HEIGHT = 32;
+exports.BRIEF_HEADER_HEIGHT = 18;
+const counts = new Map();
+class CapacityRecord {
+    constructor() {
+        this.semester = '';
+        this.courses = undefined;
+        this.days = undefined;
+        this.changes = undefined;
+        this.holidays = undefined;
+        this.skipHolidays = true;
+        this.count = 1;
+    }
+}
+const identities = new WeakMap();
+function remember(cap, count) {
+    const record = new CapacityRecord();
+    record.semester = cap.semester ?? '';
+    record.courses = cap.courses;
+    record.days = cap.teachingDays;
+    record.changes = cap.courseChanges;
+    record.holidays = cap.holidayDates;
+    record.skipHolidays = cap.skipHolidays !== false;
+    record.count = count;
+    identities.set(cap, record);
+    return count;
+}
+/** Reserve the busiest day across the semester and explicit transfers, not just today's count. */
+function timetableCapacity(cap) {
+    const identity = identities.get(cap);
+    if (identity && identity.semester === (cap.semester ?? '') && identity.courses === cap.courses && identity.days === cap.teachingDays && identity.changes === cap.courseChanges && identity.holidays === cap.holidayDates && identity.skipHolidays === (cap.skipHolidays !== false))
+        return identity.count;
+    const key = JSON.stringify([cap.semester, cap.courses, cap.teachingDays, cap.courseChanges, cap.holidayDates, cap.skipHolidays !== false]);
+    const cached = counts.get(key);
+    if (cached !== undefined)
+        return remember(cap, cached);
+    let maximum = 1;
+    for (let week = 1; week <= 60; week++) {
+        const days = [0, 0, 0, 0, 0, 0, 0];
+        for (const c of cap.courses ?? [])
+            if ((0, CapabilityData_1.courseInWeek)(c, week))
+                days[c.day - 1]++;
+        maximum = Math.max(maximum, ...days);
+    }
+    const dates = (cap.teachingDays ?? []).map((d) => d.date).concat((cap.courseChanges ?? []).map((d) => d.targetDate)).filter((d) => d.length > 0);
+    for (const date of Array.from(new Set(dates)))
+        maximum = Math.max(maximum, (0, CapabilityData_1.coursesOnDay)(cap, new Date(date + 'T12:00:00').getTime()).length);
+    if (counts.size >= 64)
+        counts.clear();
+    counts.set(key, maximum);
+    return remember(cap, maximum);
+}
+exports.timetableCapacity = timetableCapacity;
+function briefColumns(width) { return width >= 312 ? 3 : width >= 208 ? 2 : 1; }
+exports.briefColumns = briefColumns;
+/** Extra height buys readable title/room lines, never a larger copy of the same tile. */
+function lessonRowHeight(height, count, columns) {
+    const available = (height - exports.BRIEF_HEADER_HEIGHT) / Math.ceil(Math.max(1, count) / Math.max(1, columns));
+    return available >= 60 ? 60 : available >= 48 ? 48 : exports.LESSON_CELL_HEIGHT;
+}
+exports.lessonRowHeight = lessonRowHeight;
+function lessonContext(event, now) {
+    if (event.start > now) {
+        const minutes = Math.ceil((event.start - now) / 60000);
+        return minutes < 60 ? '距上课 ' + minutes + ' 分钟' : '课程时长 ' + Math.round((event.end - event.start) / 60000) + ' 分钟';
+    }
+    return event.end > now ? '剩余 ' + Math.ceil((event.end - now) / 60000) + ' 分钟' : '';
+}
+exports.lessonContext = lessonContext;
+function briefHeight(count, columns) { return exports.BRIEF_HEADER_HEIGHT + Math.ceil(Math.max(1, count) / columns) * exports.LESSON_CELL_HEIGHT; }
+exports.briefHeight = briefHeight;
+class WeekLesson {
+    constructor() {
+        this.event = { id: '', title: '', start: 0, end: 0, location: '', allDay: false };
+        this.day = 1;
+        this.lane = 0;
+        this.lanes = 1;
+    }
+}
+exports.WeekLesson = WeekLesson;
+function weekStart(semester, week) {
+    const start = new Date(semester + 'T12:00:00');
+    start.setDate(start.getDate() + (week - 1) * 7);
+    return start.getTime();
+}
+exports.weekStart = weekStart;
+/** Same effective calendar engine as the widget; overlapping courses get separate lanes. */
+function weekLessons(cap, week) {
+    const start = weekStart(cap.semester ?? '', week);
+    if (isNaN(start))
+        return [];
+    const out = [];
+    for (let day = 1; day <= 7; day++) {
+        const date = new Date(start);
+        date.setDate(date.getDate() + day - 1);
+        const events = (0, CapabilityData_1.coursesOnDay)(cap, date.getTime());
+        let cluster = [], ends = [], clusterEnd = 0;
+        for (const event of events) {
+            if (event.start >= clusterEnd) {
+                for (const item of cluster)
+                    item.lanes = ends.length;
+                cluster = [];
+                ends = [];
+            }
+            let lane = ends.findIndex((end) => end <= event.start);
+            if (lane < 0)
+                lane = ends.length;
+            ends[lane] = event.end;
+            clusterEnd = Math.max(clusterEnd, event.end);
+            const item = new WeekLesson();
+            item.event = event;
+            item.day = day;
+            item.lane = lane;
+            cluster.push(item);
+            out.push(item);
+        }
+        for (const item of cluster)
+            item.lanes = ends.length;
+    }
+    return out;
+}
+exports.weekLessons = weekLessons;
+function minuteOf(time) { const d = new Date(time); return d.getHours() * 60 + d.getMinutes(); }
+exports.minuteOf = minuteOf;
+/** Only whole lesson tiles enter the visible grid; source courses remain untouched. */
+function visibleLessonCount(height, count, columns) {
+    return Math.min(Math.max(0, count), Math.max(0, Math.floor((height - exports.BRIEF_HEADER_HEIGHT) / exports.LESSON_CELL_HEIGHT)) * Math.max(1, columns));
+}
+exports.visibleLessonCount = visibleLessonCount;
+
+},
+"TemplateSceneTypes":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.copyTemplateMark = exports.TemplateScene = exports.TemplateMark = void 0;
+class TemplateMark {
+    constructor() {
+        this.kind = 'rect';
+        this.x = 0;
+        this.y = 0;
+        this.w = 0;
+        this.h = 0;
+        this.r = 0;
+        this.clipX = 0;
+        this.clipY = 0;
+        this.clipW = 0;
+        this.clipH = 0;
+        this.color = '#222823';
+        this.end = '';
+        this.radial = false;
+        this.fx = 0.5;
+        this.fy = 0.5;
+        this.shadowBlur = 0;
+        this.shadowY = 0;
+        this.shadowColor = '';
+        this.path = '';
+        this.angle = 0;
+        this.opacity = 1;
+        this.text = '';
+        this.lines = 1;
+        this.size = 16;
+        this.weight = 400;
+        this.align = 'left';
+        this.font = 'sans-serif';
+        this.start = 0;
+        this.sweep = 360;
+        this.stroke = 0;
+        this.layer = 0;
+        this.src = '';
+        this.fit = 'cover';
+    }
+}
+exports.TemplateMark = TemplateMark;
+class TemplateScene {
+    constructor() {
+        this.width = 300;
+        this.height = 300;
+        this.surface = true;
+        this.marks = [];
+        this.background = '#F1EDE3';
+        this.ink = '#30362D';
+        this.accent = '#B6593D';
+    }
+}
+exports.TemplateScene = TemplateScene;
+function copyTemplateMark(source) {
+    const mark = new TemplateMark();
+    mark.kind = source.kind;
+    mark.x = source.x;
+    mark.y = source.y;
+    mark.w = source.w;
+    mark.h = source.h;
+    mark.r = source.r;
+    mark.clipX = source.clipX;
+    mark.clipY = source.clipY;
+    mark.clipW = source.clipW;
+    mark.clipH = source.clipH;
+    mark.color = source.color;
+    mark.end = source.end;
+    mark.radial = source.radial;
+    mark.fx = source.fx;
+    mark.fy = source.fy;
+    mark.shadowBlur = source.shadowBlur;
+    mark.shadowY = source.shadowY;
+    mark.shadowColor = source.shadowColor;
+    mark.path = source.path;
+    mark.angle = source.angle;
+    mark.opacity = source.opacity;
+    mark.text = source.text;
+    mark.lines = source.lines;
+    mark.size = source.size;
+    mark.weight = source.weight;
+    mark.align = source.align;
+    mark.font = source.font;
+    mark.start = source.start;
+    mark.sweep = source.sweep;
+    mark.stroke = source.stroke;
+    mark.layer = source.layer;
+    mark.src = source.src;
+    mark.fit = source.fit;
+    return mark;
+}
+exports.copyTemplateMark = copyTemplateMark;
+
+},
+"PetTemplatePerformance":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.petDuetOffset = exports.petCountdownPerformance = exports.petPoseSource = exports.petPosePrefix = exports.petBatteryFace = exports.petTemplatePoses = exports.PET_WIDGET_POSES = exports.PET_COUNTDOWN_POSES = exports.isLocalPetPortrait = exports.petPortraitFileName = void 0;
+function petPortraitFileName(key, pose) {
+    return 'pet_portrait_v6_' + (pose === 'rest' ? '' : pose + '_') + key + '.png';
+}
+exports.petPortraitFileName = petPortraitFileName;
+function isLocalPetPortrait(src) {
+    const file = src.slice(src.lastIndexOf('/') + 1);
+    return src.startsWith('file://') && /^pet_portrait_(?:v2_|v4_|v5_|v6_)?[a-z0-9_-]+\.png$/.test(file);
+}
+exports.isLocalPetPortrait = isLocalPetPortrait;
+exports.PET_COUNTDOWN_POSES = ['peek', 'cheer', 'lookback'];
+exports.PET_WIDGET_POSES = ['peek', 'cheer', 'lookback', 'sleep'];
+const PET_COURSE_POSES = ['peek', 'cheer'];
+const PET_BATTERY_POSES = ['cheer', 'lookback', 'sleep'];
+const PET_CLOCK_POSES = ['sleep'];
+function petTemplatePoses(id) {
+    return id === 'pet-countdown' ? exports.PET_COUNTDOWN_POSES : id === 'pet-timetable' ? PET_COURSE_POSES :
+        id === 'pet-battery' ? PET_BATTERY_POSES : id === 'pet-depth-clock' ? PET_CLOCK_POSES : [];
+}
+exports.petTemplatePoses = petTemplatePoses;
+function petBatteryFace(level, charging, full, stale) {
+    return stale || level < 0 ? 'rest' : full ? 'lookback' : charging ? 'cheer' : level <= 20 ? 'sleep' : 'rest';
+}
+exports.petBatteryFace = petBatteryFace;
+function petPosePrefix(pose) { return 'pet-pose-' + pose + ':'; }
+exports.petPosePrefix = petPosePrefix;
+function petPoseSource(elements, pose) {
+    if (pose === 'rest')
+        return '';
+    return elements.find(el => el.kind === 'image' && el.text === petPosePrefix(pose))?.src ?? '';
+}
+exports.petPoseSource = petPoseSource;
+function petCountdownPerformance(days) {
+    if (days === null)
+        return { pose: 'peek', line: '还没设日期', readout: '—' };
+    const reading = String(Math.abs(days));
+    if (days === 0)
+        return { pose: 'cheer', line: '就是今天', readout: reading };
+    if (days === 1)
+        return { pose: 'peek', line: '明天就到', readout: reading };
+    if (days === -1)
+        return { pose: 'lookback', line: '就是昨天', readout: reading };
+    if (days < 0)
+        return { pose: 'lookback', line: '天前', readout: reading };
+    return { pose: 'peek', line: '天后', readout: reading };
+}
+exports.petCountdownPerformance = petCountdownPerformance;
+// The short readout frees one or two glyph widths; move the whole lockup, not just the number.
+function petDuetOffset(id, wide, reading) {
+    if (id === 'pet-countdown') {
+        if (reading.length === 1)
+            return wide ? 29 : 35;
+        if (reading.length === 2)
+            return wide ? 11 : 13;
+    }
+    return 0;
+}
+exports.petDuetOffset = petDuetOffset;
+
+},
+"PetStagePalette":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.petPortraitTint = exports.petStageSwatch = exports.PET_STAGE_SWATCHES = void 0;
+exports.PET_STAGE_SWATCHES = [
+    { id: 'cream-apricot', label: '奶油杏', color: '#EEEADF' },
+    { id: 'taro-milk', label: '芋奶蓝', color: '#9AA8BC' },
+    { id: 'matcha-oat', label: '抹茶燕麦', color: '#A5AD93' },
+    { id: 'sesame-latte', label: '芝麻拿铁', color: '#777477' },
+    { id: 'cocoa-toast', label: '可可吐司', color: '#C58D77' }
+];
+function petStageSwatch(id) {
+    return exports.PET_STAGE_SWATCHES.find((swatch) => swatch.id === id) ?? exports.PET_STAGE_SWATCHES[0];
+}
+exports.petStageSwatch = petStageSwatch;
+/** Older portraits encode the same swatch in their filename; new documents also carry it across imports. */
+function petPortraitTint(src, stored = '') {
+    if (/^#[0-9a-f]{6}$/i.test(stored))
+        return stored;
+    const file = src.slice(src.lastIndexOf('/') + 1);
+    if (!file.startsWith('pet_portrait_'))
+        return '';
+    return exports.PET_STAGE_SWATCHES.find(swatch => file.includes('_' + swatch.id + '_'))?.color ?? '';
+}
+exports.petPortraitTint = petPortraitTint;
 
 },
 "TemplatePhotoComposition":function(require,module,exports){
@@ -2547,7 +3686,7 @@ exports.compositionLayout = compositionLayout;
 "PetProfile":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.petBodyMesh = exports.savePetProfile = exports.loadPetProfile = exports.interactWithPet = exports.recordPetBondEvent = exports.petBondStage = exports.petPoseFrame = exports.resolvePetAction = exports.normalizePetPlacement = exports.normalizePetProfile = exports.petPaletteById = exports.PET_PALETTES = exports.PET_SPECIES_LIST = exports.PetPlacement = exports.PetProfile = exports.PET_STORAGE_KEY = void 0;
+exports.petBodyMesh = exports.savePetProfile = exports.loadPetProfile = exports.petAppearanceKey = exports.interactWithPet = exports.recordPetBondEvent = exports.petBondStage = exports.petPoseFrame = exports.resolvePetAction = exports.normalizePetPlacement = exports.normalizePetProfile = exports.petPaletteById = exports.PET_PALETTES = exports.PET_SPECIES_LIST = exports.PetPlacement = exports.PetProfile = exports.PET_STORAGE_KEY = void 0;
 exports.PET_STORAGE_KEY = 'fridge_pet_profile_v1';
 class PetProfile {
     constructor() {
@@ -2808,6 +3947,10 @@ function interactWithPet(profile, interaction, now = Date.now()) {
     return recordPetBondEvent(profile, interaction === 'feed' ? 'canvas_customize' : 'widget_tap', now);
 }
 exports.interactWithPet = interactWithPet;
+function petAppearanceKey(profile) {
+    return [profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear].join(':');
+}
+exports.petAppearanceKey = petAppearanceKey;
 async function loadPetProfile(prefs) {
     const raw = await prefs.get(exports.PET_STORAGE_KEY, '');
     if (!raw)
@@ -2876,7 +4019,7 @@ exports.unifyTemplateGroups = unifyTemplateGroups;
 "CardTemplate":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.copyCardTemplate = exports.newCardTemplate = exports.normalizeCardTemplate = exports.normalizeTemplatePlacement = exports.templateDefinition = exports.CARD_TEMPLATES = exports.CURATED_FEATURED_IDS = exports.ADAPTIVE_ALBUM_IDS = void 0;
+exports.copyCardTemplate = exports.newCardTemplate = exports.normalizeCardTemplate = exports.normalizeTemplatePlacement = exports.templateDefinition = exports.CARD_TEMPLATES = exports.ALL_CARD_TEMPLATES = exports.CURATED_FEATURED_IDS = exports.isPetTemplate = exports.PET_TEMPLATE_IDS = exports.ADAPTIVE_ALBUM_IDS = void 0;
 const CompositionCatalog_1 = require("./CompositionCatalog");
 exports.ADAPTIVE_ALBUM_IDS = [
     'album-halo',
@@ -2887,21 +4030,23 @@ exports.ADAPTIVE_ALBUM_IDS = [
     'album-masthead',
     'album-crate'
 ];
+exports.PET_TEMPLATE_IDS = ['pet-depth-clock', 'pet-battery', 'pet-countdown', 'pet-timetable'];
+function isPetTemplate(id) { return exports.PET_TEMPLATE_IDS.includes(id); }
+exports.isPetTemplate = isPetTemplate;
 exports.CURATED_FEATURED_IDS = [
-    'clock-flux',
     'portrait-magazine',
-    'anniversary-zine',
-    'album-halo',
-    'album-masthead',
-    'album-swiss',
-    'album-crate',
     'date-vignelli',
-    'day-curtain',
-    'course-bento',
+    'flip',
+    'album-swiss',
+    'clock-flux',
+    'mix-study',
     'agenda-receipt',
-    'agenda-timeblock'
+    'day-curtain',
+    'album-crate',
+    'course-bento',
+    'countdown-poster'
 ];
-exports.CARD_TEMPLATES = [
+exports.ALL_CARD_TEMPLATES = [
     { "id": "clock-flux", "kind": "clock", "name": "潮汐反色", "sources": ["clock"] },
     { "id": "standby", "kind": "clock", "name": "浮字", "sources": ["clock"] },
     { "id": "clock-bezel", "kind": "clock", "name": "表圈", "sources": ["clock"] },
@@ -2971,9 +4116,21 @@ exports.CARD_TEMPLATES = [
     { "id": "mix-modular", "kind": "ensemble", "name": "今日", "sources": ["clock", "agenda", "battery"] },
     { "id": "mix-study", "kind": "ensemble", "name": "课间", "sources": ["clock", "timetable", "dayprogress"] },
     { "id": "mix-travel", "kind": "ensemble", "name": "远行", "sources": ["worldclock", "countdown"] },
-    { "id": "mix-memory", "kind": "ensemble", "name": "相片日历", "sources": ["anniversary", "date", "lunar"] }
+    { "id": "mix-memory", "kind": "ensemble", "name": "相片日历", "sources": ["anniversary", "date", "lunar"] },
+    { "id": "pet-depth-clock", "kind": "clock", "name": "小贴景深", "sources": ["clock"] },
+    { "id": "pet-battery", "kind": "battery", "name": "小贴电量", "sources": ["battery"] },
+    { "id": "pet-countdown", "kind": "countdown", "name": "小贴倒数", "sources": ["countdown"] },
+    { "id": "pet-timetable", "kind": "timetable", "name": "小贴课表", "sources": ["timetable"] }
 ];
-function templateDefinition(id) { const single = exports.CARD_TEMPLATES.find(d => d.id === id); if (single)
+// Retired designs are no longer offered, but saved canvases, Forms, and imports still resolve them.
+const RETIRED_TEMPLATE_IDS = [
+    'standby', 'clock-bezel', 'clock-duo', 'clock-solar', 'clock-california',
+    'date-paper', 'anniversary-photo', 'day-rings', 'day-dial', 'year-arc',
+    'battery-ring', 'battery-cell', 'battery-segments', 'world-dial', 'world-type',
+    'lunar-phase', 'mix-travel'
+];
+exports.CARD_TEMPLATES = exports.ALL_CARD_TEMPLATES.filter((definition) => !RETIRED_TEMPLATE_IDS.includes(definition.id));
+function templateDefinition(id) { const single = exports.ALL_CARD_TEMPLATES.find(d => d.id === id); if (single)
     return single; const slot = (0, CompositionCatalog_1.compositionSlot)(id); return slot ? { id: slot.id, kind: slot.kind, name: slot.role, sources: [slot.kind] } : undefined; }
 exports.templateDefinition = templateDefinition;
 function normalizeTemplatePlacement(raw) {
@@ -2987,12 +4144,12 @@ function normalizeCardTemplate(raw) {
         return undefined;
     const definition = templateDefinition(raw.id);
     const sources = definition.kind === 'ensemble' ? definition.sources.slice(1).map((k, index) => { const cap = raw.sources?.[index]; return cap?.k === k ? JSON.parse(JSON.stringify(cap)) : { k: k }; }) : undefined;
-    return { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: typeof raw.depthGrid === 'string' && /^[0-9a-f]{256}$/i.test(raw.depthGrid) ? raw.depthGrid.toLowerCase() : undefined, clockPosition: ['top-left', 'top', 'top-right', 'bottom-left', 'bottom', 'bottom-right'].includes(raw.clockPosition ?? '') ? raw.clockPosition : 'top', clockAuto: raw.clockAuto === true, clockInk: ['#FFFFFF', '#202222'].includes(raw.clockInk ?? '') ? raw.clockInk : '', photoFraming: raw.photoFraming === 'cover' ? 'cover' : 'fit', photoMode: raw.photoMode === 'photo' ? 'photo' : 'subject', background: raw.background === 'smart' ? 'smart' : 'template', sources: sources, version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) };
+    return { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: typeof raw.depthGrid === 'string' && /^[0-9a-f]{256}$/i.test(raw.depthGrid) ? raw.depthGrid.toLowerCase() : undefined, clockPosition: ['top-left', 'top', 'top-right', 'bottom-left', 'bottom', 'bottom-right'].includes(raw.clockPosition ?? '') ? raw.clockPosition : 'top', clockAuto: raw.clockAuto === true, clockInk: ['#FFFFFF', '#202222'].includes(raw.clockInk ?? '') ? raw.clockInk : '', photoFraming: raw.photoFraming === 'cover' ? 'cover' : 'fit', photoMode: raw.photoMode === 'photo' ? 'photo' : 'subject', background: raw.background === 'smart' ? 'smart' : 'template', sources: sources, version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, petAppearance: isPetTemplate(raw.id) && (raw.petAppearance === 'space' || raw.petAppearance === 'photo') ? raw.petAppearance : undefined, petForeground: raw.id === 'pet-depth-clock' && raw.petForeground === false ? false : undefined, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) };
 }
 exports.normalizeCardTemplate = normalizeCardTemplate;
-function newCardTemplate(id) { const cover = id === 'portrait-magazine' || id === 'mix-portrait' || id === 'anniversary-photo'; return { photoMode: cover ? 'photo' : 'subject', photoFraming: cover ? 'cover' : 'fit', background: 'template', version: 1, id, palette: '', fill: false, depth: true, zoom: 1, offsetX: 0, offsetY: 0 }; }
+function newCardTemplate(id) { const cover = id === 'portrait-magazine' || id === 'mix-portrait' || id === 'anniversary-photo'; return { photoMode: cover ? 'photo' : 'subject', photoFraming: cover ? 'cover' : 'fit', background: 'template', version: 1, id, palette: '', fill: false, depth: true, petAppearance: isPetTemplate(id) ? 'space' : undefined, zoom: 1, offsetX: 0, offsetY: 0 }; }
 exports.newCardTemplate = newCardTemplate;
-function copyCardTemplate(raw, includeSources = true) { return raw ? { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: raw.depthGrid, clockPosition: raw.clockPosition, clockAuto: raw.clockAuto, clockInk: raw.clockInk, photoFraming: raw.photoFraming, photoMode: raw.photoMode, background: raw.background, sources: includeSources && raw.sources ? JSON.parse(JSON.stringify(raw.sources)) : undefined, version: raw.version, id: raw.id, palette: raw.palette, fill: raw.fill, depth: raw.depth, zoom: raw.zoom, offsetX: raw.offsetX, offsetY: raw.offsetY } : undefined; }
+function copyCardTemplate(raw, includeSources = true) { return raw ? { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: raw.depthGrid, clockPosition: raw.clockPosition, clockAuto: raw.clockAuto, clockInk: raw.clockInk, photoFraming: raw.photoFraming, photoMode: raw.photoMode, background: raw.background, sources: includeSources && raw.sources ? JSON.parse(JSON.stringify(raw.sources)) : undefined, version: raw.version, id: raw.id, palette: raw.palette, fill: raw.fill, depth: raw.depth, petForeground: raw.petForeground, petAppearance: raw.petAppearance, zoom: raw.zoom, offsetX: raw.offsetX, offsetY: raw.offsetY } : undefined; }
 exports.copyCardTemplate = copyCardTemplate;
 
 },
@@ -3174,224 +4331,6 @@ function sceneClock(minute) { return String(Math.floor(minute / 60)).padStart(2,
 exports.sceneClock = sceneClock;
 
 },
-"TimeCapabilities":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.lunarReading = exports.LunarReading = exports.nextCityBoundary = exports.nextCityMidnight = exports.cityReading = exports.CityReading = exports.clockOffset = exports.clockCity = exports.clockZone = exports.CLOCK_CITIES = void 0;
-exports.CLOCK_CITIES = [
-    { value: '北京', zone: 'Asia/Shanghai' }, { value: '东京', zone: 'Asia/Tokyo' },
-    { value: '首尔', zone: 'Asia/Seoul' }, { value: '新加坡', zone: 'Asia/Singapore' },
-    { value: '曼谷', zone: 'Asia/Bangkok' }, { value: '迪拜', zone: 'Asia/Dubai' },
-    { value: '新德里', zone: 'Asia/Kolkata' }, { value: '加德满都', zone: 'Asia/Kathmandu' },
-    { value: '伦敦', zone: 'Europe/London' }, { value: '巴黎', zone: 'Europe/Paris' },
-    { value: '柏林', zone: 'Europe/Berlin' }, { value: '纽约', zone: 'America/New_York' },
-    { value: '洛杉矶', zone: 'America/Los_Angeles' }, { value: '温哥华', zone: 'America/Vancouver' },
-    { value: '悉尼', zone: 'Australia/Sydney' }, { value: '阿德莱德', zone: 'Australia/Adelaide' },
-    { value: '奥克兰', zone: 'Pacific/Auckland' }, { value: '檀香山', zone: 'Pacific/Honolulu' }
-];
-function clockZone(zone = '') { return exports.CLOCK_CITIES.some((city) => city.zone === zone) ? zone : 'Asia/Shanghai'; }
-exports.clockZone = clockZone;
-function clockCity(zone = '') { return exports.CLOCK_CITIES.find((city) => city.zone === clockZone(zone)).value; }
-exports.clockCity = clockCity;
-const formatters = new Map();
-const offsets = new Map();
-function formatter(zone) {
-    let value = formatters.get(zone);
-    if (!value) {
-        value = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
-        formatters.set(zone, value);
-    }
-    return value;
-}
-/** TextClock uses the opposite sign to UTC offsets, including supported half/quarter-hour zones. */
-function clockOffset(zone, now) {
-    zone = clockZone(zone);
-    const minute = Math.floor(now / 60000), cached = offsets.get(zone);
-    if (cached?.minute === minute)
-        return cached.offset;
-    const parts = formatter(zone).formatToParts(new Date(now));
-    const field = (key) => Number(parts.find((part) => part.type === key)?.value ?? 0);
-    const offset = -(Date.UTC(field('year'), field('month') - 1, field('day'), field('hour'), field('minute'), field('second')) - Math.floor(now / 1000) * 1000) / 3600000 || 0;
-    offsets.set(zone, { minute: minute, offset: offset });
-    return offset;
-}
-exports.clockOffset = clockOffset;
-class CityReading {
-    constructor() {
-        this.city = '';
-        this.date = '';
-        this.difference = '';
-    }
-}
-exports.CityReading = CityReading;
-function cityReading(zone, now) {
-    const result = new CityReading(), offset = clockOffset(zone, now), date = new Date(now - offset * 3600000), local = new Date(now);
-    const localOffset = local.getTimezoneOffset() / 60, difference = localOffset - offset;
-    result.city = clockCity(zone);
-    result.date = (date.getUTCMonth() + 1) + '月' + date.getUTCDate() + '日 · ' + ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getUTCDay()];
-    result.difference = Math.abs(difference) < .01 ? '与本地同一时区' : (difference > 0 ? '比本地快 ' : '比本地慢 ') + Math.abs(difference) + ' 小时';
-    return result;
-}
-exports.cityReading = cityReading;
-function nextCityMidnight(zone, now) {
-    const offset = clockOffset(zone, now), date = new Date(now - offset * 3600000);
-    const midnight = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
-    let result = midnight + offset * 3600000;
-    for (let i = 0; i < 3; i++)
-        result = midnight + clockOffset(zone, result) * 3600000;
-    return result;
-}
-exports.nextCityMidnight = nextCityMidnight;
-/** Prioritize a nearby DST transition; the FormKit caller still honors its 5-minute quota. */
-function nextCityBoundary(zone, now) {
-    let result = nextCityMidnight(zone, now), end = now + 30 * 60000;
-    const offset = clockOffset(zone, now);
-    if (clockOffset(zone, end) !== offset) {
-        let lo = Math.floor(now / 60000), hi = Math.ceil(end / 60000);
-        while (hi - lo > 1) {
-            const mid = Math.floor((lo + hi) / 2);
-            if (clockOffset(zone, mid * 60000) === offset)
-                lo = mid;
-            else
-                hi = mid;
-        }
-        result = Math.min(result, hi * 60000);
-    }
-    return result;
-}
-exports.nextCityBoundary = nextCityBoundary;
-class LunarReading {
-    constructor() {
-        this.date = '';
-        this.year = '';
-    }
-}
-exports.LunarReading = LunarReading;
-let lunarFormatter = undefined;
-let lunarKey = '', lunarValue = new LunarReading();
-function lunarReading(now) {
-    const date = new Date(now), key = date.getFullYear() + ':' + date.getMonth() + ':' + date.getDate() + ':' + date.getTimezoneOffset();
-    if (key === lunarKey)
-        return lunarValue;
-    if (!lunarFormatter)
-        lunarFormatter = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { year: 'numeric', month: 'long', day: 'numeric' });
-    const parts = lunarFormatter.formatToParts(date), day = Number(parts.find((part) => part.type === 'day')?.value ?? 0);
-    const names = ['', '初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十', '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十', '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十'];
-    const result = new LunarReading();
-    result.date = (parts.find((part) => part.type === 'month')?.value ?? '') + ' ' + (names[day] ?? '');
-    result.year = parts.filter((part) => String(part.type) === 'yearName').map((part) => part.value).join('') + '年';
-    lunarKey = key;
-    lunarValue = result;
-    return result;
-}
-exports.lunarReading = lunarReading;
-
-},
-"HolidayCalendar":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.holidayFileDates = exports.daysBetween = exports.holidayMarker = exports.holidayName = exports.missingHolidayYears = exports.holidayDataLabel = exports.holidayKnown = exports.HOLIDAY_DATA_REVISION = exports.HOLIDAY_YEARS = exports.validDay = exports.dateKey = exports.HOLIDAY_PERIODS = void 0;
-exports.HOLIDAY_PERIODS = [
-    { start: '2025-01-01', end: '2025-01-01', name: '元旦' },
-    { start: '2025-01-28', end: '2025-02-04', name: '春节' },
-    { start: '2025-04-04', end: '2025-04-06', name: '清明节' },
-    { start: '2025-05-01', end: '2025-05-05', name: '劳动节' },
-    { start: '2025-05-31', end: '2025-06-02', name: '端午节' },
-    { start: '2025-10-01', end: '2025-10-08', name: '国庆／中秋' },
-    { start: '2026-01-01', end: '2026-01-03', name: '元旦' },
-    { start: '2026-02-15', end: '2026-02-23', name: '春节' },
-    { start: '2026-04-04', end: '2026-04-06', name: '清明节' },
-    { start: '2026-05-01', end: '2026-05-05', name: '劳动节' },
-    { start: '2026-06-19', end: '2026-06-21', name: '端午节' },
-    { start: '2026-09-25', end: '2026-09-27', name: '中秋节' },
-    { start: '2026-10-01', end: '2026-10-07', name: '国庆节' }
-];
-const WORK_DAYS = ['2025-01-26', '2025-02-08', '2025-04-27', '2025-09-28', '2025-10-11',
-    '2026-01-04', '2026-02-14', '2026-02-28', '2026-05-09', '2026-09-20', '2026-10-10'];
-function dateKey(date) { return date.getFullYear() + '-' + ('0' + (date.getMonth() + 1)).slice(-2) + '-' + ('0' + date.getDate()).slice(-2); }
-exports.dateKey = dateKey;
-function validDay(value) {
-    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
-        return false;
-    const date = new Date(value + 'T12:00:00');
-    return Number.isFinite(date.getTime()) && dateKey(date) === value;
-}
-exports.validDay = validDay;
-exports.HOLIDAY_YEARS = Array.from(new Set(exports.HOLIDAY_PERIODS.map((p) => Number(p.start.slice(0, 4))))).sort((a, b) => a - b);
-exports.HOLIDAY_DATA_REVISION = 'CN-2026-official-r1';
-function holidayKnown(year) { return exports.HOLIDAY_YEARS.includes(year); }
-exports.holidayKnown = holidayKnown;
-function holidayDataLabel() { return exports.HOLIDAY_YEARS.join('、') + ' 年官方安排 · 随应用版本更新'; }
-exports.holidayDataLabel = holidayDataLabel;
-/** Validate the whole semester, including its next calendar year. Never extrapolate. */
-function missingHolidayYears(semester, weeks) {
-    if (!validDay(semester))
-        return holidayKnown(new Date().getFullYear()) ? [] : [new Date().getFullYear()];
-    const start = new Date(semester + 'T12:00:00'), end = new Date(start.getTime());
-    end.setDate(end.getDate() + Math.max(1, Math.min(60, Number.isFinite(weeks) ? Math.round(weeks) : 1)) * 7 - 1);
-    const missing = [];
-    for (let year = start.getFullYear(); year <= end.getFullYear(); year++)
-        if (!holidayKnown(year))
-            missing.push(year);
-    return missing;
-}
-exports.missingHolidayYears = missingHolidayYears;
-function holidayName(date) {
-    const key = dateKey(date), period = exports.HOLIDAY_PERIODS.find((p) => key >= p.start && key <= p.end);
-    return period?.name ?? '';
-}
-exports.holidayName = holidayName;
-function holidayMarker(date) { return holidayName(date) ? '休' : WORK_DAYS.includes(dateKey(date)) ? '班' : ''; }
-exports.holidayMarker = holidayMarker;
-function daysBetween(start, end) {
-    if (!validDay(start) || !validDay(end) || end < start)
-        throw new Error('请选择有效的起止日期');
-    const out = [], date = new Date(start + 'T12:00:00');
-    while (dateKey(date) <= end && out.length <= 120) {
-        out.push(dateKey(date));
-        date.setDate(date.getDate() + 1);
-    }
-    if (out.length > 120)
-        throw new Error('单次最多设置 120 天');
-    return out;
-}
-exports.daysBetween = daysBetween;
-/** All-day, explicit-date ICS only; recurrence is rejected rather than silently misread. */
-function holidayFileDates(text) {
-    if (text.length > 1048576 || !text.includes('BEGIN:VCALENDAR'))
-        throw new Error('请选择有效的节假日日历 .ics 文件');
-    const blocks = text.replace(/\r?\n[ \t]/g, '').match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) ?? [], out = [];
-    for (const block of blocks) {
-        if (/\n(?:RRULE|RDATE|EXDATE|RECURRENCE-ID)[;:]/.test(block))
-            throw new Error('请导出含明确日期的假期日历，不支持循环规则');
-        const start = block.match(/(?:^|\n)DTSTART(?:;VALUE=DATE)?:([0-9]{8})\r?\n/), end = block.match(/(?:^|\n)DTEND(?:;VALUE=DATE)?:([0-9]{8})\r?\n/);
-        if (!start)
-            throw new Error('假期日历须为全天事件，普通日程请从日程能力导入');
-        const key = (v) => v.slice(0, 4) + '-' + v.slice(4, 6) + '-' + v.slice(6);
-        const first = key(start[1]);
-        let last = first;
-        if (end) {
-            const exclusive = key(end[1]);
-            if (!validDay(exclusive) || exclusive <= first)
-                throw new Error('假期结束日期无效');
-            const date = new Date(exclusive + 'T12:00:00');
-            date.setDate(date.getDate() - 1);
-            last = dateKey(date);
-        }
-        const name = (block.match(/(?:^|\n)SUMMARY(?:;[^:]*)?:([^\r\n]*)/)?.[1] ?? '校历假期').replace(/\\n/g, ' ').replace(/\\([,;\\])/g, '$1').slice(0, 60);
-        for (const date of daysBetween(first, last))
-            if (!out.some((v) => v.date === date))
-                out.push({ date: date, name: name });
-        if (out.length > 512)
-            throw new Error('假期日历超过 512 天');
-    }
-    if (!out.length)
-        throw new Error('文件中没有明确的全天假期');
-    return out;
-}
-exports.holidayFileDates = holidayFileDates;
-
-},
 "TemplatePhotoGeometry":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -3416,49 +4355,6 @@ function templateSubjectBox(photo, frame) {
     return box;
 }
 exports.templateSubjectBox = templateSubjectBox;
-
-},
-"AlbumRotation":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.selectAlbum = exports.nextAlbumBoundary = exports.activeAlbum = exports.albumLibrary = void 0;
-/** Elapsed wall time, not timer counts: app, widget and reopened app agree. */
-function albumLibrary(cap) {
-    const items = (cap.albumItems ?? []).slice();
-    if (cap.albumCover && !items.some(a => a.cover === cap.albumCover))
-        items.unshift({ id: cap.albumId || cap.albumCover, cover: cap.albumCover, background: cap.albumBackground ?? '', title: cap.title ?? '', artist: cap.artist ?? '', tint: cap.readingTint || undefined });
-    return items.slice(0, 12);
-}
-exports.albumLibrary = albumLibrary;
-function activeAlbum(cap, now = Date.now()) {
-    const items = albumLibrary(cap);
-    if (!items.length)
-        return { id: '', cover: '', background: '', title: '', artist: '', tint: cap.readingTint || undefined };
-    const base = Math.max(0, items.findIndex(a => a.id === cap.albumId));
-    const period = (cap.albumRotationMinutes ?? 0) * 60000, start = cap.albumRotationStart ?? 0;
-    const steps = period > 0 && start > 0 ? Math.floor(Math.max(0, now - start) / period) : 0;
-    return items[(base + steps) % items.length];
-}
-exports.activeAlbum = activeAlbum;
-function nextAlbumBoundary(cap, now) {
-    const period = (cap.albumRotationMinutes ?? 0) * 60000, start = cap.albumRotationStart ?? 0;
-    return period > 0 && start > 0 && albumLibrary(cap).length > 1 ? start + (Math.floor(Math.max(0, now - start) / period) + 1) * period : Infinity;
-}
-exports.nextAlbumBoundary = nextAlbumBoundary;
-function selectAlbum(cap, album, now = Date.now()) {
-    const next = JSON.parse(JSON.stringify(cap));
-    next.albumItems = albumLibrary(cap);
-    next.albumId = album.id;
-    next.albumCover = album.cover;
-    next.albumBackground = album.background;
-    next.title = album.title;
-    next.artist = album.artist;
-    if (album.tint)
-        next.readingTint = album.tint;
-    next.albumRotationStart = now;
-    return next;
-}
-exports.selectAlbum = selectAlbum;
 
 },
 "AlbumAdaptiveColor":function(require,module,exports){
@@ -3855,473 +4751,6 @@ function calendarDetails(month) {
 exports.calendarDetails = calendarDetails;
 
 },
-"CapabilityData":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.mergeCapabilityResult = exports.nextDataBoundary = exports.pendingParcels = exports.pickupCandidates = exports.teachingDayLabel = exports.timetableDisplay = exports.TIMETABLE_EVENING = exports.NEXT_LESSON_LEAD = exports.TimetableDisplay = exports.courseInstances = exports.courseInWeek = exports.coursesOnDay = exports.semesterWeek = exports.eventWhen = exports.timeText = exports.agendaItems = exports.needsDataRefresh = exports.capabilityRequestKey = void 0;
-const AlbumRotation_1 = require("./AlbumRotation");
-const TimeCapabilities_1 = require("./TimeCapabilities");
-const ParcelIntake_1 = require("./ParcelIntake");
-const HolidayCalendar_1 = require("./HolidayCalendar");
-function capabilityRequestKey(cap) { return [cap.k, cap.agendaSource ?? ''].join('|'); }
-exports.capabilityRequestKey = capabilityRequestKey;
-function needsDataRefresh(cap, now = Date.now()) {
-    if (cap === null)
-        return false;
-    if (cap.k === 'battery')
-        return true;
-    if (cap.k === 'agenda')
-        return cap.agendaSource === 'system' && now - (cap.attemptedAt ?? 0) >= 15 * 60000;
-    return false;
-}
-exports.needsDataRefresh = needsDataRefresh;
-function agendaItems(cap, now) { return (cap.events ?? []).filter((e) => e.end > now).sort((a, b) => a.start - b.start).slice(0, 3); }
-exports.agendaItems = agendaItems;
-function timeText(time) { const d = new Date(time); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
-exports.timeText = timeText;
-function eventWhen(event, now) {
-    const d = new Date(event.start), today = new Date(now), day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), t = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-    return (day === t ? '今天' : day === t + 86400000 ? '明天' : (d.getMonth() + 1) + '月' + d.getDate() + '日') + ' ' + (event.allDay ? '全天' : timeText(event.start));
-}
-exports.eventWhen = eventWhen;
-function semesterWeek(semester, now) {
-    const start = new Date(semester + 'T00:00:00'), d = new Date(now);
-    if (isNaN(start.getTime()))
-        return 0;
-    // UTC dates avoid DST turning a semester week into 6.96 days.
-    return Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())) / 604800000) + 1;
-}
-exports.semesterWeek = semesterWeek;
-/** All effective lessons for one civil day, including finished lessons (brief/week view). */
-function coursesOnDay(cap, time) {
-    const out = [], key = (0, HolidayCalendar_1.dateKey)(new Date(time));
-    const days = cap.teachingDays ?? [], changes = cap.courseChanges ?? [];
-    const override = days.slice().reverse().find((d) => d.date === key);
-    const movedAway = days.some((d) => d.sourceDate === key && d.date !== key);
-    const holiday = (0, HolidayCalendar_1.holidayName)(new Date(time)).length > 0 || (cap.holidayDates ?? []).some((d) => d.date === key);
-    const sourceKey = override ? override.sourceDate : (movedAway || cap.skipHolidays !== false && holiday ? '' : key);
-    if (sourceKey) {
-        const source = new Date(sourceKey + 'T12:00:00'), week = semesterWeek(cap.semester ?? '', source.getTime()), day = source.getDay() || 7;
-        for (const c of cap.courses ?? []) {
-            if (!courseInWeek(c, week) || c.day !== day || changes.some((change) => change.courseId === c.id && change.date === sourceKey))
-                continue;
-            appendCourse(out, c, key, c.start, c.end, c.room, 'regular');
-        }
-    }
-    if (override?.sourceDate !== '')
-        for (const change of changes) {
-            if (change.targetDate !== key)
-                continue;
-            const c = (cap.courses ?? []).find((item) => item.id === change.courseId);
-            if (!c)
-                continue;
-            const source = new Date(change.date + 'T12:00:00');
-            if ((source.getDay() || 7) !== c.day || !courseInWeek(c, semesterWeek(cap.semester ?? '', source.getTime())))
-                continue;
-            appendCourse(out, c, key, change.start, change.end, change.room, change.id);
-        }
-    return out.sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id));
-}
-exports.coursesOnDay = coursesOnDay;
-function courseInWeek(c, week) {
-    return week >= c.firstWeek && week <= c.lastWeek && !(c.parity === 1 && week % 2 === 0) && !(c.parity === 2 && week % 2 !== 0);
-}
-exports.courseInWeek = courseInWeek;
-function courseInstances(cap, now) {
-    const out = [], day = new Date(now);
-    day.setHours(12, 0, 0, 0);
-    for (let offset = 0; offset < 14; offset++) {
-        const date = new Date(day.getTime());
-        date.setDate(date.getDate() + offset);
-        out.push(...coursesOnDay(cap, date.getTime()).filter((e) => e.end > now));
-    }
-    return out.sort((a, b) => a.start - b.start).slice(0, 3);
-}
-exports.courseInstances = courseInstances;
-function appendCourse(out, course, date, startText, endText, room, suffix) {
-    const start = new Date(date + 'T' + startText + ':00'), end = new Date(date + 'T' + endText + ':00');
-    out.push({ id: course.id + '_' + date + '_' + suffix, courseId: course.id, title: course.name, start: start.getTime(), end: end.getTime(), location: room, allDay: false });
-}
-class TimetableDisplay {
-    constructor() {
-        this.date = 0;
-        this.heading = '';
-        this.empty = '';
-        this.lessons = [];
-    }
-}
-exports.TimetableDisplay = TimetableDisplay;
-exports.NEXT_LESSON_LEAD = 10 * 60000;
-exports.TIMETABLE_EVENING = 20;
-function timetableDisplay(cap, now) {
-    const out = new TimetableDisplay(), today = new Date(now), tomorrow = new Date(now);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const lessons = coursesOnDay(cap, now);
-    let nextDay = false;
-    if (cap.timetableMode === 'day') {
-        nextDay = lessons.length > 0 ? lessons.every((e) => e.end <= now) : today.getHours() >= exports.TIMETABLE_EVENING;
-        out.lessons = nextDay ? coursesOnDay(cap, tomorrow.getTime()) : lessons;
-        out.heading = nextDay ? '明日课程' : '今日课程';
-    }
-    else {
-        // Advance at the end-of-class lead time; short lessons remain visible before they begin.
-        out.lessons = lessons.filter((e) => e.start > now || e.end - exports.NEXT_LESSON_LEAD > now).slice(0, 1);
-        if (!out.lessons.length && today.getHours() >= exports.TIMETABLE_EVENING) {
-            out.lessons = coursesOnDay(cap, tomorrow.getTime()).slice(0, 1);
-            nextDay = true;
-        }
-        out.heading = nextDay ? '明日第一课' : out.lessons.length && out.lessons[0].start <= now ? '正在上课' : '下一课';
-    }
-    if (!out.lessons.length && cap.timetableMode !== 'day')
-        out.heading = '课程表';
-    out.date = nextDay ? tomorrow.getTime() : now;
-    const reason = teachingDayLabel(cap, out.date);
-    out.empty = !(cap.courses ?? []).length ? '添加课程表' : reason || (nextDay ? '明日无课' : lessons.length ? lessons.some((e) => e.end > now) ? '本节即将结束' : '今日课程已结束' : '今日无课');
-    return out;
-}
-exports.timetableDisplay = timetableDisplay;
-function teachingDayLabel(cap, now) {
-    const date = new Date(now), key = (0, HolidayCalendar_1.dateKey)(date), rule = (cap.teachingDays ?? []).slice().reverse().find((d) => d.date === key);
-    if (rule)
-        return rule.sourceDate === '' ? '校历停课' : rule.sourceDate === key ? '按校历上课' : '补 ' + rule.sourceDate.slice(5) + ' 的课程';
-    if ((cap.courseChanges ?? []).some((c) => c.targetDate === key))
-        return '单次调课';
-    const name = (cap.holidayDates ?? []).find((d) => d.date === key)?.name || (0, HolidayCalendar_1.holidayName)(date);
-    return cap.skipHolidays !== false && name ? name + ' · 假期' : (cap.teachingDays ?? []).some((d) => d.sourceDate === key && d.date !== key) ? '今日课程已调走' : '';
-}
-exports.teachingDayLabel = teachingDayLabel;
-/** Contextual pickup labels only: do not mistake login verification or an order number for a pickup code. */
-function pickupCandidates(text) { return (0, ParcelIntake_1.parsePickupNotice)(text); }
-exports.pickupCandidates = pickupCandidates;
-function pendingParcels(cap) { return (cap.parcels ?? []).filter((p) => !p.picked); }
-exports.pendingParcels = pendingParcels;
-function nextDataBoundary(cap, now) {
-    if (cap.k === 'album')
-        return (0, AlbumRotation_1.nextAlbumBoundary)(cap, now);
-    const tomorrow = new Date(now);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const events = cap.k === 'agenda' ? agendaItems(cap, now) : cap.k === 'timetable' ? coursesOnDay(cap, now).concat(coursesOnDay(cap, tomorrow.getTime())) : [];
-    const midnight = new Date(now);
-    midnight.setHours(24, 0, 0, 0);
-    const boundaries = events.reduce((all, e) => all.concat([e.start, e.end]), []).filter((t) => t > now);
-    if (cap.k === 'worldclock')
-        boundaries.push((0, TimeCapabilities_1.nextCityBoundary)(cap.zone ?? '', now));
-    if (cap.k === 'lunar')
-        boundaries.push(midnight.getTime());
-    if (cap.k === 'timetable' || cap.k === 'agenda')
-        boundaries.push(midnight.getTime());
-    if (cap.k === 'timetable') {
-        const evening = new Date(now);
-        evening.setHours(exports.TIMETABLE_EVENING, 0, 0, 0);
-        if (evening.getTime() > now)
-            boundaries.push(evening.getTime());
-        if (cap.timetableMode !== 'day')
-            for (const e of events)
-                if (e.end - exports.NEXT_LESSON_LEAD > now)
-                    boundaries.push(e.end - exports.NEXT_LESSON_LEAD);
-    }
-    return boundaries.length ? Math.min(...boundaries) : now + 30 * 60000;
-}
-exports.nextDataBoundary = nextDataBoundary;
-function mergeCapabilityResult(current, result) {
-    const next = JSON.parse(JSON.stringify(current));
-    next.attemptedAt = result.attemptedAt;
-    next.refreshState = result.refreshState;
-    next.desc = result.desc;
-    if (result.refreshState !== 'done')
-        return next;
-    next.updatedAt = result.updatedAt;
-    if (current.k === 'battery') {
-        next.percent = result.percent;
-        next.charging = result.charging;
-        next.chargeState = result.chargeState;
-    }
-    if (current.k === 'agenda')
-        next.events = JSON.parse(JSON.stringify(result.events ?? []));
-    return next;
-}
-exports.mergeCapabilityResult = mergeCapabilityResult;
-
-},
-"ParcelIntake":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.mergePickupParcels = exports.parsePickupNotice = void 0;
-/** Parse only an explicit pickup label. Never infer a code from an unlabelled phone/order/OTP. */
-function parsePickupNotice(text) {
-    const normalized = text.slice(0, 16384).replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 65296)).replace(/[－—–]/g, '-');
-    const out = [], pattern = /(?:取件码|提货码|取货码|领取码)[\s：:是为【\[(]*([A-Za-z0-9]{1,8}(?:[ -](?=[A-Za-z0-9]*\d)[A-Za-z0-9]{1,8}){0,3})(?![A-Za-z0-9-])/g;
-    let match;
-    while ((match = pattern.exec(normalized)) !== null && out.length < 12) {
-        const code = match[1].trim().replace(/ +/g, '-');
-        if (!/\d/.test(code) || code.length > 24 || /^1[3-9]\d{9}$/.test(code) || /^\d{14,}$/.test(code))
-            continue;
-        const start = Math.max(0, match.index - 80), end = Math.min(normalized.length, match.index + 100);
-        // Search close to the label first; punctuation prevents swallowing an entire notification.
-        const before = normalized.slice(start, match.index).split(/[。；;\n，,]/).reverse();
-        const after = normalized.slice(pattern.lastIndex, end).split(/[。；;\n，,]/);
-        let place = '';
-        for (const part of before.concat(after)) {
-            const location = part.match(/([\u4e00-\u9fffA-Za-z0-9·]{2,32}(?:驿站|快递柜|自提点|服务站))/);
-            if (location) {
-                place = location[1].replace(/^.*(?:请到|请至|前往|已到达|已到|存放于|放在|送至)/, '');
-                break;
-            }
-        }
-        if (!out.some((item) => item.code === code && item.place === place))
-            out.push({ id: 'p' + match.index, code: code, place: place, picked: false });
-    }
-    return out;
-}
-exports.parsePickupNotice = parsePickupNotice;
-function mergePickupParcels(existing, confirmed, fallbackPlace, now) {
-    const result = existing.slice();
-    let index = 0;
-    for (const item of confirmed) {
-        const code = item.code.trim().slice(0, 24), place = (item.place.trim() || fallbackPlace.trim()).slice(0, 80);
-        if (!code || result.some((p) => !p.picked && p.code === code && p.place === place))
-            continue;
-        result.unshift({ id: 'p' + now + '_' + index++, code: code, place: place, picked: false });
-    }
-    // Active records are never silently evicted to make room for new ones.
-    if (result.length > 64)
-        throw new Error('包裹记录已满，请先清理已取记录');
-    return result;
-}
-exports.mergePickupParcels = mergePickupParcels;
-
-},
-"TimetableLayout":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.visibleLessonCount = exports.minuteOf = exports.weekLessons = exports.weekStart = exports.WeekLesson = exports.briefHeight = exports.lessonContext = exports.lessonRowHeight = exports.briefColumns = exports.timetableCapacity = exports.BRIEF_HEADER_HEIGHT = exports.LESSON_CELL_HEIGHT = exports.LESSON_MIN_WIDTH = void 0;
-const CapabilityData_1 = require("./CapabilityData");
-exports.LESSON_MIN_WIDTH = 104;
-exports.LESSON_CELL_HEIGHT = 32;
-exports.BRIEF_HEADER_HEIGHT = 18;
-const counts = new Map();
-class CapacityRecord {
-    constructor() {
-        this.semester = '';
-        this.courses = undefined;
-        this.days = undefined;
-        this.changes = undefined;
-        this.holidays = undefined;
-        this.skipHolidays = true;
-        this.count = 1;
-    }
-}
-const identities = new WeakMap();
-function remember(cap, count) {
-    const record = new CapacityRecord();
-    record.semester = cap.semester ?? '';
-    record.courses = cap.courses;
-    record.days = cap.teachingDays;
-    record.changes = cap.courseChanges;
-    record.holidays = cap.holidayDates;
-    record.skipHolidays = cap.skipHolidays !== false;
-    record.count = count;
-    identities.set(cap, record);
-    return count;
-}
-/** Reserve the busiest day across the semester and explicit transfers, not just today's count. */
-function timetableCapacity(cap) {
-    const identity = identities.get(cap);
-    if (identity && identity.semester === (cap.semester ?? '') && identity.courses === cap.courses && identity.days === cap.teachingDays && identity.changes === cap.courseChanges && identity.holidays === cap.holidayDates && identity.skipHolidays === (cap.skipHolidays !== false))
-        return identity.count;
-    const key = JSON.stringify([cap.semester, cap.courses, cap.teachingDays, cap.courseChanges, cap.holidayDates, cap.skipHolidays !== false]);
-    const cached = counts.get(key);
-    if (cached !== undefined)
-        return remember(cap, cached);
-    let maximum = 1;
-    for (let week = 1; week <= 60; week++) {
-        const days = [0, 0, 0, 0, 0, 0, 0];
-        for (const c of cap.courses ?? [])
-            if ((0, CapabilityData_1.courseInWeek)(c, week))
-                days[c.day - 1]++;
-        maximum = Math.max(maximum, ...days);
-    }
-    const dates = (cap.teachingDays ?? []).map((d) => d.date).concat((cap.courseChanges ?? []).map((d) => d.targetDate)).filter((d) => d.length > 0);
-    for (const date of Array.from(new Set(dates)))
-        maximum = Math.max(maximum, (0, CapabilityData_1.coursesOnDay)(cap, new Date(date + 'T12:00:00').getTime()).length);
-    if (counts.size >= 64)
-        counts.clear();
-    counts.set(key, maximum);
-    return remember(cap, maximum);
-}
-exports.timetableCapacity = timetableCapacity;
-function briefColumns(width) { return width >= 312 ? 3 : width >= 208 ? 2 : 1; }
-exports.briefColumns = briefColumns;
-/** Extra height buys readable title/room lines, never a larger copy of the same tile. */
-function lessonRowHeight(height, count, columns) {
-    const available = (height - exports.BRIEF_HEADER_HEIGHT) / Math.ceil(Math.max(1, count) / Math.max(1, columns));
-    return available >= 60 ? 60 : available >= 48 ? 48 : exports.LESSON_CELL_HEIGHT;
-}
-exports.lessonRowHeight = lessonRowHeight;
-function lessonContext(event, now) {
-    if (event.start > now) {
-        const minutes = Math.ceil((event.start - now) / 60000);
-        return minutes < 60 ? '距上课 ' + minutes + ' 分钟' : '课程时长 ' + Math.round((event.end - event.start) / 60000) + ' 分钟';
-    }
-    return event.end > now ? '剩余 ' + Math.ceil((event.end - now) / 60000) + ' 分钟' : '';
-}
-exports.lessonContext = lessonContext;
-function briefHeight(count, columns) { return exports.BRIEF_HEADER_HEIGHT + Math.ceil(Math.max(1, count) / columns) * exports.LESSON_CELL_HEIGHT; }
-exports.briefHeight = briefHeight;
-class WeekLesson {
-    constructor() {
-        this.event = { id: '', title: '', start: 0, end: 0, location: '', allDay: false };
-        this.day = 1;
-        this.lane = 0;
-        this.lanes = 1;
-    }
-}
-exports.WeekLesson = WeekLesson;
-function weekStart(semester, week) {
-    const start = new Date(semester + 'T12:00:00');
-    start.setDate(start.getDate() + (week - 1) * 7);
-    return start.getTime();
-}
-exports.weekStart = weekStart;
-/** Same effective calendar engine as the widget; overlapping courses get separate lanes. */
-function weekLessons(cap, week) {
-    const start = weekStart(cap.semester ?? '', week);
-    if (isNaN(start))
-        return [];
-    const out = [];
-    for (let day = 1; day <= 7; day++) {
-        const date = new Date(start);
-        date.setDate(date.getDate() + day - 1);
-        const events = (0, CapabilityData_1.coursesOnDay)(cap, date.getTime());
-        let cluster = [], ends = [], clusterEnd = 0;
-        for (const event of events) {
-            if (event.start >= clusterEnd) {
-                for (const item of cluster)
-                    item.lanes = ends.length;
-                cluster = [];
-                ends = [];
-            }
-            let lane = ends.findIndex((end) => end <= event.start);
-            if (lane < 0)
-                lane = ends.length;
-            ends[lane] = event.end;
-            clusterEnd = Math.max(clusterEnd, event.end);
-            const item = new WeekLesson();
-            item.event = event;
-            item.day = day;
-            item.lane = lane;
-            cluster.push(item);
-            out.push(item);
-        }
-        for (const item of cluster)
-            item.lanes = ends.length;
-    }
-    return out;
-}
-exports.weekLessons = weekLessons;
-function minuteOf(time) { const d = new Date(time); return d.getHours() * 60 + d.getMinutes(); }
-exports.minuteOf = minuteOf;
-/** Only whole lesson tiles enter the visible grid; source courses remain untouched. */
-function visibleLessonCount(height, count, columns) {
-    return Math.min(Math.max(0, count), Math.max(0, Math.floor((height - exports.BRIEF_HEADER_HEIGHT) / exports.LESSON_CELL_HEIGHT)) * Math.max(1, columns));
-}
-exports.visibleLessonCount = visibleLessonCount;
-
-},
-"TemplateSceneTypes":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.copyTemplateMark = exports.TemplateScene = exports.TemplateMark = void 0;
-class TemplateMark {
-    constructor() {
-        this.kind = 'rect';
-        this.x = 0;
-        this.y = 0;
-        this.w = 0;
-        this.h = 0;
-        this.r = 0;
-        this.clipX = 0;
-        this.clipY = 0;
-        this.clipW = 0;
-        this.clipH = 0;
-        this.color = '#222823';
-        this.end = '';
-        this.radial = false;
-        this.fx = 0.5;
-        this.fy = 0.5;
-        this.shadowBlur = 0;
-        this.shadowY = 0;
-        this.shadowColor = '';
-        this.path = '';
-        this.angle = 0;
-        this.opacity = 1;
-        this.text = '';
-        this.lines = 1;
-        this.size = 16;
-        this.weight = 400;
-        this.align = 'left';
-        this.font = 'sans-serif';
-        this.start = 0;
-        this.sweep = 360;
-        this.stroke = 0;
-        this.layer = 0;
-        this.src = '';
-        this.fit = 'cover';
-    }
-}
-exports.TemplateMark = TemplateMark;
-class TemplateScene {
-    constructor() {
-        this.width = 300;
-        this.height = 300;
-        this.surface = true;
-        this.marks = [];
-        this.background = '#F1EDE3';
-        this.ink = '#30362D';
-        this.accent = '#B6593D';
-    }
-}
-exports.TemplateScene = TemplateScene;
-function copyTemplateMark(source) {
-    const mark = new TemplateMark();
-    mark.kind = source.kind;
-    mark.x = source.x;
-    mark.y = source.y;
-    mark.w = source.w;
-    mark.h = source.h;
-    mark.r = source.r;
-    mark.clipX = source.clipX;
-    mark.clipY = source.clipY;
-    mark.clipW = source.clipW;
-    mark.clipH = source.clipH;
-    mark.color = source.color;
-    mark.end = source.end;
-    mark.radial = source.radial;
-    mark.fx = source.fx;
-    mark.fy = source.fy;
-    mark.shadowBlur = source.shadowBlur;
-    mark.shadowY = source.shadowY;
-    mark.shadowColor = source.shadowColor;
-    mark.path = source.path;
-    mark.angle = source.angle;
-    mark.opacity = source.opacity;
-    mark.text = source.text;
-    mark.lines = source.lines;
-    mark.size = source.size;
-    mark.weight = source.weight;
-    mark.align = source.align;
-    mark.font = source.font;
-    mark.start = source.start;
-    mark.sweep = source.sweep;
-    mark.stroke = source.stroke;
-    mark.layer = source.layer;
-    mark.src = source.src;
-    mark.fit = source.fit;
-    return mark;
-}
-exports.copyTemplateMark = copyTemplateMark;
-
-},
 "TemplateHorology":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -4582,6 +5011,329 @@ function drawTactileTurntable(s, cover, title, artist, ink, accent, darkDeck) {
     aMark.opacity = 0.56;
 }
 exports.drawTactileTurntable = drawTactileTurntable;
+
+},
+"BatteryPresentation":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.batteryPaperArcMask = exports.batteryPaperMask = exports.batteryArcLabel = exports.BatteryArcGlyph = exports.batteryRibbonPath = exports.batteryRibbonWidth = exports.batteryRingPath = exports.batteryRingPoint = exports.BATTERY_RING_SWEEP = exports.BATTERY_RING_START = exports.batteryTint = exports.batteryStatus = exports.batteryLevel = void 0;
+function batteryLevel(cap) {
+    const n = cap.percent;
+    return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n) : -1;
+}
+exports.batteryLevel = batteryLevel;
+function batteryStatus(cap) {
+    if (batteryLevel(cap) < 0)
+        return '等待电量';
+    if (cap.refreshState === 'failed')
+        return '上次读数';
+    if (cap.chargeState === 'full')
+        return '已充满';
+    if (cap.charging)
+        return '充电中';
+    return batteryLevel(cap) <= 20 ? '电量偏低' : '本机电量';
+}
+exports.batteryStatus = batteryStatus;
+function batteryTint(cap, ink) {
+    if (cap.refreshState === 'failed' || batteryLevel(cap) < 0)
+        return ink;
+    if (cap.charging || cap.chargeState === 'full')
+        return '#3B8868';
+    return batteryLevel(cap) <= 20 ? '#C8443D' : ink;
+}
+exports.batteryTint = batteryTint;
+exports.BATTERY_RING_START = 126;
+exports.BATTERY_RING_SWEEP = 288;
+function batteryRingPoint(cx, cy, radius, percent) {
+    const angle = (exports.BATTERY_RING_START + exports.BATTERY_RING_SWEEP * Math.max(0, Math.min(100, percent)) / 100) * Math.PI / 180;
+    return { x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) };
+}
+exports.batteryRingPoint = batteryRingPoint;
+/** A 288° arc leaves the bottom fifth open. Native Path commands use physical pixels; callers convert their vp diameter. */
+function batteryRingPath(diameter, percent = 100) {
+    if (!Number.isFinite(diameter) || diameter <= 0 || !Number.isFinite(percent) || percent <= 0)
+        return '';
+    const center = diameter / 2, radius = diameter * .44;
+    const sweep = exports.BATTERY_RING_SWEEP * Math.min(100, percent) / 100;
+    const start = batteryRingPoint(center, center, radius, 0), end = batteryRingPoint(center, center, radius, percent);
+    return 'M ' + start.x.toFixed(3) + ' ' + start.y.toFixed(3) + ' A ' + radius.toFixed(3) + ' ' + radius.toFixed(3) + ' 0 ' + (sweep > 180 ? '1' : '0') + ' 1 ' + end.x.toFixed(3) + ' ' + end.y.toFixed(3);
+}
+exports.batteryRingPath = batteryRingPath;
+function batteryRibbonWidth(sweep, progress, width, flare) {
+    const u = Math.max(0, Math.min(1, 1 - (sweep - progress) / Math.min(24, sweep * .76)));
+    return width + flare * u * u * (3 - 2 * u);
+}
+exports.batteryRibbonWidth = batteryRibbonWidth;
+/** Rounded annular strip with a continuous flare in its final degrees. */
+function batteryRibbonPath(cx, cy, radius, sweep, width, flare) {
+    if (sweep <= 0 || width <= 0)
+        return '';
+    const outside = [], inside = [];
+    const count = Math.max(1, Math.ceil(sweep / 4));
+    let tail = '';
+    let nose = '';
+    for (let i = 0; i <= count; i++) {
+        const step = sweep * i / count, angle = (exports.BATTERY_RING_START + step) * Math.PI / 180;
+        const x = Math.cos(angle), y = Math.sin(angle);
+        const half = batteryRibbonWidth(sweep, step, width, flare) / 2;
+        outside.push((cx + x * (radius + half)).toFixed(2) + ' ' + (cy + y * (radius + half)).toFixed(2));
+        inside.push((cx + x * (radius - half)).toFixed(2) + ' ' + (cy + y * (radius - half)).toFixed(2));
+        const cap = half * 1.55;
+        if (i === 0)
+            tail = (cx + x * radius + y * cap).toFixed(2) + ' ' + (cy + y * radius - x * cap).toFixed(2);
+        if (i === count)
+            nose = (cx + x * radius - y * cap).toFixed(2) + ' ' + (cy + y * radius + x * cap).toFixed(2);
+    }
+    return 'M ' + outside.join(' L ') + ' Q ' + nose + ' ' + inside[count] +
+        ' L ' + inside.slice(0, count).reverse().join(' L ') + ' Q ' + tail + ' ' + outside[0] + ' Z';
+}
+exports.batteryRibbonPath = batteryRibbonPath;
+class BatteryArcGlyph {
+    constructor() {
+        this.character = '';
+        this.x = 0;
+        this.y = 0;
+        this.angle = 0;
+    }
+}
+exports.BatteryArcGlyph = BatteryArcGlyph;
+/** Read left to right through the bottom gap, with each glyph tangent to the same circle. */
+function batteryArcLabel(diameter, label, font) {
+    const radius = diameter * .44, advance = font * .62, step = advance / radius;
+    return Array.from(label).map((character, index) => {
+        const point = new BatteryArcGlyph(), offset = (index - (label.length - 1) / 2) * step;
+        point.character = character;
+        point.x = diameter * .5 + radius * Math.sin(offset);
+        point.y = diameter * .5 + radius * Math.cos(offset);
+        point.angle = -offset * 180 / Math.PI;
+        return point;
+    });
+}
+exports.batteryArcLabel = batteryArcLabel;
+/** Opposite winding clips a true annulus; its centre reveals the photograph. */
+function batteryPaperMask(diameter, innerRadius) {
+    if (!Number.isFinite(diameter) || diameter <= 0 || !Number.isFinite(innerRadius))
+        return '';
+    const r = diameter / 2, c = r, inner = Math.max(0, Math.min(r, innerRadius));
+    return 'M ' + (c + r) + ' ' + c + ' A ' + r + ' ' + r + ' 0 1 1 ' + (c - r) + ' ' + c + ' A ' + r + ' ' + r + ' 0 1 1 ' + (c + r) + ' ' + c + ' Z M ' + (c + inner) + ' ' + c + ' A ' + inner + ' ' + inner + ' 0 1 0 ' + (c - inner) + ' ' + c + ' A ' + inner + ' ' + inner + ' 0 1 0 ' + (c + inner) + ' ' + c + ' Z';
+}
+exports.batteryPaperMask = batteryPaperMask;
+/** A rounded annular segment: thin behind the dial, wider only under the numeric gap. */
+function batteryPaperArcMask(diameter, innerRadius, startDegrees, sweepDegrees) {
+    if (!Number.isFinite(diameter) || diameter <= 0 || !Number.isFinite(innerRadius) || !Number.isFinite(startDegrees) || !Number.isFinite(sweepDegrees) || sweepDegrees <= 0)
+        return '';
+    if (sweepDegrees >= 360)
+        return batteryPaperMask(diameter, innerRadius);
+    const r = diameter / 2, c = r, inner = Math.max(0, Math.min(r, innerRadius)), cap = (r - inner) / 2, start = startDegrees * Math.PI / 180, end = (startDegrees + sweepDegrees) * Math.PI / 180;
+    const x0 = c + r * Math.cos(start), y0 = c + r * Math.sin(start), x1 = c + r * Math.cos(end), y1 = c + r * Math.sin(end), xi1 = c + inner * Math.cos(end), yi1 = c + inner * Math.sin(end), xi0 = c + inner * Math.cos(start), yi0 = c + inner * Math.sin(start), large = sweepDegrees > 180 ? 1 : 0;
+    return 'M ' + x0 + ' ' + y0 + ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + x1 + ' ' + y1 + ' A ' + cap + ' ' + cap + ' 0 0 1 ' + xi1 + ' ' + yi1 + ' A ' + inner + ' ' + inner + ' 0 ' + large + ' 0 ' + xi0 + ' ' + yi0 + ' A ' + cap + ' ' + cap + ' 0 0 1 ' + x0 + ' ' + y0 + ' Z';
+}
+exports.batteryPaperArcMask = batteryPaperArcMask;
+
+},
+"TemplateActions":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.applyTemplateAction = exports.templateActionZones = exports.civilDateKey = exports.petTemplateActionZone = exports.petBatteryDial = exports.PetBatteryDial = exports.petTemplatePortraitBox = exports.PetPortraitBox = void 0;
+const PetTimetableScene_1 = require("./PetTimetableScene");
+const CardSchema_1 = require("./CardSchema");
+const CardTemplate_1 = require("./CardTemplate");
+const HolidayCalendar_1 = require("./HolidayCalendar");
+const CapabilityCalendar_1 = require("./CapabilityCalendar");
+const BatteryPresentation_1 = require("./BatteryPresentation");
+const PetTemplatePerformance_1 = require("./PetTemplatePerformance");
+class PetPortraitBox {
+    constructor() {
+        this.x = 0;
+        this.y = 0;
+        this.size = 0;
+    }
+}
+exports.PetPortraitBox = PetPortraitBox;
+function petTemplatePortraitBox(id, wide, offset = 0) {
+    const box = new PetPortraitBox();
+    if (id === 'pet-depth-clock') {
+        box.x = wide ? 150 : 48;
+        box.y = wide ? 53 : 86;
+        box.size = wide ? 96 : 204;
+    }
+    else {
+        box.x = wide ? 14 : 14;
+        box.y = wide ? 9 : 66;
+        box.size = wide ? 141 : 153;
+    }
+    box.x += offset;
+    return box;
+}
+exports.petTemplatePortraitBox = petTemplatePortraitBox;
+class PetBatteryDial {
+    constructor() {
+        this.cx = 150;
+        this.cy = 0;
+        this.radius = 0;
+        this.stroke = 0;
+        this.valueY = 0;
+        this.valueSize = 0;
+        this.valueWidth = 0;
+        this.pointer = new PetPortraitBox();
+    }
+}
+exports.PetBatteryDial = PetBatteryDial;
+function petBatteryDial(wide, level) {
+    const dial = new PetBatteryDial();
+    dial.cx = wide ? 220 : 150;
+    dial.cy = wide ? 72 : 147;
+    dial.radius = wide ? 50 : 111;
+    dial.stroke = wide ? 9 : 17;
+    dial.valueY = wide ? 111 : 219;
+    dial.valueSize = wide ? 25 : 39;
+    dial.valueWidth = wide ? 52 : 82;
+    if (level >= 0) {
+        const point = (0, BatteryPresentation_1.batteryRingPoint)(dial.cx, dial.cy, dial.radius, level);
+        dial.pointer.size = wide ? 40 : 66;
+        dial.pointer.x = point.x - dial.pointer.size / 2;
+        dial.pointer.y = point.y - dial.pointer.size / 2;
+    }
+    return dial;
+}
+exports.petBatteryDial = petBatteryDial;
+/** Desktop-only interactive region, fitted with exactly the same letterbox as the portrait. */
+function petTemplateActionZone(card, tick = Date.now()) {
+    const id = card.template?.id ?? '';
+    if (card.hidden || !(0, CardTemplate_1.isPetTemplate)(id) || card.w <= 0 || card.h <= 0 || !card.elements.some(e => e.kind === 'image' && e.src.length > 0))
+        return null;
+    const wide = card.w / card.h >= 1.5, sceneH = wide ? 150 : 300;
+    let reading = '';
+    if (id === 'pet-countdown') {
+        const date = card.capability?.date ?? '';
+        reading = (0, PetTemplatePerformance_1.petCountdownPerformance)((0, HolidayCalendar_1.validDay)(date) ? (0, CapabilityCalendar_1.daysLeftOf)(date, tick) : null).readout;
+    }
+    const box = id === 'pet-battery'
+        ? petBatteryDial(wide, card.capability ? (0, BatteryPresentation_1.batteryLevel)(card.capability) : -1).pointer
+        : petTemplatePortraitBox(id, wide, (0, PetTemplatePerformance_1.petDuetOffset)(id, wide, reading));
+    if (id === 'pet-timetable' && card.capability) {
+        const course = (0, PetTimetableScene_1.petLessonPosition)(card.capability, tick, wide);
+        box.x = course.pointerX;
+        box.y = course.pointerY;
+        box.size = course.pointerSize;
+    }
+    if (box.size <= 0)
+        return null;
+    const unit = Math.min(card.w / 300, card.h / sceneH);
+    const x = (card.w - 300 * unit) / 2 + box.x * unit, y = (card.h - sceneH * unit) / 2 + box.y * unit;
+    // The top of the portrait box includes transparent pixels and clock digits.
+    return { key: card.id + '_pet_hop', operation: 'petTemplateHop', xPct: (x + box.size * unit * .08) / card.w * 100,
+        yPct: (y + box.size * unit * .26) / card.h * 100, wPct: box.size * unit * .84 / card.w * 100, hPct: box.size * unit * .70 / card.h * 100, label: '逗小贴跳一下' };
+}
+exports.petTemplateActionZone = petTemplateActionZone;
+function civilDateKey(ms) {
+    const d = new Date(Number.isFinite(ms) && ms > 0 ? ms : Date.now());
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+}
+exports.civilDateKey = civilDateKey;
+/** Surface=false hit regions (percentage of card box) shared by FormKit and Customizer. */
+function templateActionZones(card) {
+    const id = card.template?.id ?? '';
+    if (id === 'clock-bezel') {
+        return [
+            {
+                key: card.id + '_bezel_lap',
+                operation: 'bezelLap',
+                xPct: 10,
+                yPct: 10,
+                wPct: 80,
+                hPct: 80,
+                label: '记圈推进表圈'
+            }
+        ];
+    }
+    if (id === 'anniversary-ritual') {
+        return [
+            {
+                key: card.id + '_ritual_stamp',
+                operation: 'ritualStamp',
+                xPct: 6,
+                yPct: 24,
+                wPct: 88,
+                hPct: 72,
+                label: '印记今日习惯点阵'
+            }
+        ];
+    }
+    if (id === 'agenda-receipt') {
+        return [
+            {
+                key: card.id + '_receipt_page',
+                operation: 'receiptPage',
+                xPct: 8,
+                yPct: 10,
+                wPct: 84,
+                hPct: 85,
+                label: '吐纸翻看下一组日程小票'
+            }
+        ];
+    }
+    return [];
+}
+exports.templateActionZones = templateActionZones;
+function applyTemplateAction(card, operation, now = Date.now()) {
+    const id = card.template?.id ?? '';
+    if (card.capability === null)
+        return false;
+    const cap = card.capability;
+    if (id === 'clock-bezel' && operation === 'bezelLap') {
+        const cur = (0, CardSchema_1.bounded)(cap.bezelProgress ?? 0.64, 0, 1, 0.64);
+        const round = Math.round((0, CardSchema_1.bounded)(cap.bezelRound ?? 2, 1, 99, 2));
+        const existing = Array.isArray(cap.bezelLaps)
+            ? cap.bezelLaps.filter((v) => Number.isFinite(v) && v > 0 && v < 1)
+            : [0.28];
+        if (cur >= 0.88) {
+            cap.bezelProgress = 0.2;
+            cap.bezelLaps = [];
+            cap.bezelRound = round >= 99 ? 1 : round + 1;
+        }
+        else {
+            const nextLaps = existing.concat([Math.round(cur * 100) / 100]).slice(-3);
+            cap.bezelLaps = nextLaps;
+            cap.bezelProgress = Math.min(0.94, Math.round((cur + 0.18) * 100) / 100);
+            cap.bezelRound = round >= 99 ? 1 : round + 1;
+        }
+        return true;
+    }
+    if (id === 'clock-bezel' && operation === 'bezelPreset') {
+        const curMins = cap.bezelMinutes ?? 25;
+        cap.bezelMinutes = curMins === 15 ? 25 : curMins === 25 ? 45 : 15;
+        return true;
+    }
+    if (id === 'anniversary-ritual' && operation === 'ritualStamp') {
+        const today = civilDateKey(now);
+        const d = new Date(Number.isFinite(now) && now > 0 ? now : Date.now());
+        const hhmm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+        const list = Array.isArray(cap.ritualDates)
+            ? cap.ritualDates.filter((item) => (0, HolidayCalendar_1.validDay)(item))
+            : [];
+        if (list.includes(today)) {
+            cap.ritualDates = list.filter((item) => item !== today);
+            cap.ritualStampedAt = '';
+        }
+        else {
+            if (!cap.date || !(0, HolidayCalendar_1.validDay)(cap.date)) {
+                cap.date = today;
+                cap.seed = today;
+            }
+            cap.ritualDates = list.concat([today]).slice(-64);
+            cap.ritualStampedAt = hhmm;
+        }
+        return true;
+    }
+    if (id === 'agenda-receipt' && operation === 'receiptPage') {
+        const cur = Math.max(0, Math.round(cap.calendarOffset ?? 0));
+        cap.calendarOffset = (cur + 1) % 4;
+        return true;
+    }
+    return false;
+}
+exports.applyTemplateAction = applyTemplateAction;
 
 },
 "CompositionScene":function(require,module,exports){
@@ -5119,7 +5871,9 @@ exports.migrateTemplateCard = migrateTemplateCard;
 "TemplateFactory":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.makeTemplateCards = void 0;
+exports.applyPetPoseAssets = exports.applyPetTemplatePortrait = exports.makeTemplateCards = void 0;
+const PetStagePalette_1 = require("./PetStagePalette");
+const PetTemplatePerformance_1 = require("./PetTemplatePerformance");
 const CompositionCatalog_1 = require("./CompositionCatalog");
 const CardSchema_1 = require("./CardSchema");
 const CardTemplate_1 = require("./CardTemplate");
@@ -5132,7 +5886,7 @@ function templateCard(id, kind, makeId, now) {
     card.frame = false;
     card.rot = 0;
     card.z = 0;
-    if (kind === 'anniversary' || kind === 'countdown') {
+    if (kind === 'anniversary' || (kind === 'countdown' && id !== 'pet-countdown')) {
         const offsetMs = id === 'anniversary-ritual' ? 11 * 86400000 : 0;
         const day = new Date(now - offsetMs);
         const date = day.getFullYear() + '-' + ('0' + (day.getMonth() + 1)).slice(-2) + '-' + ('0' + day.getDate()).slice(-2);
@@ -5181,122 +5935,461 @@ function makeTemplateCards(id, aspect, makeId, now = Date.now()) {
     return [card];
 }
 exports.makeTemplateCards = makeTemplateCards;
+/** Only the host resolves a portrait; the exported recipe carries a normal image asset. */
+function applyPetTemplatePortrait(card, src, makeId) {
+    if (!src || !(0, CardTemplate_1.isPetTemplate)(card.template?.id ?? ''))
+        return;
+    const el = new CardSchema_1.CanvasElement();
+    el.id = makeId();
+    el.kind = 'image';
+    el.src = src;
+    if (card.template?.id === 'pet-battery')
+        el.color = (0, PetStagePalette_1.petPortraitTint)(src);
+    el.w = 1;
+    el.h = 1;
+    card.elements = [el];
+}
+exports.applyPetTemplatePortrait = applyPetTemplatePortrait;
+function applyPetPoseAssets(card, assets, makeId) {
+    const id = card.template?.id ?? '';
+    const poses = (0, PetTemplatePerformance_1.petTemplatePoses)(id);
+    if (!poses.length)
+        return;
+    const images = card.elements.filter(el => !el.text.startsWith('pet-pose-'));
+    if (!images.length)
+        return;
+    for (const asset of assets) {
+        if (!asset.src || !poses.includes(asset.pose))
+            continue;
+        const el = new CardSchema_1.CanvasElement();
+        el.id = makeId();
+        el.text = (0, PetTemplatePerformance_1.petPosePrefix)(asset.pose);
+        el.kind = 'image';
+        el.src = asset.src;
+        el.w = 1;
+        el.h = 1;
+        images.push(el);
+    }
+    card.elements = images;
+}
+exports.applyPetPoseAssets = applyPetPoseAssets;
 
 },
-"TemplateActions":function(require,module,exports){
+"PetAppearanceProjection":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.applyTemplateAction = exports.templateActionZones = exports.civilDateKey = void 0;
-const CardSchema_1 = require("./CardSchema");
-const HolidayCalendar_1 = require("./HolidayCalendar");
-function civilDateKey(ms) {
-    const d = new Date(Number.isFinite(ms) && ms > 0 ? ms : Date.now());
-    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+exports.projectPetState = exports.projectPetCard = exports.replacePetArtwork = exports.usePetPhoto = exports.followsPetSpace = exports.isPetPoseElement = exports.PetAppearanceArtwork = void 0;
+const CardTemplate_1 = require("./CardTemplate");
+const CardViewSnapshot_1 = require("./CardViewSnapshot");
+const PetTemplatePerformance_1 = require("./PetTemplatePerformance");
+const TemplateFactory_1 = require("./TemplateFactory");
+class PetAppearanceArtwork {
+    constructor() {
+        this.portrait = '';
+        this.poses = [];
+    }
 }
-exports.civilDateKey = civilDateKey;
-/** Surface=false hit regions (percentage of card box) shared by FormKit and Customizer. */
-function templateActionZones(card) {
-    const id = card.template?.id ?? '';
-    if (id === 'clock-bezel') {
-        return [
-            {
-                key: card.id + '_bezel_lap',
-                operation: 'bezelLap',
-                xPct: 10,
-                yPct: 10,
-                wPct: 80,
-                hPct: 80,
-                label: '记圈推进表圈'
-            }
-        ];
-    }
-    if (id === 'anniversary-ritual') {
-        return [
-            {
-                key: card.id + '_ritual_stamp',
-                operation: 'ritualStamp',
-                xPct: 6,
-                yPct: 24,
-                wPct: 88,
-                hPct: 72,
-                label: '印记今日习惯点阵'
-            }
-        ];
-    }
-    if (id === 'agenda-receipt') {
-        return [
-            {
-                key: card.id + '_receipt_page',
-                operation: 'receiptPage',
-                xPct: 8,
-                yPct: 10,
-                wPct: 84,
-                hPct: 85,
-                label: '吐纸翻看下一组日程小票'
-            }
-        ];
-    }
-    return [];
+exports.PetAppearanceArtwork = PetAppearanceArtwork;
+function isPetPoseElement(element) {
+    return element.kind === 'image' && element.text.startsWith('pet-pose-');
 }
-exports.templateActionZones = templateActionZones;
-function applyTemplateAction(card, operation, now = Date.now()) {
-    const id = card.template?.id ?? '';
-    if (card.capability === null)
+exports.isPetPoseElement = isPetPoseElement;
+/** Legacy local portraits were generated with a reserved filename; never guess normal photos. */
+function followsPetSpace(card) {
+    if (!(0, CardTemplate_1.isPetTemplate)(card.template?.id ?? ''))
         return false;
-    const cap = card.capability;
-    if (id === 'clock-bezel' && operation === 'bezelLap') {
-        const cur = (0, CardSchema_1.bounded)(cap.bezelProgress ?? 0.64, 0, 1, 0.64);
-        const round = Math.round((0, CardSchema_1.bounded)(cap.bezelRound ?? 2, 1, 99, 2));
-        const existing = Array.isArray(cap.bezelLaps)
-            ? cap.bezelLaps.filter((v) => Number.isFinite(v) && v > 0 && v < 1)
-            : [0.28];
-        if (cur >= 0.88) {
-            cap.bezelProgress = 0.2;
-            cap.bezelLaps = [];
-            cap.bezelRound = round >= 99 ? 1 : round + 1;
-        }
-        else {
-            const nextLaps = existing.concat([Math.round(cur * 100) / 100]).slice(-3);
-            cap.bezelLaps = nextLaps;
-            cap.bezelProgress = Math.min(0.94, Math.round((cur + 0.18) * 100) / 100);
-            cap.bezelRound = round >= 99 ? 1 : round + 1;
-        }
+    if (card.template?.petAppearance === 'space')
         return true;
-    }
-    if (id === 'clock-bezel' && operation === 'bezelPreset') {
-        const curMins = cap.bezelMinutes ?? 25;
-        cap.bezelMinutes = curMins === 15 ? 25 : curMins === 25 ? 45 : 15;
+    if (card.template?.petAppearance === 'photo')
+        return false;
+    const image = card.elements.find(el => el.kind === 'image' && !isPetPoseElement(el) && el.src.length > 0);
+    if (!image)
         return true;
-    }
-    if (id === 'anniversary-ritual' && operation === 'ritualStamp') {
-        const today = civilDateKey(now);
-        const d = new Date(Number.isFinite(now) && now > 0 ? now : Date.now());
-        const hhmm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-        const list = Array.isArray(cap.ritualDates)
-            ? cap.ritualDates.filter((item) => (0, HolidayCalendar_1.validDay)(item))
-            : [];
-        if (list.includes(today)) {
-            cap.ritualDates = list.filter((item) => item !== today);
-            cap.ritualStampedAt = '';
-        }
-        else {
-            if (!cap.date || !(0, HolidayCalendar_1.validDay)(cap.date)) {
-                cap.date = today;
-                cap.seed = today;
-            }
-            cap.ritualDates = list.concat([today]).slice(-64);
-            cap.ritualStampedAt = hhmm;
-        }
-        return true;
-    }
-    if (id === 'agenda-receipt' && operation === 'receiptPage') {
-        const cur = Math.max(0, Math.round(cap.calendarOffset ?? 0));
-        cap.calendarOffset = (cur + 1) % 4;
-        return true;
-    }
-    return false;
+    return (0, PetTemplatePerformance_1.isLocalPetPortrait)(image.src);
 }
-exports.applyTemplateAction = applyTemplateAction;
+exports.followsPetSpace = followsPetSpace;
+function usePetPhoto(card) {
+    if (!card.template || !(0, CardTemplate_1.isPetTemplate)(card.template.id))
+        return;
+    card.template.petAppearance = 'photo';
+    card.elements = card.elements.filter(el => !isPetPoseElement(el));
+}
+exports.usePetPhoto = usePetPhoto;
+/** Match existing asset IDs when possible; Form manifests remain stable for unchanged costumes. */
+function replacePetArtwork(card, art) {
+    if (!art.portrait)
+        return;
+    const old = card.elements.find(el => el.kind === 'image' && !isPetPoseElement(el));
+    const other = card.elements.filter(el => el !== old && !isPetPoseElement(el));
+    (0, TemplateFactory_1.applyPetTemplatePortrait)(card, art.portrait, () => old?.id || card.id + '_pet');
+    let poseIndex = 0;
+    (0, TemplateFactory_1.applyPetPoseAssets)(card, art.poses, () => card.id + '_pose_' + String(poseIndex++));
+    card.elements = card.elements.concat(other);
+}
+exports.replacePetArtwork = replacePetArtwork;
+function projectPetCard(card, art) {
+    if (!art.portrait || !followsPetSpace(card))
+        return card;
+    const roles = (0, PetTemplatePerformance_1.petTemplatePoses)(card.template?.id ?? '');
+    const poses = art.poses.filter(pose => roles.includes(pose.pose));
+    const old = card.elements.find(el => el.kind === 'image' && !isPetPoseElement(el));
+    const existing = card.elements.filter(isPetPoseElement);
+    if (old?.src === art.portrait && existing.length === poses.length &&
+        poses.every(asset => existing.some(el => el.text === 'pet-pose-' + asset.pose + ':' && el.src === asset.src)))
+        return card;
+    const displayed = (0, CardViewSnapshot_1.cardViewSnapshot)(card);
+    replacePetArtwork(displayed, art);
+    return displayed;
+}
+exports.projectPetCard = projectPetCard;
+function projectPetState(state, art) {
+    const cards = state.cards.map(card => projectPetCard(card, art));
+    if (cards.every((card, i) => card === state.cards[i]))
+        return state;
+    const projected = JSON.parse(JSON.stringify(state));
+    projected.cards = cards;
+    return projected;
+}
+exports.projectPetState = projectPetState;
+
+},
+"CardViewSnapshot":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.cardRenderSnapshot = exports.cardStorageShell = exports.cardViewSnapshot = void 0;
+const CardTemplate_1 = require("./CardTemplate");
+const ContourRegistry_1 = require("./ContourRegistry");
+const CardSchema_1 = require("./CardSchema");
+/** Contours are immutable after extraction. Keep them shared while editable values are snapshots. */
+function cardViewSnapshot(source) { return snapshotCard(source, true); }
+exports.cardViewSnapshot = cardViewSnapshot;
+/** Synchronously serialize this shell; its nested references must never escape into UI or undo. */
+function cardStorageShell(source) { return snapshotCard(source, false); }
+exports.cardStorageShell = cardStorageShell;
+function snapshotCard(source, detached) {
+    const copy = new CardSchema_1.FridgeCard();
+    if (source.memento !== undefined)
+        copy.memento = source.memento;
+    copy.reliefSrc = detached ? source.reliefSrc : '';
+    copy.subjectDepth = source.subjectDepth;
+    copy.depthCapabilityFront = source.depthCapabilityFront;
+    copy.depthGroup = source.depthGroup;
+    copy.depthPass = detached ? source.depthPass : '';
+    copy.depthOwnerId = detached ? source.depthOwnerId : '';
+    if (source.template !== undefined)
+        copy.template = (0, CardTemplate_1.copyCardTemplate)(source.template);
+    copy.id = source.id;
+    copy.hidden = source.hidden === true;
+    copy.groupId = source.groupId;
+    copy.x = source.x;
+    copy.y = source.y;
+    copy.w = source.w;
+    copy.h = source.h;
+    copy.rot = source.rot;
+    copy.z = source.z;
+    copy.shape = source.shape;
+    copy.frame = source.frame;
+    copy.material = source.material;
+    copy.paper = source.paper;
+    copy.ink = source.ink;
+    copy.subjectPhoto = source.subjectPhoto;
+    copy.subjectBorder = true;
+    copy.subjectAspect = source.subjectAspect;
+    copy.subjectInk = source.subjectInk;
+    copy.subjectVersion = source.subjectVersion;
+    copy.cutout = source.cutout;
+    copy.inDoor = source.inDoor;
+    copy.outline = (0, ContourRegistry_1.cardOutline)(source);
+    copy.renderContourKey = '';
+    copy.capability = !detached || source.capability === null ? source.capability : JSON.parse(JSON.stringify(source.capability));
+    copy.capBox = detached ? JSON.parse(JSON.stringify(source.capBox)) : source.capBox;
+    copy.capFree = source.capFree;
+    copy.elements = detached ? source.elements.map((element) => JSON.parse(JSON.stringify(element))) : source.elements;
+    return copy;
+}
+const renderSnapshots = new Map();
+const renderSignatures = new Map();
+/** A lightweight render parameter. Storage and undo snapshots retain their original contours. */
+function cardRenderSnapshot(source, prepared = false) {
+    const contourKey = (0, ContourRegistry_1.registerRenderContour)(source, prepared);
+    // Compare mutable values before cloning. Reopening/committing one card should
+    // not deep-copy every unchanged capability, course list and background layer.
+    const signature = JSON.stringify([source.id, source.hidden, source.groupId, source.x, source.y, source.w, source.h, source.rot, source.z,
+        source.template, source.subjectDepth, source.depthCapabilityFront, source.depthGroup, source.depthPass, source.depthOwnerId, source.shape, source.frame, source.material, source.paper, source.ink, source.subjectPhoto, source.subjectAspect,
+        source.subjectInk, source.subjectVersion, source.cutout, source.reliefSrc, source.inDoor, contourKey, source.capability, source.capBox, source.capFree, source.elements]);
+    const previous = renderSnapshots.get(source.id);
+    if (previous !== undefined && renderSignatures.get(source.id) === signature)
+        return previous;
+    const copy = cardViewSnapshot(source);
+    copy.renderContourKey = contourKey;
+    copy.outline = [];
+    if (!renderSnapshots.has(source.id) && renderSnapshots.size >= 128) {
+        const oldest = renderSnapshots.keys().next().value;
+        renderSnapshots.delete(oldest);
+        renderSignatures.delete(oldest);
+    }
+    renderSignatures.set(source.id, signature);
+    renderSnapshots.set(source.id, copy);
+    return copy;
+}
+exports.cardRenderSnapshot = cardRenderSnapshot;
+
+},
+"ContourRegistry":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.storePreparedContour = exports.hasPreparedContour = exports.serializeContourCache = exports.restoreContourCache = exports.releaseRenderContours = exports.cardOutline = exports.registerRenderContour = void 0;
+const ContourGeometry_1 = require("./ContourGeometry");
+// Contours belong to immutable image assets, not to the reactive component tree.
+// Keeping one entry per card avoids @Prop cloning thousands of points at every transition.
+const MAX_REGISTERED_CONTOURS = 256;
+const contours = new Map();
+const compacted = new WeakMap();
+function registerRenderContour(card, prepared = false) {
+    if (card.outline.length === 0)
+        return card.renderContourKey;
+    const key = card.id + ':' + card.cutout + ':' + card.subjectVersion;
+    let outline = compacted.get(card.outline);
+    if (outline === undefined) {
+        outline = prepared ? card.outline : (0, ContourGeometry_1.compactContours)(card.outline);
+        compacted.set(card.outline, outline);
+    }
+    if (contours.has(key))
+        contours.delete(key);
+    else if (contours.size >= MAX_REGISTERED_CONTOURS) {
+        const oldest = contours.keys().next().value;
+        contours.delete(oldest);
+    }
+    contours.set(key, outline);
+    return key;
+}
+exports.registerRenderContour = registerRenderContour;
+function cardOutline(card) {
+    return card.outline.length > 0 ? card.outline : (contours.get(card.renderContourKey) ?? []);
+}
+exports.cardOutline = cardOutline;
+function releaseRenderContours() { contours.clear(); serializedEntries = []; serializedJson = ''; }
+exports.releaseRenderContours = releaseRenderContours;
+class CachedContour {
+    constructor() {
+        this.source = '';
+        this.outline = [];
+    }
+}
+class ContourCache {
+    constructor() {
+        this.version = 1;
+        this.entries = {};
+    }
+}
+class SerializedEntry {
+    constructor() {
+        this.key = '';
+        this.source = [];
+        this.prepared = [];
+    }
+}
+let serializedEntries = [];
+let serializedJson = '';
+const encodedSources = new WeakMap();
+function contourSource(outline) {
+    let source = encodedSources.get(outline);
+    if (source === undefined) {
+        source = JSON.stringify(outline);
+        encodedSources.set(outline, source);
+    }
+    return source;
+}
+function assetKey(card) { return card.cutout ? card.cutout + ':' + card.subjectVersion : card.id; }
+/** Derived geometry is disposable. Exact source matching prevents stale shapes after edits/imports. */
+function restoreContourCache(cards, json) {
+    if (!json || json.length > 8 * 1024 * 1024)
+        return 0;
+    let cache;
+    try {
+        cache = JSON.parse(json);
+    }
+    catch (_) {
+        return 0;
+    }
+    if (cache?.version !== 1 || !cache.entries)
+        return 0;
+    let restored = 0;
+    for (const card of cards) {
+        if (!card.outline.length)
+            continue;
+        const entry = cache.entries[assetKey(card)];
+        if (!entry || entry.source !== contourSource(card.outline) || !Array.isArray(entry.outline) || entry.outline.length !== card.outline.length)
+            continue;
+        let count = 0;
+        const valid = entry.outline.every((loop) => Array.isArray(loop) && loop.length >= 3 && loop.every((p) => {
+            count++;
+            return count <= 65536 && p !== null && p !== undefined && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+        }));
+        if (valid) {
+            compacted.set(card.outline, entry.outline);
+            restored++;
+        }
+    }
+    return restored;
+}
+exports.restoreContourCache = restoreContourCache;
+function serializeContourCache(cards) {
+    // Moving/resizing changes placement, never the immutable image contour. Avoid
+    // encoding the same potentially megabyte-sized cache after every gesture.
+    const entries = [];
+    for (const card of cards) {
+        const outline = compacted.get(card.outline);
+        if (outline === undefined || !card.outline.length)
+            continue;
+        const entry = new SerializedEntry();
+        entry.key = assetKey(card);
+        entry.source = card.outline;
+        entry.prepared = outline;
+        entries.push(entry);
+    }
+    if (entries.length === serializedEntries.length && entries.every((entry, index) => {
+        const previous = serializedEntries[index];
+        return entry.key === previous.key && entry.source === previous.source && entry.prepared === previous.prepared;
+    }))
+        return serializedJson;
+    const cache = new ContourCache();
+    for (const item of entries) {
+        const entry = new CachedContour();
+        entry.source = contourSource(item.source);
+        entry.outline = item.prepared;
+        cache.entries[item.key] = entry;
+    }
+    const json = entries.length === 0 ? '' : JSON.stringify(cache);
+    serializedEntries = entries;
+    serializedJson = json.length <= 8 * 1024 * 1024 ? json : '';
+    return serializedJson;
+}
+exports.serializeContourCache = serializeContourCache;
+/** Worker adapter primes this pure registry without platform dependencies. */
+function hasPreparedContour(outline) { return compacted.has(outline); }
+exports.hasPreparedContour = hasPreparedContour;
+function storePreparedContour(outline, prepared) { compacted.set(outline, prepared); }
+exports.storePreparedContour = storePreparedContour;
+
+},
+"ContourGeometry":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.compactContours = exports.compactLoop = void 0;
+function distanceSquared(p, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, n = dx * dx + dy * dy;
+    const t = n === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / n));
+    return (p.x - a.x - t * dx) ** 2 + (p.y - a.y - t * dy) ** 2;
+}
+function area(points) {
+    let sum = 0;
+    for (let i = 0; i < points.length; i++) {
+        const a = points[i], b = points[(i + 1) % points.length];
+        sum += a.x * b.y - b.x * a.y;
+    }
+    return sum / 2;
+}
+function orient(a, b, c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
+function crosses(a, b, c, d) {
+    if (Math.max(a.x, b.x) < Math.min(c.x, d.x) || Math.max(c.x, d.x) < Math.min(a.x, b.x) ||
+        Math.max(a.y, b.y) < Math.min(c.y, d.y) || Math.max(c.y, d.y) < Math.min(a.y, b.y))
+        return false;
+    return orient(a, b, c) * orient(a, b, d) < -1e-18 && orient(c, d, a) * orient(c, d, b) < -1e-18;
+}
+function simple(points) {
+    for (let i = 0; i < points.length; i++)
+        for (let j = i + 2; j < points.length; j++) {
+            if (i === 0 && j === points.length - 1)
+                continue;
+            if (crosses(points[i], points[(i + 1) % points.length], points[j], points[(j + 1) % points.length]))
+                return false;
+        }
+    return true;
+}
+/** Closed Douglas-Peucker with a hard maximum deviation, original vertices and preserved winding. */
+function compactLoop(loop, tolerance = .00035) {
+    if (loop.length < 5)
+        return loop;
+    let opposite = 1, far = 0;
+    for (let i = 1; i < loop.length; i++) {
+        const d = (loop[i].x - loop[0].x) ** 2 + (loop[i].y - loop[0].y) ** 2;
+        if (d > far) {
+            far = d;
+            opposite = i;
+        }
+    }
+    const points = loop.concat([loop[0]]), keep = new Uint8Array(points.length);
+    keep[0] = 1;
+    keep[opposite] = 1;
+    keep[loop.length] = 1;
+    // Pin deliberate corners and the paired endpoints of narrow U-turns.
+    for (let i = 0; i < loop.length; i++) {
+        const a = loop[(i + loop.length - 1) % loop.length], p = loop[i], b = loop[(i + 1) % loop.length], c = loop[(i + 2) % loop.length];
+        const ux = p.x - a.x, uy = p.y - a.y, vx = b.x - p.x, vy = b.y - p.y, wx = c.x - b.x, wy = c.y - b.y;
+        const u = Math.hypot(ux, uy), v = Math.hypot(vx, vy), w = Math.hypot(wx, wy);
+        if (u > tolerance * 4 && v > tolerance * 4 && Math.abs(ux * vy - uy * vx) > u * v * .2)
+            keep[i] = 1;
+        if (v < tolerance * 2 && u > tolerance * 4 && w > tolerance * 4 && ux * wx + uy * wy < -.8 * u * w) {
+            keep[i] = 1;
+            keep[(i + 1) % loop.length] = 1;
+        }
+    }
+    const stack = [];
+    let previous = 0;
+    for (let i = 1; i < keep.length; i++)
+        if (keep[i]) {
+            stack.push(previous, i);
+            previous = i;
+        }
+    const limit = tolerance * tolerance;
+    while (stack.length > 0) {
+        const end = stack.pop(), start = stack.pop();
+        let index = -1, maximum = limit;
+        for (let i = start + 1; i < end; i++) {
+            const d = distanceSquared(points[i], points[start], points[end]);
+            if (d > maximum) {
+                maximum = d;
+                index = i;
+            }
+        }
+        if (index >= 0) {
+            keep[index] = 1;
+            stack.push(start, index, index, end);
+        }
+    }
+    const result = loop.filter((_, i) => keep[i] === 1), before = area(loop), after = area(result);
+    if (result.length < 3 || before * after <= 0 || Math.abs(after - before) > Math.abs(before) * .005 || !simple(result)) {
+        return tolerance > .00005 ? compactLoop(loop, tolerance / 2) : loop;
+    }
+    return result;
+}
+exports.compactLoop = compactLoop;
+function contains(loop, p) {
+    let inside = false;
+    for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+        const a = loop[i], b = loop[j];
+        if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)
+            inside = !inside;
+    }
+    return inside;
+}
+function compactContours(loops, tolerance = .00035) {
+    const result = loops.map((loop) => compactLoop(loop, tolerance));
+    // Never merge/cross separate parts or hole boundaries.
+    for (let i = 0; i < result.length; i++)
+        for (let j = i + 1; j < result.length; j++) {
+            if (contains(loops[i], loops[j][0]) !== contains(result[i], result[j][0]) || contains(loops[j], loops[i][0]) !== contains(result[j], result[i][0]))
+                return loops;
+            for (let a = 0; a < result[i].length; a++)
+                for (let b = 0; b < result[j].length; b++) {
+                    if (crosses(result[i][a], result[i][(a + 1) % result[i].length], result[j][b], result[j][(b + 1) % result[j].length]))
+                        return loops;
+                }
+        }
+    return result.every((loop, i) => loop === loops[i]) ? loops : result;
+}
+exports.compactContours = compactContours;
 
 },
 "TemplatePackage":function(require,module,exports){
@@ -6761,345 +7854,6 @@ function paperReadingRadius(width, height) { return Math.max(0, Math.min(10, Mat
 exports.paperReadingRadius = paperReadingRadius;
 
 },
-"ContourRegistry":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.storePreparedContour = exports.hasPreparedContour = exports.serializeContourCache = exports.restoreContourCache = exports.releaseRenderContours = exports.cardOutline = exports.registerRenderContour = void 0;
-const ContourGeometry_1 = require("./ContourGeometry");
-// Contours belong to immutable image assets, not to the reactive component tree.
-// Keeping one entry per card avoids @Prop cloning thousands of points at every transition.
-const MAX_REGISTERED_CONTOURS = 256;
-const contours = new Map();
-const compacted = new WeakMap();
-function registerRenderContour(card, prepared = false) {
-    if (card.outline.length === 0)
-        return card.renderContourKey;
-    const key = card.id + ':' + card.cutout + ':' + card.subjectVersion;
-    let outline = compacted.get(card.outline);
-    if (outline === undefined) {
-        outline = prepared ? card.outline : (0, ContourGeometry_1.compactContours)(card.outline);
-        compacted.set(card.outline, outline);
-    }
-    if (contours.has(key))
-        contours.delete(key);
-    else if (contours.size >= MAX_REGISTERED_CONTOURS) {
-        const oldest = contours.keys().next().value;
-        contours.delete(oldest);
-    }
-    contours.set(key, outline);
-    return key;
-}
-exports.registerRenderContour = registerRenderContour;
-function cardOutline(card) {
-    return card.outline.length > 0 ? card.outline : (contours.get(card.renderContourKey) ?? []);
-}
-exports.cardOutline = cardOutline;
-function releaseRenderContours() { contours.clear(); serializedEntries = []; serializedJson = ''; }
-exports.releaseRenderContours = releaseRenderContours;
-class CachedContour {
-    constructor() {
-        this.source = '';
-        this.outline = [];
-    }
-}
-class ContourCache {
-    constructor() {
-        this.version = 1;
-        this.entries = {};
-    }
-}
-class SerializedEntry {
-    constructor() {
-        this.key = '';
-        this.source = [];
-        this.prepared = [];
-    }
-}
-let serializedEntries = [];
-let serializedJson = '';
-const encodedSources = new WeakMap();
-function contourSource(outline) {
-    let source = encodedSources.get(outline);
-    if (source === undefined) {
-        source = JSON.stringify(outline);
-        encodedSources.set(outline, source);
-    }
-    return source;
-}
-function assetKey(card) { return card.cutout ? card.cutout + ':' + card.subjectVersion : card.id; }
-/** Derived geometry is disposable. Exact source matching prevents stale shapes after edits/imports. */
-function restoreContourCache(cards, json) {
-    if (!json || json.length > 8 * 1024 * 1024)
-        return 0;
-    let cache;
-    try {
-        cache = JSON.parse(json);
-    }
-    catch (_) {
-        return 0;
-    }
-    if (cache?.version !== 1 || !cache.entries)
-        return 0;
-    let restored = 0;
-    for (const card of cards) {
-        if (!card.outline.length)
-            continue;
-        const entry = cache.entries[assetKey(card)];
-        if (!entry || entry.source !== contourSource(card.outline) || !Array.isArray(entry.outline) || entry.outline.length !== card.outline.length)
-            continue;
-        let count = 0;
-        const valid = entry.outline.every((loop) => Array.isArray(loop) && loop.length >= 3 && loop.every((p) => {
-            count++;
-            return count <= 65536 && p !== null && p !== undefined && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
-        }));
-        if (valid) {
-            compacted.set(card.outline, entry.outline);
-            restored++;
-        }
-    }
-    return restored;
-}
-exports.restoreContourCache = restoreContourCache;
-function serializeContourCache(cards) {
-    // Moving/resizing changes placement, never the immutable image contour. Avoid
-    // encoding the same potentially megabyte-sized cache after every gesture.
-    const entries = [];
-    for (const card of cards) {
-        const outline = compacted.get(card.outline);
-        if (outline === undefined || !card.outline.length)
-            continue;
-        const entry = new SerializedEntry();
-        entry.key = assetKey(card);
-        entry.source = card.outline;
-        entry.prepared = outline;
-        entries.push(entry);
-    }
-    if (entries.length === serializedEntries.length && entries.every((entry, index) => {
-        const previous = serializedEntries[index];
-        return entry.key === previous.key && entry.source === previous.source && entry.prepared === previous.prepared;
-    }))
-        return serializedJson;
-    const cache = new ContourCache();
-    for (const item of entries) {
-        const entry = new CachedContour();
-        entry.source = contourSource(item.source);
-        entry.outline = item.prepared;
-        cache.entries[item.key] = entry;
-    }
-    const json = entries.length === 0 ? '' : JSON.stringify(cache);
-    serializedEntries = entries;
-    serializedJson = json.length <= 8 * 1024 * 1024 ? json : '';
-    return serializedJson;
-}
-exports.serializeContourCache = serializeContourCache;
-/** Worker adapter primes this pure registry without platform dependencies. */
-function hasPreparedContour(outline) { return compacted.has(outline); }
-exports.hasPreparedContour = hasPreparedContour;
-function storePreparedContour(outline, prepared) { compacted.set(outline, prepared); }
-exports.storePreparedContour = storePreparedContour;
-
-},
-"ContourGeometry":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.compactContours = exports.compactLoop = void 0;
-function distanceSquared(p, a, b) {
-    const dx = b.x - a.x, dy = b.y - a.y, n = dx * dx + dy * dy;
-    const t = n === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / n));
-    return (p.x - a.x - t * dx) ** 2 + (p.y - a.y - t * dy) ** 2;
-}
-function area(points) {
-    let sum = 0;
-    for (let i = 0; i < points.length; i++) {
-        const a = points[i], b = points[(i + 1) % points.length];
-        sum += a.x * b.y - b.x * a.y;
-    }
-    return sum / 2;
-}
-function orient(a, b, c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
-function crosses(a, b, c, d) {
-    if (Math.max(a.x, b.x) < Math.min(c.x, d.x) || Math.max(c.x, d.x) < Math.min(a.x, b.x) ||
-        Math.max(a.y, b.y) < Math.min(c.y, d.y) || Math.max(c.y, d.y) < Math.min(a.y, b.y))
-        return false;
-    return orient(a, b, c) * orient(a, b, d) < -1e-18 && orient(c, d, a) * orient(c, d, b) < -1e-18;
-}
-function simple(points) {
-    for (let i = 0; i < points.length; i++)
-        for (let j = i + 2; j < points.length; j++) {
-            if (i === 0 && j === points.length - 1)
-                continue;
-            if (crosses(points[i], points[(i + 1) % points.length], points[j], points[(j + 1) % points.length]))
-                return false;
-        }
-    return true;
-}
-/** Closed Douglas-Peucker with a hard maximum deviation, original vertices and preserved winding. */
-function compactLoop(loop, tolerance = .00035) {
-    if (loop.length < 5)
-        return loop;
-    let opposite = 1, far = 0;
-    for (let i = 1; i < loop.length; i++) {
-        const d = (loop[i].x - loop[0].x) ** 2 + (loop[i].y - loop[0].y) ** 2;
-        if (d > far) {
-            far = d;
-            opposite = i;
-        }
-    }
-    const points = loop.concat([loop[0]]), keep = new Uint8Array(points.length);
-    keep[0] = 1;
-    keep[opposite] = 1;
-    keep[loop.length] = 1;
-    // Pin deliberate corners and the paired endpoints of narrow U-turns.
-    for (let i = 0; i < loop.length; i++) {
-        const a = loop[(i + loop.length - 1) % loop.length], p = loop[i], b = loop[(i + 1) % loop.length], c = loop[(i + 2) % loop.length];
-        const ux = p.x - a.x, uy = p.y - a.y, vx = b.x - p.x, vy = b.y - p.y, wx = c.x - b.x, wy = c.y - b.y;
-        const u = Math.hypot(ux, uy), v = Math.hypot(vx, vy), w = Math.hypot(wx, wy);
-        if (u > tolerance * 4 && v > tolerance * 4 && Math.abs(ux * vy - uy * vx) > u * v * .2)
-            keep[i] = 1;
-        if (v < tolerance * 2 && u > tolerance * 4 && w > tolerance * 4 && ux * wx + uy * wy < -.8 * u * w) {
-            keep[i] = 1;
-            keep[(i + 1) % loop.length] = 1;
-        }
-    }
-    const stack = [];
-    let previous = 0;
-    for (let i = 1; i < keep.length; i++)
-        if (keep[i]) {
-            stack.push(previous, i);
-            previous = i;
-        }
-    const limit = tolerance * tolerance;
-    while (stack.length > 0) {
-        const end = stack.pop(), start = stack.pop();
-        let index = -1, maximum = limit;
-        for (let i = start + 1; i < end; i++) {
-            const d = distanceSquared(points[i], points[start], points[end]);
-            if (d > maximum) {
-                maximum = d;
-                index = i;
-            }
-        }
-        if (index >= 0) {
-            keep[index] = 1;
-            stack.push(start, index, index, end);
-        }
-    }
-    const result = loop.filter((_, i) => keep[i] === 1), before = area(loop), after = area(result);
-    if (result.length < 3 || before * after <= 0 || Math.abs(after - before) > Math.abs(before) * .005 || !simple(result)) {
-        return tolerance > .00005 ? compactLoop(loop, tolerance / 2) : loop;
-    }
-    return result;
-}
-exports.compactLoop = compactLoop;
-function contains(loop, p) {
-    let inside = false;
-    for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
-        const a = loop[i], b = loop[j];
-        if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)
-            inside = !inside;
-    }
-    return inside;
-}
-function compactContours(loops, tolerance = .00035) {
-    const result = loops.map((loop) => compactLoop(loop, tolerance));
-    // Never merge/cross separate parts or hole boundaries.
-    for (let i = 0; i < result.length; i++)
-        for (let j = i + 1; j < result.length; j++) {
-            if (contains(loops[i], loops[j][0]) !== contains(result[i], result[j][0]) || contains(loops[j], loops[i][0]) !== contains(result[j], result[i][0]))
-                return loops;
-            for (let a = 0; a < result[i].length; a++)
-                for (let b = 0; b < result[j].length; b++) {
-                    if (crosses(result[i][a], result[i][(a + 1) % result[i].length], result[j][b], result[j][(b + 1) % result[j].length]))
-                        return loops;
-                }
-        }
-    return result.every((loop, i) => loop === loops[i]) ? loops : result;
-}
-exports.compactContours = compactContours;
-
-},
-"BatteryPresentation":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.batteryPaperArcMask = exports.batteryPaperMask = exports.batteryArcLabel = exports.BatteryArcGlyph = exports.batteryRingPath = exports.batteryTint = exports.batteryStatus = exports.batteryLevel = void 0;
-function batteryLevel(cap) {
-    const n = cap.percent;
-    return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n) : -1;
-}
-exports.batteryLevel = batteryLevel;
-function batteryStatus(cap) {
-    if (batteryLevel(cap) < 0)
-        return '等待电量';
-    if (cap.refreshState === 'failed')
-        return '上次读数';
-    if (cap.chargeState === 'full')
-        return '已充满';
-    if (cap.charging)
-        return '充电中';
-    return batteryLevel(cap) <= 20 ? '电量偏低' : '本机电量';
-}
-exports.batteryStatus = batteryStatus;
-function batteryTint(cap, ink) {
-    if (cap.refreshState === 'failed' || batteryLevel(cap) < 0)
-        return ink;
-    if (cap.charging || cap.chargeState === 'full')
-        return '#3B8868';
-    return batteryLevel(cap) <= 20 ? '#C8443D' : ink;
-}
-exports.batteryTint = batteryTint;
-/** A 288° arc leaves the bottom fifth open. Native Path commands use physical pixels; callers convert their vp diameter. */
-function batteryRingPath(diameter, percent = 100) {
-    if (!Number.isFinite(diameter) || diameter <= 0 || !Number.isFinite(percent) || percent <= 0)
-        return '';
-    const center = diameter / 2, radius = diameter * .44, start = 126 * Math.PI / 180;
-    const sweep = 288 * Math.min(100, percent) / 100, end = start + sweep * Math.PI / 180;
-    const x = center + radius * Math.cos(start), y = center + radius * Math.sin(start);
-    return 'M ' + x.toFixed(3) + ' ' + y.toFixed(3) + ' A ' + radius.toFixed(3) + ' ' + radius.toFixed(3) + ' 0 ' + (sweep > 180 ? '1' : '0') + ' 1 ' + (center + radius * Math.cos(end)).toFixed(3) + ' ' + (center + radius * Math.sin(end)).toFixed(3);
-}
-exports.batteryRingPath = batteryRingPath;
-class BatteryArcGlyph {
-    constructor() {
-        this.character = '';
-        this.x = 0;
-        this.y = 0;
-        this.angle = 0;
-    }
-}
-exports.BatteryArcGlyph = BatteryArcGlyph;
-/** Read left to right through the bottom gap, with each glyph tangent to the same circle. */
-function batteryArcLabel(diameter, label, font) {
-    const radius = diameter * .44, advance = font * .62, step = advance / radius;
-    return Array.from(label).map((character, index) => {
-        const point = new BatteryArcGlyph(), offset = (index - (label.length - 1) / 2) * step;
-        point.character = character;
-        point.x = diameter * .5 + radius * Math.sin(offset);
-        point.y = diameter * .5 + radius * Math.cos(offset);
-        point.angle = -offset * 180 / Math.PI;
-        return point;
-    });
-}
-exports.batteryArcLabel = batteryArcLabel;
-/** Opposite winding clips a true annulus; its centre reveals the photograph. */
-function batteryPaperMask(diameter, innerRadius) {
-    if (!Number.isFinite(diameter) || diameter <= 0 || !Number.isFinite(innerRadius))
-        return '';
-    const r = diameter / 2, c = r, inner = Math.max(0, Math.min(r, innerRadius));
-    return 'M ' + (c + r) + ' ' + c + ' A ' + r + ' ' + r + ' 0 1 1 ' + (c - r) + ' ' + c + ' A ' + r + ' ' + r + ' 0 1 1 ' + (c + r) + ' ' + c + ' Z M ' + (c + inner) + ' ' + c + ' A ' + inner + ' ' + inner + ' 0 1 0 ' + (c - inner) + ' ' + c + ' A ' + inner + ' ' + inner + ' 0 1 0 ' + (c + inner) + ' ' + c + ' Z';
-}
-exports.batteryPaperMask = batteryPaperMask;
-/** A rounded annular segment: thin behind the dial, wider only under the numeric gap. */
-function batteryPaperArcMask(diameter, innerRadius, startDegrees, sweepDegrees) {
-    if (!Number.isFinite(diameter) || diameter <= 0 || !Number.isFinite(innerRadius) || !Number.isFinite(startDegrees) || !Number.isFinite(sweepDegrees) || sweepDegrees <= 0)
-        return '';
-    if (sweepDegrees >= 360)
-        return batteryPaperMask(diameter, innerRadius);
-    const r = diameter / 2, c = r, inner = Math.max(0, Math.min(r, innerRadius)), cap = (r - inner) / 2, start = startDegrees * Math.PI / 180, end = (startDegrees + sweepDegrees) * Math.PI / 180;
-    const x0 = c + r * Math.cos(start), y0 = c + r * Math.sin(start), x1 = c + r * Math.cos(end), y1 = c + r * Math.sin(end), xi1 = c + inner * Math.cos(end), yi1 = c + inner * Math.sin(end), xi0 = c + inner * Math.cos(start), yi0 = c + inner * Math.sin(start), large = sweepDegrees > 180 ? 1 : 0;
-    return 'M ' + x0 + ' ' + y0 + ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + x1 + ' ' + y1 + ' A ' + cap + ' ' + cap + ' 0 0 1 ' + xi1 + ' ' + yi1 + ' A ' + inner + ' ' + inner + ' 0 ' + large + ' 0 ' + xi0 + ' ' + yi0 + ' A ' + cap + ' ' + cap + ' 0 0 1 ' + x0 + ' ' + y0 + ' Z';
-}
-exports.batteryPaperArcMask = batteryPaperArcMask;
-
-},
 "MicaMaterialStudy":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -7651,88 +8405,6 @@ function editorVisualChoices(source, mode) {
 exports.editorVisualChoices = editorVisualChoices;
 
 },
-"CardViewSnapshot":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.cardRenderSnapshot = exports.cardStorageShell = exports.cardViewSnapshot = void 0;
-const CardTemplate_1 = require("./CardTemplate");
-const ContourRegistry_1 = require("./ContourRegistry");
-const CardSchema_1 = require("./CardSchema");
-/** Contours are immutable after extraction. Keep them shared while editable values are snapshots. */
-function cardViewSnapshot(source) { return snapshotCard(source, true); }
-exports.cardViewSnapshot = cardViewSnapshot;
-/** Synchronously serialize this shell; its nested references must never escape into UI or undo. */
-function cardStorageShell(source) { return snapshotCard(source, false); }
-exports.cardStorageShell = cardStorageShell;
-function snapshotCard(source, detached) {
-    const copy = new CardSchema_1.FridgeCard();
-    if (source.memento !== undefined)
-        copy.memento = source.memento;
-    copy.reliefSrc = detached ? source.reliefSrc : '';
-    copy.subjectDepth = source.subjectDepth;
-    copy.depthCapabilityFront = source.depthCapabilityFront;
-    copy.depthGroup = source.depthGroup;
-    copy.depthPass = detached ? source.depthPass : '';
-    copy.depthOwnerId = detached ? source.depthOwnerId : '';
-    if (source.template !== undefined)
-        copy.template = (0, CardTemplate_1.copyCardTemplate)(source.template);
-    copy.id = source.id;
-    copy.hidden = source.hidden === true;
-    copy.groupId = source.groupId;
-    copy.x = source.x;
-    copy.y = source.y;
-    copy.w = source.w;
-    copy.h = source.h;
-    copy.rot = source.rot;
-    copy.z = source.z;
-    copy.shape = source.shape;
-    copy.frame = source.frame;
-    copy.material = source.material;
-    copy.paper = source.paper;
-    copy.ink = source.ink;
-    copy.subjectPhoto = source.subjectPhoto;
-    copy.subjectBorder = true;
-    copy.subjectAspect = source.subjectAspect;
-    copy.subjectInk = source.subjectInk;
-    copy.subjectVersion = source.subjectVersion;
-    copy.cutout = source.cutout;
-    copy.inDoor = source.inDoor;
-    copy.outline = (0, ContourRegistry_1.cardOutline)(source);
-    copy.renderContourKey = '';
-    copy.capability = !detached || source.capability === null ? source.capability : JSON.parse(JSON.stringify(source.capability));
-    copy.capBox = detached ? JSON.parse(JSON.stringify(source.capBox)) : source.capBox;
-    copy.capFree = source.capFree;
-    copy.elements = detached ? source.elements.map((element) => JSON.parse(JSON.stringify(element))) : source.elements;
-    return copy;
-}
-const renderSnapshots = new Map();
-const renderSignatures = new Map();
-/** A lightweight render parameter. Storage and undo snapshots retain their original contours. */
-function cardRenderSnapshot(source, prepared = false) {
-    const contourKey = (0, ContourRegistry_1.registerRenderContour)(source, prepared);
-    // Compare mutable values before cloning. Reopening/committing one card should
-    // not deep-copy every unchanged capability, course list and background layer.
-    const signature = JSON.stringify([source.id, source.hidden, source.groupId, source.x, source.y, source.w, source.h, source.rot, source.z,
-        source.template, source.subjectDepth, source.depthCapabilityFront, source.depthGroup, source.depthPass, source.depthOwnerId, source.shape, source.frame, source.material, source.paper, source.ink, source.subjectPhoto, source.subjectAspect,
-        source.subjectInk, source.subjectVersion, source.cutout, source.reliefSrc, source.inDoor, contourKey, source.capability, source.capBox, source.capFree, source.elements]);
-    const previous = renderSnapshots.get(source.id);
-    if (previous !== undefined && renderSignatures.get(source.id) === signature)
-        return previous;
-    const copy = cardViewSnapshot(source);
-    copy.renderContourKey = contourKey;
-    copy.outline = [];
-    if (!renderSnapshots.has(source.id) && renderSnapshots.size >= 128) {
-        const oldest = renderSnapshots.keys().next().value;
-        renderSnapshots.delete(oldest);
-        renderSignatures.delete(oldest);
-    }
-    renderSignatures.set(source.id, signature);
-    renderSnapshots.set(source.id, copy);
-    return copy;
-}
-exports.cardRenderSnapshot = cardRenderSnapshot;
-
-},
 "CanvasRotation":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -8051,6 +8723,7 @@ function projectScheduledScene(base, current, target = null) {
     state.canvasAspect = base.canvasAspect;
     state.canvasDimension = base.canvasDimension;
     state.maxZ = base.maxZ;
+    state.pet = base.pet;
     state.cards = base.cards.map(CardViewSnapshot_1.cardViewSnapshot);
     if (rule.centralOnly && target) {
         state.cards.push((0, CardViewSnapshot_1.cardViewSnapshot)(target.cards[0]));
@@ -8125,6 +8798,7 @@ async function resolveScheduledScene(base, now, loadTarget) {
     policy.canvasAspect = normal.canvasAspect;
     policy.canvasDimension = normal.canvasDimension;
     policy.maxZ = normal.maxZ;
+    policy.pet = normal.pet;
     policy.sceneLayouts = normal.sceneLayouts;
     policy.sceneRules = rules;
     policy.canvasRotation = base.canvasRotation;
@@ -8240,6 +8914,7 @@ function scenePolicyShell(base) {
     next.door = base.door;
     next.maxZ = base.maxZ;
     next.cards = base.cards;
+    next.pet = base.pet;
     next.sceneRules = base.sceneRules;
     next.sceneLayouts = base.sceneLayouts;
     next.sceneBaseLayoutId = base.sceneBaseLayoutId;
@@ -8346,4 +9021,4 @@ exports.creationDimension = creationDimension;
 function creationAspect(dimension) { return dimension === '2*4' ? 2 : 1; }
 exports.creationAspect = creationAspect;
 
-}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"e500361ea4e6aaf55234935e0b9b9eda8b02b7f9d7e5eb6ad74057e69091d41e"};})(globalThis);
+}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"e69e29ab50152ad25d5ac5799d54e33cfe73469034882311dbf394447d56429b"};})(globalThis);

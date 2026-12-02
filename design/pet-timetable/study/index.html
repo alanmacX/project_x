@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小贴课表 · 少线条版</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eeede8;color:#242b29;font:500 15px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC",sans-serif}main{max-width:885px;padding:27px 18px 32px;margin:auto}h1{margin:0 0 15px;font-size:24px;letter-spacing:-.04em}h2{margin:0 0 9px;font-size:15px}fieldset{border:0;margin:0;padding:0;display:flex;gap:5px;flex-wrap:wrap}legend{font-size:13px;margin-bottom:5px}button{font:inherit;font-size:13px;color:#29332f;cursor:pointer;background:transparent;border:1px solid #a4a9a2;border-radius:5px;padding:4px 8px;min-height:36px}button[aria-pressed=true]{background:#29332f;color:white;border-color:#29332f}button:focus-visible{outline:2px solid #3c5eaa;outline-offset:2px}.swatch{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:50%;background:var(--tone);border:1px solid #454a43;vertical-align:baseline}button[aria-pressed=true] .swatch{border-color:#fff5}.controls{display:flex;flex-wrap:wrap;gap:10px 18px;margin-bottom:19px}.board{display:flex;gap:20px;flex-wrap:wrap}.sample{min-width:0}.shell{width:288px;height:288px;border-radius:22px;overflow:hidden;color:var(--ink);background:var(--paper);position:relative;isolation:isolate}.shell[data-tone=pine]{--paper:#f4f5df;--ink:#273528;--soft:#495d49;--rule:#a1ad92;--block:#dce8b9;--strong:#385638;--pop:#e9ab60}.shell[data-tone=paper]{--paper:#fcf0dd;--ink:#3f2c22;--soft:#694b36;--rule:#b9a088;--block:#efd3a6;--strong:#88462e;--pop:#edab76}.shell[data-tone=blue]{--paper:#eaf2fb;--ink:#213b58;--soft:#436585;--rule:#94a9be;--block:#c9dff1;--strong:#284e77;--pop:#f5c979}.shell[data-tone=plum]{--paper:#f8edf1;--ink:#432c43;--soft:#67465f;--rule:#b69aac;--block:#ebcedd;--strong:#78416a;--pop:#e9a193}
+.date{position:absolute;top:13px;left:16px;right:16px;display:flex;justify-content:space-between;color:var(--strong);font-size:13px;font-weight:680}.num{font-variant-numeric:tabular-nums;letter-spacing:.01em}
+summary{cursor:pointer;margin:4px 0 9px;color:#49554a;font-size:13px}
+.roll .date{left:91px;color:var(--soft);font-size:12px}.roll.wide .date{left:96px}
+.roll .rows{position:absolute;z-index:1;left:91px;right:15px;top:40px;bottom:16px;display:flex;flex-direction:column;gap:3px}
+.roll .lesson{min-height:45px;flex:1;display:flex;flex-direction:column;justify-content:center}
+.lesson small,.desk small{font-size:12px;color:var(--soft)}
+.lesson b{font-weight:680;font-size:15px;line-height:1.18;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lesson.past b{color:var(--soft)}
+.roll .lesson.selected{min-height:74px}
+.lesson.selected b{font-weight:760;font-size:24px;letter-spacing:-.045em}
+.lesson.selected .room{margin-top:2px}
+.roll .gap{position:relative;display:flex;align-items:center;min-height:30px;color:var(--strong);font-size:13px;font-weight:700}
+.roll .timer{font-size:11px;color:var(--strong);font-weight:730}
+.roll .field{position:absolute;inset:0 0 auto 16px;background:var(--block);border-radius:42px 0 0 42px;pointer-events:none}
+.roll .pet{position:absolute;z-index:2;left:1px;width:90px;height:92px;object-fit:contain;transform:translateY(-50%);pointer-events:none}
+.roll .pet.rest{left:6px;width:79px;height:79px}
+.roll[data-phase=empty] .rows{top:0;bottom:0;justify-content:center;left:132px}
+.roll[data-phase=empty] .gap{font-size:19px;color:var(--ink)}
+.roll[data-phase=empty] .pet{left:20px;width:106px;height:108px}
+.desk .sign{position:absolute;top:45px;left:17px;right:17px;min-height:109px;padding:9px 14px 12px;background:var(--block);border-radius:8px 8px 8px 8px;color:var(--ink)}.desk .sign:after{content:"";position:absolute;left:36px;bottom:-11px;width:20px;height:12px;background:var(--block);clip-path:polygon(0 0,100% 0,22% 100%)}.desk .sign .class-title{font-weight:750;font-size:24px;line-height:1.1;letter-spacing:-.045em;margin:3px 0 4px;overflow-wrap:anywhere}.desk .status{color:var(--strong);font-size:13px;font-weight:760}.desk .pet{position:absolute;left:22px;bottom:32px;width:112px;height:113px;object-fit:contain}.desk .edge{position:absolute;left:0;right:0;bottom:29px;height:13px;border-top:2px solid var(--rule);background:var(--block)}.desk .next{position:absolute;right:14px;width:130px;bottom:51px;padding-top:4px;border-top:1px solid var(--rule);font-weight:630;font-size:13px}.desk .next span{display:block;color:var(--soft);font-size:12px}
+.shell.wide{width:336px;max-width:100%;height:168px;border-radius:16px}.roll.wide .rows{top:33px;bottom:9px;left:96px;right:13px;gap:2px}
+.roll.wide .lesson{min-height:30px}
+.roll.wide .lesson small{font-size:11px}
+.roll.wide .lesson.selected{min-height:64px}
+.roll.wide .lesson.selected b{font-size:20px}
+.roll.wide .lesson:not(.selected) b{font-size:14px}
+.roll.wide .gap{min-height:24px}
+.roll.wide .pet{left:7px;width:85px;height:70px}
+.roll.wide .pet.rest{width:72px;height:69px}
+.roll.wide .field{left:24px;border-radius:34px 0 0 34px}
+.roll.wide[data-phase=empty] .rows{left:125px}
+.roll.wide[data-phase=empty] .pet{left:17px;width:96px;height:93px}
+.desk.wide .sign{top:36px;left:15px;right:120px;min-height:0;padding:6px 9px 5px}.desk.wide .sign:after{left:auto;right:-10px;top:26px;width:11px;height:17px;clip-path:polygon(0 0,100% 65%,0 100%)}.desk.wide .sign .class-title{font-size:22px}.desk.wide .pet{height:109px;width:100px;left:auto;right:11px;bottom:16px}.desk.wide .edge{bottom:13px;height:8px}.desk.wide .next{left:16px;right:auto;bottom:24px;width:182px}.desk.wide .next span{display:inline;margin-right:5px}
+@media(max-width:420px){main{padding:18px 12px 24px}.board{gap:16px}.sample{max-width:100%}}
+</style>
+<main>
+<h1>小贴课表</h1>
+<div class="controls">
+<fieldset data-control="moment"><legend>模拟时段</legend><button data-value="528">课前</button><button data-value="627" aria-pressed="true">课间</button><button data-value="662">上课</button><button data-value="1031">放学</button><button data-value="0">无课</button></fieldset>
+<fieldset data-control="tone"><legend>配色</legend><button data-value="pine" style="--tone:#dce8b9" aria-pressed="true"><i class="swatch"></i>松墨</button><button data-value="paper" style="--tone:#efd3a6"><i class="swatch"></i>暖纸</button><button data-value="blue" style="--tone:#c9dff1"><i class="swatch"></i>暮蓝</button><button data-value="plum" style="--tone:#ebcedd"><i class="swatch"></i>深梅</button></fieldset>
+<fieldset data-control="size"><legend>尺寸</legend><button data-value="square" aria-pressed="true">方形</button><button data-value="wide">横版</button></fieldset>
+</div>
+<div class="board">
+<section class="sample"><div id="roll" class="shell roll" aria-label="小贴课表"></div></section>
+<details class="sample"><summary>对照：随堂便条</summary><div id="desk" class="shell desk" aria-label="便条版"></div></details>
+</div>
+</main>
+<script>
+const lessons=[
+ ['信息设计','设计楼 B204',540,615],
+ ['字体设计','设计楼 B107',635,710],
+ ['设计研究','图书馆 402',820,915],
+ ['动态图形','设计楼 A306',940,1025]
+];
+const tomorrow=['交互原型','设计楼 B204',570,645];
+const picture={rest:'rest.webp',class:'peek.webp',done:'cheer.webp'};
+const state={moment:'627',tone:'pine',size:'square'};
+const stamp=(t)=>[Math.floor(t/60),t%60].map(n=>String(n).padStart(2,'0')).join(':');
+const derive=(t)=>{
+ if(!t)return {phase:'empty',title:'今天无课',day:'周六 12/5',clock:621,list:[]};
+ const clock=t;
+ const active=lessons.findIndex(l=>l[2]<=clock&&clock<l[3]);
+ const next=lessons.findIndex(l=>clock<l[2]);
+ const phase=active>=0?'class':next===0?'before':next>=0?'break':'done';
+ const focus=active>=0?active:next>=0?next:lessons.length-1;
+ const current=lessons[focus];
+ const note={class:'还有 '+(current[3]-clock)+' 分钟下课',before:(current[2]-clock)+' 分钟后上课',break:'课间还剩 '+(current[2]-clock)+' 分钟',done:'放学啦'}[phase];
+ const upcoming=phase==='done'?tomorrow:lessons[focus+1];
+ return {phase,focus,note,upcoming,day:'周二 12/1',clock,list:lessons,current};
+};
+const mark=(letter,cls,txt)=>{const n=document.createElement(letter);if(cls)n.className=cls;if(txt)n.textContent=txt;return n};
+function pet(phase){const n=mark('img','pet');n.src=picture[phase]??picture.rest;n.alt='';return n;}
+function header(shell,d){const a=mark('div','date');a.append(mark('span','',d.day),mark('time','num',stamp(d.clock)));shell.replaceChildren(a);}
+function roll(shell,d){
+ const priorPhase=shell.dataset.phase;
+ const previous=shell.querySelector('.pet')?.offsetTop;
+ header(shell,d);
+ shell.dataset.phase=d.phase;
+ const field=mark('div','field');field.setAttribute('aria-hidden','true');
+ const rows=mark('div','rows');shell.append(field,rows);
+ const actor=pet(d.phase);
+ const tile=(l,i,chosen)=>{
+   const row=mark('div','lesson'+(chosen?' selected':'')+(i<d.focus||d.phase==='done'?' past':''));
+   const end=chosen?'–'+stamp(l[3]):'';
+   const content=mark('b','',l[0]);
+   const period=mark('small','num',stamp(l[2])+end);
+   if(chosen&&d.phase==='class'){
+     row.classList.add('live');const status=mark('span','timer',d.note);
+     row.append(status,content,mark('small','room',l[1]+'　'+period.textContent));
+   }else{
+     row.append(period,content);
+     if(chosen)row.append(mark('small','room',l[1]));
+   }
+   return row;
+ };
+ let anchor;
+ if(d.phase==='empty'||d.phase==='done'){
+   const done=d.phase==='done';
+   if(done && state.size!=='wide') rows.append(tile(lessons[d.focus],d.focus,false));
+   anchor=mark('div','gap');anchor.append(mark('strong','',done?d.note:d.title));rows.append(anchor);
+   if(done){const next=tile(d.upcoming,d.focus+1,true);next.classList.remove('past');next.firstChild.textContent='明天 '+stamp(d.upcoming[2]);rows.append(next);}
+   actor.classList.add('rest');
+ }else{
+   if(d.focus>0 && !(state.size==='wide' && d.phase==='class' && d.upcoming))rows.append(tile(lessons[d.focus-1],d.focus-1,false));
+   if(d.phase!=='class'){
+     anchor=mark('div','gap');anchor.append(mark('strong','',d.note));rows.append(anchor);
+   }
+   const row=tile(d.current,d.focus,true);rows.append(row);
+   if(d.phase==='class')anchor=row;
+   if(d.upcoming && (state.size!=='wide'||d.focus===0||d.phase==='class'))rows.append(tile(d.upcoming,d.focus+1,false));
+ }
+ shell.append(actor);
+ const center=anchor.offsetTop+rows.offsetTop+anchor.offsetHeight/2;
+ const selected=rows.querySelector('.selected')??anchor;
+ const isWide=shell.classList.contains('wide');
+ const top=Math.min(anchor.offsetTop,selected.offsetTop)+rows.offsetTop;
+ const bottom=selected.offsetTop+rows.offsetTop+selected.offsetHeight;
+ const minBand=d.phase==='empty'?(isWide?76:97):0;
+ const fieldTop=minBand ? center-minBand/2 : top;
+ field.style.top=fieldTop+'px';
+ field.style.height=Math.max(minBand,bottom-fieldTop)+'px';
+ actor.style.top=center+'px';
+ if(priorPhase!==d.phase && previous!==undefined && Math.abs(previous-center)>3 && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+   actor.animate([{transform:'translateY(calc(-50% + '+(previous-center)+'px))'},{transform:'translateY(-50%)'}],{duration:220,easing:'cubic-bezier(.2,.68,.28,1)'});
+ }
+}
+function desk(shell,d){
+ header(shell,d);
+ const sign=mark('div','sign');
+ if(d.phase==='empty')sign.append(mark('div','class-title',d.title));
+ else if(d.phase==='done')sign.append(mark('div','class-title',d.note));
+ else sign.append(mark('div','status',d.note),mark('div','class-title',d.current[0]),mark('small','num',stamp(d.current[2])+'–'+stamp(d.current[3])+'  '+d.current[1]));
+ const edge=mark('div','edge');
+ shell.append(sign,edge,pet(d.phase));
+ if(d.upcoming){const next=mark('div','next');next.append(mark('span','num',(d.phase==='done'?'明早 ':'下一节 ')+stamp(d.upcoming[2])),document.createTextNode(d.upcoming[0]));shell.append(next);}
+}
+function draw(){
+ const d=derive(Number(state.moment));
+ for(const shell of document.querySelectorAll('.shell')){shell.dataset.tone=state.tone;shell.classList.toggle('wide',state.size==='wide');}
+ roll(document.querySelector('#roll'),d);desk(document.querySelector('#desk'),d);
+}
+for(const field of document.querySelectorAll('fieldset')) for(const b of field.querySelectorAll('button')) {
+ b.setAttribute('aria-pressed',String(b.dataset.value===state[field.dataset.control]));
+ b.addEventListener('click',()=>{state[field.dataset.control]=b.dataset.value;
+  for(const other of field.querySelectorAll('button'))other.setAttribute('aria-pressed',String(other===b));
+  draw();
+ });
+}
+window.addEventListener('resize',draw);draw();
+</script>
+</html>

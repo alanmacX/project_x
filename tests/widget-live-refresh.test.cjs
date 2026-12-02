@@ -14,7 +14,23 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
  card.hidden=true;assert.equal(widgetBoundary(state,now),Infinity,'hidden data does not spend refresh quota');card.hidden=false;
  card.capability={k:'agenda',agendaSource:'system',attemptedAt:now};assert.equal(widgetBoundary(state,now),now+15*60000);assert.equal(refreshMinutes(state,now),15);
  for(const k of ['date','calendar','lunar','countdown','anniversary']){card.capability={k};assert.equal(widgetBoundary(state,now),new Date('2026-10-22T00:00:00').getTime());}
- const {capabilityRenderTick}=load('CapabilityClock');for(const k of ['clock','worldclock','timetable','agenda','dayprogress','yearprogress']){assert.equal(capabilityRenderTick({k},now),now);assert.equal(capabilityRenderTick({k},now+60000),now+60000);}
+ const {cardCapabilityRenderTick,capabilityRenderTick}=load('CapabilityClock');for(const k of ['clock','worldclock','timetable','agenda','dayprogress','yearprogress']){assert.equal(capabilityRenderTick({k},now),now);assert.equal(capabilityRenderTick({k},now+60000),now+60000);}
+ card.capability={k:'countdown'};
+ card.template={sources:[{k:'timetable'},{k:'battery'}]};
+ assert.equal(widgetBoundary(state,now),now+5*60000,'auxiliary batteries request the same deadline as primary ones');
+ assert.equal(cardCapabilityRenderTick(card,now),now,'a secondary timetable uses wall time, not the primary midnight key');
+ assert.equal(cardCapabilityRenderTick(card,now+60000),now+60000);
+ card.template={sources:[{k:'calendar'},{k:'battery'}]};
+ assert.equal(cardCapabilityRenderTick(card,now),cardCapabilityRenderTick(card,now+60000),'day-only combinations do not redraw every minute');
+ card.hidden=true;assert.equal(cardCapabilityRenderTick(card,now),0);
+ const library=load('CanvasLibrary'),scenes=load('SceneSchedule');
+ const catalog=new library.CanvasCatalog();
+ state.pet={enabled:true,x:.3,y:.6,scale:.26};
+ const plain=await scenes.resolveScheduledScene(library.withScenePolicy(state,catalog),now,async()=>null);
+ assert.deepEqual(plain.state.pet,state.pet,'the runtime shell must not drop a saved canvas companion');
+ const rule={id:'focus',kind:'focus',targetId:card.id,name:'课程'};
+ const active={rule,token:'1'};
+ assert.deepEqual(scenes.projectScheduledScene(library.withScenePolicy(state,catalog),active).state.pet,state.pet,'focus scenes retain the base canvas companion');
  const entry=fs.readFileSync(path.join(root,'entryability/EntryAbility.ets'),'utf8'),refresh=entry.slice(entry.indexOf('  private refreshBackgroundWidgets():'),entry.indexOf('  private launchPage:'));
  const bg=entry.slice(entry.indexOf('  onBackground():'),entry.lastIndexOf('\n}')),storage=new Map(),deliveries=[];let callback,invalidations=0,hold=null;
  const service={invalidateCapabilityRead:()=>invalidations++},widgets={refreshStoredWidgets:async context=>{deliveries.push(context);if(hold)await hold;}};

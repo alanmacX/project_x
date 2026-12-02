@@ -1,10 +1,13 @@
+import { petTimetableColors, petTimetableScene } from './PetTimetableScene';
+import { petPortraitTint } from './PetStagePalette';
 import { portraitPhotoFrame, photoClockLayout, photoClockDepthAllowed } from './TemplatePhotoComposition';
 import { compositionDefinition, compositionOwner, compositionColors } from './CompositionCatalog';
 import { templatePhotoBox, templateSubjectBox } from './TemplatePhotoGeometry';
 import { validDay } from './HolidayCalendar';
 import { activeAlbum, albumLibrary } from './AlbumRotation';
 import { FridgeCard, CapBlock, CanvasElement } from './CardSchema';
-import { ADAPTIVE_ALBUM_IDS } from './CardTemplate';
+import { ADAPTIVE_ALBUM_IDS, isPetTemplate } from './CardTemplate';
+import { petBatteryFace, petCountdownPerformance, petPoseSource, petDuetOffset } from './PetTemplatePerformance';
 import { deriveAlbumScheme } from './AlbumAdaptiveColor';
 import { calendarCells, progressOf, daysLeftOf } from './CapabilityCalendar';
 import { clockOffset, clockCity, lunarReading } from './TimeCapabilities';
@@ -12,11 +15,14 @@ import { agendaItems, timeText, semesterWeek, courseInstances } from './Capabili
 import { weekLessons } from './TimetableLayout';
 import { TemplateMark, TemplateScene } from './TemplateSceneTypes';
 import { drawAppleWatchHands, drawNumeralsDuoPair, drawTactileTurntable } from './TemplateHorology';
+import { batteryLevel, batteryStatus, batteryTint, batteryRibbonPath, BATTERY_RING_START, BATTERY_RING_SWEEP } from './BatteryPresentation';
+import { petBatteryDial, petTemplatePortraitBox } from './TemplateActions';
 import { compositionScene } from './CompositionScene';
 export { TemplateMark, TemplateScene } from './TemplateSceneTypes';
 
 export function templateColors(card: FridgeCard): string[] {
     const id = card.template?.id ?? '', p = card.template?.palette ?? '';
+    if (id === 'pet-timetable') return petTimetableColors(p);
     const face = compositionDefinition(id) ?? compositionOwner(id);
     if (face) return compositionColors(face.id, p);
 
@@ -34,10 +40,10 @@ export function templateColors(card: FridgeCard): string[] {
     }
 
     if (id === 'clock-flux') {
-        if (p === 'cream') return ['#130B0A', '#FF4824', '#FFFFFF'];
-        if (p === 'cobalt') return ['#0B0E0A', '#C4FF2E', '#0B0E0A'];
-        if (p === 'ink') return ['#11100B', '#FACC15', '#11100B'];
-        return ['#0A0D14', '#2E5BFF', '#FFFFFF'];
+        if (p === 'cream') return ['#F4EADC', '#8B3D30', '#FFF5E5'];
+        if (p === 'cobalt') return ['#101E39', '#A6BDFF', '#17244A'];
+        if (p === 'ink') return ['#141A19', '#D4E6A8', '#252E21'];
+        return ['#142224', '#C4DCCF', '#263F36'];
     }
     if (id === 'date-vignelli') {
         if (p === 'cream') return ['#F6F5F0', '#111318', '#111318'];
@@ -133,6 +139,7 @@ export function templateColors(card: FridgeCard): string[] {
         return ['#AB3F32', '#F6E7D3', '#F6E7D3'];
     if (['portrait', 'anniversary-photo', 'date-strip'].includes(id))
         return ['#C9D3B9', '#283D2C', '#52734A'];
+    if (isPetTemplate(id)) return ['#F2EBE0', '#302820', '#836045'];
     if (id === 'album-record')
         return ['#D87C4E', '#38231B', '#273F85'];
     if (id === 'album-cover')
@@ -141,6 +148,15 @@ export function templateColors(card: FridgeCard): string[] {
 }
 export function templateContrastInk(color:string):string {const light=parseInt(color.slice(1,3),16)*.2126+parseInt(color.slice(3,5),16)*.7152+parseInt(color.slice(5,7),16)*.0722;return light>155?'#26312A':'#FFFFFF';}
 export function templatePhoto(card: FridgeCard): CanvasElement | undefined { return card.elements.find(e => e.kind === 'image' && e.src.length > 0); }
+
+function blendBatteryPigment(base: string, light: string, amount: number): string {
+    let mixed = '#';
+    for (let i = 1; i <= 5; i += 2) {
+        const a = parseInt(base.slice(i, i + 2), 16), b = parseInt(light.slice(i, i + 2), 16);
+        mixed += ('0' + Math.round(a + (b - a) * amount).toString(16)).slice(-2);
+    }
+    return mixed;
+}
 
 function clipMark(m: TemplateMark, x: number, y: number, w: number, h: number): TemplateMark {
     m.clipX = x;
@@ -153,6 +169,7 @@ function clipMark(m: TemplateMark, x: number, y: number, w: number, h: number): 
 /** Logical 300-square (or 300x150 wide) scene. All hosts consume the same positions and reading data. */
 export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene {
     tick = Number.isFinite(tick)&&tick>0?tick:Date.now();
+    if (card.template?.id === 'pet-timetable') return petTimetableScene(card,tick,card.w/Math.max(1,card.h)>=1.5);
     const composed=compositionScene(card,tick);if(composed)return composed;
     const s = new TemplateScene(), colors = templateColors(card);
     s.background = colors[0];
@@ -199,14 +216,12 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             const botNum = text(hh + ':' + mm, 14, 18, 98, s.accent, 272, 'center', 900);
             botNum.font = 'digits';
             clipMark(botNum, 0, tideY, 300, s.height - tideY);
-            line(0, tideY, 300, tideY, '#FFFFFF', 2).opacity = 0.42;
         } else {
             const h1 = text(hh, 16, 16, 122, s.ink, 268, 'center', 900); h1.font = 'digits'; clipMark(h1, 0, 0, 300, tideY);
             const m1 = text(mm, 16, 148, 122, s.ink, 268, 'center', 900); m1.font = 'digits'; clipMark(m1, 0, 0, 300, tideY);
             rect(0, tideY, 300, 300 - tideY, s.ink, 0);
             const h2 = text(hh, 16, 16, 122, s.accent, 268, 'center', 900); h2.font = 'digits'; clipMark(h2, 0, tideY, 300, 300 - tideY);
             const m2 = text(mm, 16, 148, 122, s.accent, 268, 'center', 900); m2.font = 'digits'; clipMark(m2, 0, tideY, 300, 300 - tideY);
-            line(0, tideY, 300, tideY, '#FFFFFF', 2).opacity = 0.42;
         }
         return s;
     }
@@ -245,23 +260,23 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         const cardInk = templateContrastInk(s.accent);
         const darkMode = personal.palette === 'cobalt' || personal.palette === 'ink';
         const subBg = darkMode ? '#1A202C' : '#FFFFFF';
-        const prog = first && first.end > first.start ? Math.max(0.18, Math.min(1, (tick - first.start) / (first.end - first.start))) : 0.62;
+        const prog = first && first.end > first.start ? Math.max(0, Math.min(1, (tick - first.start) / (first.end - first.start))) : 0;
         if (wide) {
             rect(12, 12, 172, 126, s.accent, 22);
-            rect(12, 12, 172 * prog, 126, '#FFFFFF22', 22);
+            if (prog > 0) rect(12, 12, 172 * prog, 126, '#FFFFFF22', 22);
             text(first ? (first.allDay ? '全天' : timeText(first.start)) : hh + ':' + mm, 26, 24, 19, cardInk, 140, 'left', 800);
-            const t1 = text(first ? first.title : '今日自在留白', 26, 62, 22, cardInk, 144, 'left', 800); t1.lines = 2; t1.h = 58;
+            const t1 = text(first ? first.title : '暂无日程', 26, 62, 22, cardInk, 144, 'left', 800); t1.lines = 2; t1.h = 58;
             rect(194, 12, 94, 126, subBg, 22);
             text(second ? (second.allDay ? '全天' : timeText(second.start)) : '接下来', 206, 24, 17, s.accent, 70, 'left', 700);
             const t2 = text(second ? second.title : '暂无后续', 206, 62, 18, s.ink, 70, 'left', 700); t2.lines = 2; t2.h = 56;
         } else {
             rect(16, 16, 268, 184, s.accent, 28);
-            rect(16, 16, 268 * prog, 184, '#FFFFFF22', 28);
+            if (prog > 0) rect(16, 16, 268 * prog, 184, '#FFFFFF22', 28);
             text(first ? (first.allDay ? '全天' : timeText(first.start)) : hh + ':' + mm, 34, 34, 22, cardInk, 160, 'left', 800);
             add('circle', 248, 38, 14, 14, cardInk);
-            const t1 = text(first ? first.title : '今日自在留白', 34, 88, 30, cardInk, 232, 'left', 800); t1.lines = 2; t1.h = 82;
+            const t1 = text(first ? first.title : '暂无日程', 34, 88, 30, cardInk, 232, 'left', 800); t1.lines = 2; t1.h = 82;
             rect(16, 212, 268, 72, subBg, 24);
-            text(second ? second.title : '享受当下时光', 34, 234, 20, s.ink, 166, 'left', 700);
+            text(second ? second.title : '暂无后续', 34, 234, 20, s.ink, 166, 'left', 700);
             text(second ? (second.allDay ? '全天' : timeText(second.start)) : shortWeek, 204, 234, 19, s.accent, 64, 'right', 800);
         }
         return s;
@@ -1045,6 +1060,110 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
                 text(parts[1] ?? '', 24, 160, 52, s.ink, 252).font = 'serif';
             }
             date();
+        }
+    }
+    else if (id === 'pet-battery') {
+        s.height = wide ? 150 : 300;
+        const level = batteryLevel(cap), dial = petBatteryDial(wide, level);
+        const stroke = dial.stroke;
+        // The depth stays inside the same open groove; there is no detached halo or second rim.
+        arc(dial.cx, dial.cy + stroke * .13, dial.radius, BATTERY_RING_START, BATTERY_RING_SWEEP, s.ink, stroke * 1.03).opacity = .19;
+        arc(dial.cx, dial.cy, dial.radius, BATTERY_RING_START, BATTERY_RING_SWEEP, s.ink, stroke * .88).opacity = .09;
+        if (level > 0) {
+            const sweep = BATTERY_RING_SWEEP * level / 100;
+            const statusTint = batteryTint(cap, s.ink), portraitTint = petPortraitTint(photo?.src ?? '', photo?.color);
+            const pigment = portraitTint ? (statusTint === s.ink
+                ? blendBatteryPigment(portraitTint, s.ink, .42)
+                : blendBatteryPigment(statusTint, portraitTint, .30)) : statusTint;
+            const fresh = cap.refreshState === 'failed' ? .45 : 1;
+            const band = (cy: number, radius: number, length: number, width: number, flare: number,
+                color: string, opacity: number): void => {
+                const m = add('path', dial.cx, cy, width, flare, color);
+                m.path = batteryRibbonPath(dial.cx, cy, radius, length, width, flare);
+                m.r = radius; m.start = BATTERY_RING_START; m.sweep = length; m.opacity = opacity;
+            };
+            band(dial.cy + stroke * .11, dial.radius, sweep, stroke, stroke * .64,
+                blendBatteryPigment(pigment, '#16100E', .34), fresh);
+            band(dial.cy - stroke * .13, dial.radius, sweep, stroke * .80, stroke * .59,
+                blendBatteryPigment(pigment, '#FFF2DC', .17), fresh);
+            if (sweep > 7) {
+                band(dial.cy - stroke * .25, dial.radius + stroke * .13, sweep - 2, stroke * .14, stroke * .14,
+                    blendBatteryPigment(pigment, '#FFF6E8', .63), fresh * .67);
+            }
+        }
+        const value = text(level < 0 ? '—' : String(level) + '%', dial.cx - dial.valueWidth / 2,
+            dial.valueY, dial.valueSize, s.ink, dial.valueWidth, 'center', 800);
+        value.font = 'digits';
+        const status = batteryStatus(cap);
+        if (wide) {
+            text('本机电量', 22, status === '本机电量' ? 57 : 45, 24, s.ink, 113, 'left', 730);
+            if (status !== '本机电量') text(status, 23, 79, 14, s.ink, 109, 'left', 590).opacity = .73;
+        } else {
+            text(status, dial.cx - 82, dial.cy - 12, 21, s.ink, 164, 'center', 650).opacity = .83;
+        }
+        const pointer = dial.pointer;
+        if (pointer.size > 0) {
+            const face = petBatteryFace(level, cap.charging === true, cap.chargeState === 'full', cap.refreshState === 'failed');
+            const portrait = image(petPoseSource(card.elements, face) || (photo?.src ?? ''), pointer.x, pointer.y, pointer.size, pointer.size);
+            if (portrait) {
+                portrait.fit = 'contain';
+            } else {
+                const x = pointer.x, y = pointer.y, size = pointer.size;
+                rect(x + size * .28, y + size * .08, size * .15, size * .39, s.accent, size * .075).angle = -14;
+                rect(x + size * .55, y + size * .08, size * .15, size * .39, s.accent, size * .075).angle = 14;
+                rect(x + size * .15, y + size * .34, size * .70, size * .53, s.accent, size * .24);
+                const eyes = templateContrastInk(s.accent);
+                rect(x + size * .35, y + size * .53, size * .07, size * .11, eyes, size * .035);
+                rect(x + size * .58, y + size * .53, size * .07, size * .11, eyes, size * .035);
+            }
+        }
+    }
+    else if (isPetTemplate(id)) {
+        s.height = wide ? 150 : 300;
+        const clock = id === 'pet-depth-clock';
+        const front = clock && personal.petForeground !== false;
+        const performance = clock ? undefined : petCountdownPerformance(left);
+        const offset = performance ? petDuetOffset(id, wide, performance.readout) : 0;
+        const box = petTemplatePortraitBox(id, wide, offset), px = box.x, py = box.y, size = box.size;
+        if (clock) {
+            text(month + '月' + day + '日 · ' + shortWeek, 22, wide ? 117 : 20, wide ? 13 : 15, s.ink,
+                wide ? 119 : 256, wide ? 'left' : 'center', 600);
+            // Let the silhouette cross the lower edge of the numerals; keep the date and the upper glyphs clear.
+            const clockDigits = text(hh + ':' + mm, wide ? 20 : 14, wide ? 13 : 43, wide ? 78 : 99, s.ink,
+                wide ? 255 : 272, wide ? 'left' : 'center', 800);
+            clockDigits.font = 'digits';
+            if (!front) clockDigits.layer = 2;
+        }
+        if (photo) {
+            const face = performance?.pose ?? (!photo.depthEnabled && (hour < 6 || hour >= 22) ? 'sleep' : 'rest');
+            const posed = petPoseSource(card.elements, face);
+            const src = posed || (clock && photo.depthEnabled && photo.depthForeground ? photo.depthForeground : photo.src);
+            const portrait = image(src, px, py, size, size, front ? 3 : 1);
+            if (portrait) {
+                portrait.fit = 'contain';
+            }
+        } else {
+            // The fallback is drawn after the clock too, so the depth preview does not depend on a file.
+            rect(px + size * .33, py + size * .16, size * .13, size * .37, s.accent, size * .065).angle = -16;
+            rect(px + size * .54, py + size * .16, size * .13, size * .37, s.accent, size * .065).angle = 16;
+            rect(px + size * .21, py + size * .38, size * .58, size * .44, s.accent, size * .21);
+            const eyes = templateContrastInk(s.accent);
+            rect(px + size * .38, py + size * .53, size * .055, size * .10, eyes, size * .025);
+            rect(px + size * .565, py + size * .53, size * .055, size * .10, eyes, size * .025);
+        }
+
+        if (performance) {
+            const x = Math.max(9, (wide ? 131 : 132) + offset);
+            const width = Math.min(152, 289 - x);
+            const align = 'left';
+            text(cap.title?.trim() || '重要日子', x, wide ? 18 : 41, wide ? 14 : 16, s.ink, width, align, 650).opacity = .84;
+            const number = text(performance.readout, x, wide ? 35 : 87, wide ? 89 : 105,
+                s.ink, width, align, 800);
+            number.font = 'digits';
+            number.layer = 2;
+            number.h = wide ? 82 : 125;
+            text(performance.line, x, wide ? 120 : 225, wide ? 14 : 18,
+                s.ink, width, align, 650).opacity = .82;
         }
     }
     else if (id.startsWith('album-')) {

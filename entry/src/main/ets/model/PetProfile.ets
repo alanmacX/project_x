@@ -264,6 +264,10 @@ export function interactWithPet(profile: PetProfile, interaction: 'pet' | 'feed'
   return recordPetBondEvent(profile, interaction === 'feed' ? 'canvas_customize' : 'widget_tap', now);
 }
 
+export function petAppearanceKey(profile: PetProfile): string {
+  return [profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear].join(':');
+}
+
 export async function loadPetProfile(prefs: LibraryPreferences): Promise<PetProfile> {
   const raw = await prefs.get(PET_STORAGE_KEY, '') as string;
   if (!raw) return normalizePetProfile(null);

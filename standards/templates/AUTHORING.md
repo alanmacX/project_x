@@ -45,3 +45,11 @@ background / ink / accent：
 - **Wave 3（3 款）**：`date-vignelli`（撕页巨字 / `date`）、`day-curtain`（昼光推移 / `dayprogress`）、`course-bento`（课表双拼 / `timetable`）。
 - **Wave 5（1 款）**：`agenda-receipt`（热敏小票 / `agenda`，含 14 齿锯齿撕边、纸纹叠加与桌面点击吐纸翻页热区）。
 - **尺寸与资产**：全部 14 款同时支持 `300×300`（2×2）与 `300×150`（2×4）独立版式；零外部网络或 AI 位图依赖。
+
+## 2026-12-01 模板库与小贴空间精修
+
+见[三款小贴模板的制作与验收记录](../../design/template-refinement-2026-12-01/README.md)。
+
+## 小贴课表
+
+见[小贴课表的制作记录](../../design/pet-timetable/README.md)。

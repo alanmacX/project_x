@@ -1,8 +1,16 @@
-import { menuBackground } from '../model/ChromeMaterial';
+import { common } from '@kit.AbilityKit';
+import { image } from '@kit.ImageKit';
+import lazy { discardUnsharedImage, shareImageFile, writeSharePixelMap } from '../model/ImageShare';
+import { ShareImageFooter } from './ShareImageFooter';
+import { petAppearanceKey } from '../model/PetProfile';
+import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { HdsNavigation, HdsNavigationTitleMode, IconStyleMode } from '@kit.UIDesignKit';
+import { navigationChrome } from '../model/NavigationChrome';
+import { immersiveChrome, sheetBackground, sheetMaterial } from '../model/ChromeMaterial';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { AppDesign } from '../model/AppDesign';
-import { MaterialAsset, MaterialAssets } from '../model/MaterialAssets';
+import { MaterialAsset, readExistingMaterials } from '../model/MaterialAssets';
 import { filterMaterialAssets } from '../model/MaterialBinding';
 import {
   PetEyewear,
@@ -12,7 +20,7 @@ import {
   PetRoomLighting,
   normalizePetProfile
 } from '../model/PetProfile';
-import { PET_STAGE_SWATCHES, PetStageSwatch } from '../model/PetThumbnailCache';
+import { PET_STAGE_SWATCHES, PetStageSwatch } from '../model/PetStagePalette';
 import { PetStage3D } from './PetStage3D';
 import { PET_CAMERA_DURATION, PetCameraFocus } from '../model/PetCamera';
 import { petFramePath, removePetFramePhoto, savePetFramePhoto } from '../model/PetFramePhoto';
@@ -29,6 +37,9 @@ const EYEWEAR_IDS: PetEyewear[] = ['none', 'round-glasses', 'shades', 'blush-sta
 const PET_TABS: string[] = ['形态', '材质', '配色', '头饰', '眼饰'];
 const EYEWEAR_LABELS: string[] = ['无', '圆框眼镜', '墨镜', '星星贴'];
 export const PET_ICON_SIZE: number = 74;
+const PET_SPACE_CAPTURE: string = 'petSpaceCapture';
+const PET_SPACE_SEND: string = 'petSpaceSend';
+const PET_SHARE_WIDTH: number = 344;
 
 export function petHomeX(width: number): number {
   return Math.max(12, width - 94);
@@ -61,14 +72,24 @@ export struct PetSpaceOverlay {
   @State private tab: number = 1;
   @State private choosingPhoto: boolean = false;
   @State private frameIndex: number = 0;
+  @State private shareStageReady: boolean = false;
+  @State private shareBuilding: boolean = false;
+  @State private shareSending: boolean = false;
+  @State private sharePreview: boolean = false;
+  @State private sharePath: string = '';
+  private shareFileOffered: boolean = false;
+  private shareRequest: number = 0;
+  private shareRoom: image.PixelMap | null = null;
+  private shareRoomHeight: number = 344;
   private frameOrder: number[] = [];
   private shuffleTimer: number = -1;
   private albumTimer: number = -1;
   private panelTimer: number = -1;
   @State private springProgress: number = 0;
   private alive: boolean = false;
-  private albumsRequested: boolean = false;
+  private albumRequest: number = 0;
   private profileDirty: boolean = false;
+  private appearanceTimer: number = -1;
 
   aboutToAppear(): void {
     this.alive = true;
@@ -78,6 +99,7 @@ export struct PetSpaceOverlay {
 
   aboutToDisappear(): void {
     this.alive = false;
+    this.closeSharePreview();
     clearTimeout(this.panelTimer);
     clearTimeout(this.albumTimer);
     clearTimeout(this.shuffleTimer);
@@ -89,6 +111,8 @@ export struct PetSpaceOverlay {
   }
 
   private commitProfile(): void {
+    clearTimeout(this.appearanceTimer);
+    this.appearanceTimer = -1;
     if (!this.profileDirty) return;
     this.profileDirty = false;
     this.onSave(this.profile);
@@ -101,13 +125,15 @@ export struct PetSpaceOverlay {
 
   private onOpenChanged(): void {
     clearTimeout(this.albumTimer);
-    if (this.open && !this.albumsRequested && this.alive) {
+    const request = ++this.albumRequest;
+    if (this.open && this.alive) {
       this.albumTimer = setTimeout((): void => {
         if (!this.open || !this.alive) return;
-        this.albumsRequested = true;
-        this.loadAlbumCovers();
+        this.loadAlbumCovers(request);
       }, 1250);
     } else if (!this.open) {
+      this.closeSharePreview();
+      this.shareStageReady = false;
       this.sheetOpen = false;
       this.commitProfile();
     }
@@ -116,6 +142,8 @@ export struct PetSpaceOverlay {
 
   private onFlight(progress: number): void {
     if (progress===0 && !this.open) this.onReturnSettled();
+    const shareReady = this.open && progress >= .995;
+    if (shareReady !== this.shareStageReady) this.shareStageReady = shareReady;
     const mark = Math.round(Math.max(0,Math.min(1,(progress-.12)/.68))*12)/12;
     if (mark !== this.springProgress) this.springProgress = mark;
   }
@@ -124,19 +152,17 @@ export struct PetSpaceOverlay {
     return this.springProgress;
   }
 
-  private async loadAlbumCovers(): Promise<void> {
+  private async loadAlbumCovers(request: number): Promise<void> {
     try {
       const hostContext = this.getUIContext().getHostContext();
       if (!hostContext) return;
-      const library: MaterialAssets = new MaterialAssets();
-      await library.init(hostContext);
-      const albums: MaterialAsset[] = filterMaterialAssets(library.items, '专辑');
+      const albums: MaterialAsset[] = filterMaterialAssets(await readExistingMaterials(hostContext.filesDir)??[], '专辑');
       const uris: string[] = [];
       for (const item of albums) {
         const src: string = item.albumCover || item.original;
         if (src && !uris.includes(src)) uris.push(src);
       }
-      if (this.alive) this.albumCoverUris = uris;
+      if (this.alive && this.open && request === this.albumRequest) this.albumCoverUris = uris;
     } catch (_) {}
   }
 
@@ -266,8 +292,13 @@ export struct PetSpaceOverlay {
   private applyPatch(edit: (profile: PetProfile) => void): void {
     const next: PetProfile = normalizePetProfile(this.profile);
     edit(next);
+    const appearanceChanged = petAppearanceKey(this.profile) !== petAppearanceKey(next);
     this.profileDirty = true;
     this.profile = next;
+    if (appearanceChanged) {
+      clearTimeout(this.appearanceTimer);
+      this.appearanceTimer = setTimeout((): void => this.commitProfile(), 240);
+    }
   }
 
   private nightScene(): boolean {
@@ -312,7 +343,7 @@ export struct PetSpaceOverlay {
           Text(label).fontSize(13).fontWeight(this.tab === index ? FontWeight.Medium : FontWeight.Regular)
             .fontColor(this.tab === index ? AppDesign.onSelected(this.appDark) : AppDesign.muted(this.appDark)).maxLines(1)
         }
-        .layoutWeight(1).height(34).padding(0)
+        .layoutWeight(1).height(38).padding(0)
         .backgroundColor(this.tab === index ? AppDesign.selected(this.appDark) : Color.Transparent)
         .onClick((): void => { if (this.tab !== index) { this.pulseHaptic(); this.tab = index; } })
       }, (label: string): string => label)
@@ -343,24 +374,29 @@ export struct PetSpaceOverlay {
     }.width('100%')
   }
 
+  private roomControlWidth(): number {
+    return Math.max(0, (Math.min(478, this.screenWidth - 24) - 44) / 3);
+  }
+
   @Builder
   private decorControls() {
-    Scroll() {
-      Row({ space: 7 }) {
-        PetLightButton({ appDark: this.appDark, label: '台灯', hasIcon: true, highlighted: this.profile.lampVisible, icon: $r('sys.symbol.lightbulb'),
-          run: (): void => this.applyPatch((p: PetProfile): void => { p.lampVisible = !p.lampVisible; }) })
-        if (this.profile.lampVisible) {
-          PetLightButton({ appDark: this.appDark, label: '暖光', hasIcon: true, highlighted: this.effectiveLampOn(), icon: $r('sys.symbol.lightbulb'),
-            run: (): void => this.handleStageTap('lamp') })
-        }
-        PetLightButton({ appDark: this.appDark, label: '多肉', hasIcon: true, highlighted: this.profile.plantVisible, icon: $r('sys.symbol.leaf'),
-          run: (): void => this.applyPatch((p: PetProfile): void => { p.plantVisible = !p.plantVisible; }) })
-        PetLightButton({ appDark: this.appDark, label: '黑胶', hasIcon: true, highlighted: this.profile.vinylVisible, icon: $r('sys.symbol.circle'),
-          run: (): void => this.applyPatch((p: PetProfile): void => { p.vinylVisible = !p.vinylVisible; }) })
-        PetLightButton({ appDark: this.appDark, label: '软装', hasIcon: true, highlighted: this.profile.roomDetailsVisible, icon: $r('sys.symbol.square_stack_3d'),
-          run: (): void => this.applyPatch((p: PetProfile): void => { p.roomDetailsVisible = !p.roomDetailsVisible; }) })
-      }.height(46)
-    }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        PetLightButton({ appDark: this.appDark, label: '台灯', hasIcon: true, inline: true, fixedWidth: this.roomControlWidth(), highlighted: this.profile.lampVisible,
+          icon: $r('sys.symbol.lightbulb'), run: (): void => this.applyPatch((p: PetProfile): void => { p.lampVisible = !p.lampVisible; }) })
+        PetLightButton({ appDark: this.appDark, label: '暖光', hasIcon: true, inline: true, fixedWidth: this.roomControlWidth(),
+          disabled: !this.profile.lampVisible, highlighted: this.profile.lampVisible && this.effectiveLampOn(),
+          icon: $r('sys.symbol.lightbulb'), run: (): void => this.handleStageTap('lamp') })
+        PetLightButton({ appDark: this.appDark, label: '多肉', hasIcon: true, inline: true, fixedWidth: this.roomControlWidth(), highlighted: this.profile.plantVisible,
+          icon: $r('sys.symbol.leaf'), run: (): void => this.applyPatch((p: PetProfile): void => { p.plantVisible = !p.plantVisible; }) })
+      }.width('100%')
+      Row({ space: 6 }) {
+        PetLightButton({ appDark: this.appDark, label: '黑胶', hasIcon: true, inline: true, fixedWidth: this.roomControlWidth(), highlighted: this.profile.vinylVisible,
+          icon: $r('sys.symbol.circle'), run: (): void => this.applyPatch((p: PetProfile): void => { p.vinylVisible = !p.vinylVisible; }) })
+        PetLightButton({ appDark: this.appDark, label: '软装', hasIcon: true, inline: true, fixedWidth: this.roomControlWidth(), highlighted: this.profile.roomDetailsVisible,
+          icon: $r('sys.symbol.square_stack_3d'), run: (): void => this.applyPatch((p: PetProfile): void => { p.roomDetailsVisible = !p.roomDetailsVisible; }) })
+      }.width('100%')
+    }.width('100%')
   }
 
   @Builder
@@ -404,8 +440,8 @@ export struct PetSpaceOverlay {
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
           SymbolGlyph($r('sys.symbol.xmark')).fontSize(16).fontColor([AppDesign.text(this.appDark)]).hitTestBehavior(HitTestMode.None)
         }
-        .width(34).height(34).padding(0)
-        .backgroundColor(this.appDark ? '#26FFFFFF' : '#12000000')
+        .width(44).height(44).padding(0)
+        .attributeModifier(immersiveChrome(this.appDark, false))
         .accessibilityText('返回全景')
         .onClick((): void => { this.sheetOpen = false; })
       }.width('100%').alignItems(VerticalAlign.Center)
@@ -420,22 +456,98 @@ export struct PetSpaceOverlay {
       }
     }
     .width(Math.min(478, this.screenWidth - 24)).padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .borderRadius(28)
-    .backgroundColor(this.appDark ? '#CC24221E' : '#DCF6F2E9')
-    .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-    .border({ width: 0.5, color: this.appDark ? '#30FFFFFF' : '#28FFFFFF' })
-    .shadow({ radius: 20, color: '#280C0804', offsetY: 6 })
+    .borderRadius(24).backgroundColor(sheetBackground(this.appDark))
+    .systemMaterial(sheetMaterial(this.appDark))
+    .shadow({ radius: 20, color: '#330C0804', offsetY: 6 })
     .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
   }
 
+  private closeSharePreview(): void {
+    ++this.shareRequest;
+    this.sharePreview = false;
+    const path = this.sharePath, offered = this.shareFileOffered;
+    this.sharePath = '';
+    this.shareFileOffered = false;
+    if (path && !offered) discardUnsharedImage(path).catch(() => {});
+  }
+
   @Builder
-  private closeButton() {
-    PetLightButton({ appDark: this.appDark, label: '关闭小贴空间', hasIcon: true, iconOnly: true,
-      icon: $r('sys.symbol.xmark'), run: (): void => this.closeSpace() })
+  private shareArtwork() {
+    Column() {
+      if (this.shareRoom) {
+        Image(this.shareRoom).width('100%').height(this.shareRoomHeight).objectFit(ImageFit.Fill).syncLoad(true)
+      }
+      ShareImageFooter()
+    }.width(PET_SHARE_WIDTH).height(this.shareRoomHeight + 38).backgroundColor(this.nightScene() ? '#171816' : '#F6F3EB')
+  }
+
+  private async prepareShare(): Promise<void> {
+    if (!this.alive || !this.open || !this.shareStageReady || this.sheetOpen || this.shareBuilding || this.sharePreview) return;
+    const ui = this.getUIContext();
+    const context = ui.getHostContext() as common.UIAbilityContext | undefined;
+    if (!context) return;
+    const request = ++this.shareRequest;
+    this.shareBuilding = true;
+    let room: image.PixelMap | null = null, poster: image.PixelMap | null = null;
+    try {
+      const snap = ui.getComponentSnapshot();
+      const captureScale = Math.min(1, 1800 / ui.vp2px(Math.max(this.screenWidth, this.screenHeight)));
+      room = await snap.get(PET_SPACE_CAPTURE, { scale: captureScale, waitUntilRenderFinished: true });
+      if (!this.alive || !this.open || this.backgrounded || request !== this.shareRequest) return;
+      const size = (await room.getImageInfo()).size;
+      if (!size.width || !size.height) throw new Error('未能截图');
+      this.shareRoom = room;
+      this.shareRoomHeight = PET_SHARE_WIDTH * size.height / size.width;
+      const scale = Math.min(3, 1440 / ui.vp2px(Math.max(PET_SHARE_WIDTH, this.shareRoomHeight + 38)));
+      poster = await snap.createFromBuilder(() => { this.shareArtwork(); }, 120, true, { scale: scale, waitUntilRenderFinished: true });
+      if (!this.alive || !this.open || this.backgrounded || request !== this.shareRequest) return;
+      const path = await writeSharePixelMap(context, poster, false);
+      if (!this.alive || !this.open || this.backgrounded || request !== this.shareRequest) {
+        discardUnsharedImage(path).catch(() => {});
+        return;
+      }
+      this.sharePath = path;
+      this.shareFileOffered = false;
+      this.sharePreview = true;
+    } catch (_) {
+      if (this.alive && this.open && request === this.shareRequest) ui.getPromptAction().showToast({ message: '展示图生成失败，请重试' });
+    } finally {
+      this.shareRoom = null;
+      if (room) await room.release().catch(() => {});
+      if (poster) await poster.release().catch(() => {});
+      this.shareBuilding = false;
+    }
+  }
+
+  private async sendShare(): Promise<void> {
+    if (!this.sharePath || this.shareSending) return;
+    const ui = this.getUIContext();
+    const context = ui.getHostContext() as common.UIAbilityContext | undefined;
+    if (!context) return;
+    this.shareSending = true;
+    this.shareFileOffered = true;
+    try { await shareImageFile(context, this.sharePath, false, PET_SPACE_SEND, this.profile.name + '空间'); }
+    catch (_) { if (this.alive && this.sharePreview) ui.getPromptAction().showToast({ message: '未能打开分享，请重试' }); }
+    finally { this.shareSending = false; }
+  }
+
+  @Builder
+  private sharePreviewSheet() {
+    Column({ space: 12 }) {
+      Text('分享小贴空间').fontSize(20).fontWeight(FontWeight.Medium).fontColor(AppDesign.text(this.appDark)).width('100%')
+      if (this.sharePath) {
+        Image('file://' + this.sharePath).width('100%').layoutWeight(1).objectFit(ImageFit.Contain)
+          .accessibilityText('小贴空间展示图')
+      }
+      Button(this.shareSending ? '正在打开…' : '分享图片', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED })
+        .id(PET_SPACE_SEND).width('100%').height(48).enabled(!this.shareSending).onClick(() => { this.sendShare(); })
+    }.width('100%').height('100%').padding({ left: 20, right: 20, top: 16, bottom: 16 })
   }
 
   private dockHeight(): number {
-    return this.sheetOpen && this.focus === 'pet' && this.tab === 3 ? 218 : 168;
+    if (this.sheetOpen && this.focus === 'room') return 240;
+    if (this.sheetOpen && this.focus === 'pet' && this.tab === 3) return 224;
+    return 178;
   }
 
   build() {
@@ -470,36 +582,44 @@ export struct PetSpaceOverlay {
           onStageTap: (target: string): void => this.handleStageTap(target)
         })
       }
-      .width('100%').height('100%')
+      .id(PET_SPACE_CAPTURE).width('100%').height('100%')
       .hitTestBehavior(this.open ? HitTestMode.Default : HitTestMode.None)
       .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
 
       if (this.open) {
-        Row({ space: 12 }) {
-          this.closeButton()
-          Text(this.profile.name + '空间').fontSize(21).fontWeight(FontWeight.Bold).fontColor(AppDesign.text(this.appDark))
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).hitTestBehavior(HitTestMode.None)
-            .height(44).padding({ left: 16, right: 16 }).borderRadius(999)
-            .backgroundColor(this.appDark ? '#B82D2B27' : '#CCF6F2E9')
-            .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-            .border({ width: 0.5, color: this.appDark ? '#30FFFFFF' : '#28FFFFFF' })
-            .shadow({ radius: 12, color: this.appDark ? '#38000000' : '#14000000', offsetY: 4 })
-        }
-        .height(52).width(this.screenWidth - 32).zIndex(2).position({ x: 16, y: this.safeTop + 8 })
-        .hitTestBehavior(HitTestMode.Default)
+        HdsNavigation() {
+        }.titleMode(HdsNavigationTitleMode.MINI)
+          .titleBar({ enableComponentSafeArea: true, avoidLayoutSafeArea: true, content: {
+            title: { mainTitle: this.profile.name + '空间' },
+            backIcon: { icon: new SymbolGlyphModifier($r('sys.symbol.xmark')).fontSize(20).fontColor([AppDesign.text(this.appDark)]),
+              label: '关闭小贴空间', type: IconStyleMode.NORMAL, isEnabled: true, action: () => this.closeSpace() },
+            menu: { maxCount: 1, value: [{ content: {
+              icon: new SymbolGlyphModifier($r('sys.symbol.rectangle_and_arrowshape_turn_up_right')).fontColor([AppDesign.text(this.appDark)]),
+              label: '分享小贴空间', componentId: 'sharePetSpace', type: IconStyleMode.NORMAL,
+              isEnabled: this.shareStageReady && !this.sheetOpen && !this.shareBuilding && !this.sharePreview,
+              action: () => { this.prepareShare(); }
+            } }] }
+          }, style: navigationChrome(this.appDark, true) })
+          .hideBackButton(false).hideToolBar(true).mode(NavigationMode.Stack).backgroundColor(Color.Transparent)
+          .width('100%').height(this.safeTop + 68).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+          .zIndex(2).hitTestBehavior(HitTestMode.Transparent)
 
         Stack({ alignContent: Alignment.Bottom }) {
           if (this.panelReady && this.sheetOpen) {
             this.focusPanel()
           } else if (!this.sheetOpen && this.springProgress >= .72) {
             Row({ space: 6 }) {
-              PetLightButton({ appDark: this.appDark, label: '装扮', hasIcon: true, icon: $r('sys.symbol.paintpalette'),
+              PetLightButton({ appDark: this.appDark, label: '装扮', hasIcon: true, inline: true, icon: $r('sys.symbol.paintpalette'),
                 run: (): void => this.openPanel('pet') })
-              PetLightButton({ appDark: this.appDark, label: '布置', hasIcon: true, icon: $r('sys.symbol.square_stack_3d'),
+              PetLightButton({ appDark: this.appDark, label: '布置', hasIcon: true, inline: true, icon: $r('sys.symbol.square_stack_3d'),
                 run: (): void => this.openPanel('room') })
-              PetLightButton({ appDark: this.appDark, label: '挂画', hasIcon: true, icon: $r('sys.symbol.picture_on_square'),
+              PetLightButton({ appDark: this.appDark, label: '挂画', hasIcon: true, inline: true, icon: $r('sys.symbol.picture_on_square'),
                 run: (): void => this.openPanel('frame') })
-            }.justifyContent(FlexAlign.Center).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+            }.padding(4).borderRadius(28)
+              .backgroundColor(this.appDark ? '#C424221F' : '#E7F6F2E9')
+              .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
+              .border({ width: 0.5, color: this.appDark ? '#40FFFFFF' : '#21000000' })
+              .justifyContent(FlexAlign.Center).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
           }
         }.width('100%').height(this.dockHeight()).align(Alignment.Bottom).zIndex(2)
           .position({ x: 0, y: this.screenHeight - this.safeBottom - this.dockHeight() - 16 })
@@ -510,6 +630,11 @@ export struct PetSpaceOverlay {
     .visibility(this.open || this.hostVisible ? Visibility.Visible : Visibility.Hidden)
     .accessibilityLevel(this.open ? 'auto' : 'no-hide-descendants')
     .hitTestBehavior(this.open ? HitTestMode.Default : HitTestMode.BLOCK_DESCENDANTS)
+    .bindSheet($$this.sharePreview, this.sharePreviewSheet, {
+      height: '82%', preferType: this.screenWidth >= 600 && this.screenWidth > this.screenHeight ? SheetType.CENTER : SheetType.BOTTOM,
+      width: Math.min(560, this.screenWidth - 24), showClose: true, dragBar: true,
+      backgroundColor: sheetBackground(this.appDark), onDisappear: () => this.closeSharePreview()
+    })
   }
 }
 
@@ -561,9 +686,12 @@ struct PetLightButton {
   @Prop swatch: string = '';
   @Prop swatchDark: boolean = false;
   @Prop disabled: boolean = false;
+  @Prop inline: boolean = false;
+  @Prop fixedWidth: number = 0;
   run: () => void = () => {};
 
   private buttonWidth(): number {
+    if (this.fixedWidth > 0) return this.fixedWidth;
     return this.iconOnly ? 44 : Math.max(48, this.label.length * 14 + (this.hasIcon ? 50 : 26));
   }
 
@@ -581,16 +709,14 @@ struct PetLightButton {
         .padding({ left: this.iconOnly ? 0 : 8, right: this.iconOnly ? 0 : 8 })
         .hitTestBehavior(HitTestMode.None)
     }.width(this.buttonWidth()).height(44).padding(0)
-      .backgroundColor(this.swatch ? this.swatch :
-        (this.highlighted ? AppDesign.selected(this.appDark) : (this.appDark ? '#B82D2B27' : '#CCF6F2E9')))
-      .backgroundBlurStyle(this.swatch || this.highlighted ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK)
+      .backgroundColor(this.swatch ? this.swatch : (this.highlighted ? AppDesign.selected(this.appDark) :
+        (this.inline ? (this.appDark ? '#14FFFFFF' : '#0C000000') : (this.appDark ? '#99242320' : '#CCF6F2E9'))))
+      .backgroundBlurStyle(this.swatch || this.highlighted || this.inline ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK)
       .border(this.swatch ?
         { width: this.highlighted ? 2 : 0.5, color: this.highlighted ? AppDesign.selected(this.appDark) : '#28FFFFFF' } :
-        (this.highlighted ? { width: 0, color: Color.Transparent } :
-          { width: 0.5, color: this.appDark ? '#30FFFFFF' : '#28FFFFFF' }))
-      .shadow(this.swatch ? { radius: 0, color: Color.Transparent, offsetY: 0 } :
-        { radius: this.highlighted ? 10 : 12, color: this.appDark ? '#38000000' : '#14000000',
-          offsetY: this.highlighted ? 3 : 4 })
+        (this.highlighted || this.inline ? { width: 0, color: Color.Transparent } :
+          { width: 0.75, color: this.appDark ? '#2EFFFFFF' : '#1F000000' }))
+      .opacity(this.disabled ? .48 : 1)
       .enabled(!this.disabled)
       .accessibilityText(this.label + (this.highlighted && !this.iconOnly ? '，已选中' : ''))
       .onClick(():void => this.run())

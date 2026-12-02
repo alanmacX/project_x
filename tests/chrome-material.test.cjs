@@ -21,8 +21,8 @@ const code=ts.transpileModule(fs.readFileSync('entry/src/main/ets/model/ChromeMa
 
 const gallery=fs.readFileSync('entry/src/main/ets/views/CanvasGallery.ets','utf8');
 const room=fs.readFileSync('entry/src/main/ets/views/PetSpaceOverlay.ets','utf8');
-for(const view of [gallery,room]){
- assert.match(view,/\.visualEffect\([\s\S]*?ambientSourceLight\(this.appDark,/);
- assert.match(view,/illuminatedPillLight\(/);
-}
+assert.match(gallery,/\.visualEffect\([\s\S]*?ambientSourceLight\(this.appDark,/);
+assert.match(gallery,/illuminatedPillLight\(/);
+assert.match(room,/backgroundBlurStyle\(this.swatch \|\| this.highlighted \|\| this.inline \? BlurStyle.NONE/,
+ 'controls on the shared dock or panel must not compound background blur');
 assert.doesNotMatch(room,/radialGradient\(|petLightSurface\(/,'Pet controls use the home HDS effect, not a substitute layer');

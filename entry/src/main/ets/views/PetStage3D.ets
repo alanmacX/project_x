@@ -2,7 +2,8 @@ import { ALBUM_ART_FACTOR, PetSoftware3D, PetSoftwareState, petImpulse, petNorma
 import { CAMERA_PITCH, CAMERA_YAW, PET_CAMERA_DURATION, PetCameraFocus, PetCameraShot, mixPetShot,
   petHomeShot, petRoomShot } from '../model/PetCamera';
 import { easePose, nextPetFrame, PetFlight, PetPose, PetPoseEngine, PetReaction, PetStageTarget, petFlexHat, petGroundY, poseRotation } from '../model/PetPoseEngine';
-import { petStageSwatch } from '../model/PetThumbnailCache';
+import { PET_FACE_NODES, PetFaceRig } from '../model/PetFace';
+import { petStageSwatch } from '../model/PetStagePalette';
 import {
   Camera, EnvironmentBackgroundType, Geometry, Image as SceneImage, Light, LightType, MaterialType,
   MetallicRoughnessMaterial, Node, NodeType, Quaternion, RenderingPipelineType, Scene, SpotLight, Vec3, Vec4
@@ -159,8 +160,7 @@ export struct PetStage3D {
   private nativeReady: boolean = false;
   private lastProgress: number = 0;
   private lastRoomProgress: number = -1;
-  private lastBlink: number = -1;
-  private lastBlinkSkew: number = -1;
+  private faceRig: PetFaceRig = new PetFaceRig();
   private lastRigTall: number = -1;
   private lastRigBase: number = -1;
   private homeOrigin: Vec3 | undefined;
@@ -296,8 +296,7 @@ export struct PetStage3D {
     this.loadedAlbum = null;
     this.loadedAlbumUri = '';
     this.lastRoomProgress = -1;
-    this.lastBlink = -1;
-    this.lastBlinkSkew = -1;
+    this.faceRig = new PetFaceRig();
     this.lastRigTall = -1;
     this.lastRigBase = -1;
     this.homeOrigin=undefined;
@@ -458,7 +457,7 @@ export struct PetStage3D {
         }
       }
 
-      for (const name of ['Room_Base', 'Pet_Rig', 'Eye_L', 'Eye_R', 'Decor_Lamp', 'Decor_Vinyl', 'Decor_Plant',
+      for (const name of ['Room_Base', 'Pet_Rig', 'Decor_Lamp', 'Decor_Vinyl', 'Decor_Plant',
         'Decor_MusicNote', 'Decor_AlbumFloat']) {
         const node = this.nodes.get(name);
         if (node) this.nativePoses.set(name, new NativePose(node));
@@ -579,18 +578,25 @@ export struct PetStage3D {
       eye.rotation = pebble ? { x: -0.257271, y: side * 0.136616, z: side * 0.036768, w: 0.955927 } :
         { x: -0.073316, y: side * 0.157093, z: side * 0.011695, w: 0.984789 };
     }
+    for (let i = 2; i < PET_FACE_NODES.length; ++i) {
+      const node = this.nodes.get(PET_FACE_NODES[i]);
+      if (!node) continue;
+      const eye = this.nodes.get(PET_FACE_NODES[i % 2]);
+      if (eye) { node.position = eye.position; node.rotation = eye.rotation; }
+    }
+    const starLift = star ? 0.038 : 0;
     const sprout = this.nodes.get('Hat_Sprout');
-    if (sprout) sprout.position = { x: 0, y: delta, z: 0 };
+    if (sprout) sprout.position = { x: 0, y: delta + starLift + 0.014, z: 0 };
     const beret = this.nodes.get('Hat_Beret');
-    if (beret) beret.position = { x: 0.018, y: 0.472 + delta, z: 0 };
+    if (beret) beret.position = { x: 0.018, y: 0.506 + delta + starLift, z: 0 };
     const crown = this.nodes.get('Hat_Crown');
-    if (crown) crown.position = { x: 0, y: 0.490 + delta, z: 0 };
+    if (crown) crown.position = { x: 0, y: 0.520 + delta + starLift, z: 0 };
     const ribbon = this.nodes.get('Hat_Ribbon');
-    if (ribbon) ribbon.position = { x: 0.18, y: 0.432 + delta, z: 0.17 };
+    if (ribbon) ribbon.position = { x: 0.18, y: 0.468 + delta + starLift, z: 0.21 };
     const halo = this.nodes.get('Hat_Halo');
-    if (halo) halo.position = { x: 0, y: .59 + delta, z: 0 };
+    if (halo) halo.position = { x: 0, y: 0.61 + delta + starLift, z: 0 };
     const bunny = this.nodes.get('Hat_Bunny');
-    if (bunny) bunny.position = { x: 0, y: .47 + delta, z: .018 };
+    if (bunny) bunny.position = { x: 0, y: 0.504 + delta + starLift, z: 0.018 };
     const headphones = this.nodes.get('Hat_Headphones');
     if (headphones) headphones.scale = { x: pebble ? 1.11 : (star ? 1.16 : 1), y: pebble ? 0.675973 : (star ? 1.17 : 1), z: 1 };
 
@@ -950,12 +956,7 @@ export struct PetStage3D {
         room.position = { x: r.x, y: r.y + flight.roomLift, z: r.z };
       }
     }
-    if (this.lastBlink !== p.blink || this.lastBlinkSkew!==p.blinkSkew) {
-      this.lastBlink = p.blink;
-      this.lastBlinkSkew=p.blinkSkew;
-      this.applyBlink('Eye_L',Math.max(.08,p.blink*(1-p.blinkSkew)));
-      this.applyBlink('Eye_R',p.blink);
-    }
+    this.applyFace(p);
     if (!flight.roomVisible && !this.albumInFlight) {
       if (this.isStageActive()) this.ownedScene?.renderFrame?.();
       return;
@@ -985,9 +986,14 @@ export struct PetStage3D {
     return { x: q[0], y: q[1], z: q[2], w: q[3] };
   }
 
-  private applyBlink(name: string, blink: number): void {
-    const node = this.nodes.get(name), base = this.nativePoses.get(name)?.scale;
-    if (node && base) node.scale = { x: base.x, y: base.y * blink, z: base.z };
+  private applyFace(pose: PetPose): void {
+    if (!this.faceRig.sample(pose.face, pose.faceAmount, pose.blink, pose.blinkSkew, pose.eyeLead)) return;
+    for (let i = 0; i < PET_FACE_NODES.length; ++i) {
+      const node = this.nodes.get(PET_FACE_NODES[i]), slot = this.faceRig.slots[i];
+      if (!node) continue;
+      if (node.visible !== slot.visible) node.visible = slot.visible;
+      if (slot.visible) node.scale = { x: slot.x, y: slot.y, z: 1 };
+    }
   }
 
   private applyVinylProp(name: string, scale: number, x: number, y: number, z: number): void {

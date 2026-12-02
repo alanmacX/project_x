@@ -5,7 +5,7 @@ import { navigationChrome } from '../model/NavigationChrome';
 import { sceneRect } from '../model/SceneLayout';
 import { depthRenderCards } from '../model/DepthComposition';
 import { cardRenderSnapshot } from '../model/CardViewSnapshot';
-import { capabilityRenderTick } from '../model/CapabilityClock';
+import { cardCapabilityRenderTick } from '../model/CapabilityClock';
 import { RecoveryWorkItem, loadRecoveryCatalog } from '../model/LibraryRecovery';
 import { CanvasBackdrop } from './CanvasBackdrop';
 import { CanvasFrame } from './CanvasFrame';
@@ -108,7 +108,7 @@ export struct RecoveryCenterSheet {
             widget: true,
             card: card,
             scaleFactor: this.thumbWidth(item.state.canvasAspect) / BOARD_W,
-            tick: capabilityRenderTick(card.capability, this.renderTick),
+            tick: cardCapabilityRenderTick(card, this.renderTick),
             templateBackground: item.state.background
           })
             .width(card.w * (this.thumbWidth(item.state.canvasAspect) / BOARD_W))

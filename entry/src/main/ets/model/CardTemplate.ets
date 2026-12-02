@@ -17,6 +17,8 @@ export interface CardTemplate {
     palette: string;
     fill: boolean;
     depth: boolean;
+    petForeground?: boolean;
+    petAppearance?: string;
     zoom: number;
     offsetX: number;
     offsetY: number;
@@ -36,21 +38,23 @@ export const ADAPTIVE_ALBUM_IDS: string[] = [
     'album-masthead',
     'album-crate'
 ];
+export const PET_TEMPLATE_IDS: string[] = ['pet-depth-clock', 'pet-battery', 'pet-countdown', 'pet-timetable'];
+export function isPetTemplate(id: string): boolean { return PET_TEMPLATE_IDS.includes(id); }
+
 export const CURATED_FEATURED_IDS: string[] = [
-    'clock-flux',
     'portrait-magazine',
-    'anniversary-zine',
-    'album-halo',
-    'album-masthead',
-    'album-swiss',
-    'album-crate',
     'date-vignelli',
-    'day-curtain',
-    'course-bento',
+    'flip',
+    'album-swiss',
+    'clock-flux',
+    'mix-study',
     'agenda-receipt',
-    'agenda-timeblock'
+    'day-curtain',
+    'album-crate',
+    'course-bento',
+    'countdown-poster'
 ];
-export const CARD_TEMPLATES: TemplateDefinition[] = [
+export const ALL_CARD_TEMPLATES: TemplateDefinition[] = [
     { "id": "clock-flux", "kind": "clock", "name": "潮汐反色", "sources": ["clock"] },
     { "id": "standby", "kind": "clock", "name": "浮字", "sources": ["clock"] },
     { "id": "clock-bezel", "kind": "clock", "name": "表圈", "sources": ["clock"] },
@@ -120,14 +124,28 @@ export const CARD_TEMPLATES: TemplateDefinition[] = [
     { "id": "mix-modular", "kind": "ensemble", "name": "今日", "sources": ["clock", "agenda", "battery"] },
     { "id": "mix-study", "kind": "ensemble", "name": "课间", "sources": ["clock", "timetable", "dayprogress"] },
     { "id": "mix-travel", "kind": "ensemble", "name": "远行", "sources": ["worldclock", "countdown"] },
-    { "id": "mix-memory", "kind": "ensemble", "name": "相片日历", "sources": ["anniversary", "date", "lunar"] }
+    { "id": "mix-memory", "kind": "ensemble", "name": "相片日历", "sources": ["anniversary", "date", "lunar"] },
+    { "id": "pet-depth-clock", "kind": "clock", "name": "小贴景深", "sources": ["clock"] },
+    { "id": "pet-battery", "kind": "battery", "name": "小贴电量", "sources": ["battery"] },
+    { "id": "pet-countdown", "kind": "countdown", "name": "小贴倒数", "sources": ["countdown"] },
+    { "id": "pet-timetable", "kind": "timetable", "name": "小贴课表", "sources": ["timetable"] }
 ];
-export function templateDefinition(id: string): TemplateDefinition | undefined { const single=CARD_TEMPLATES.find(d=>d.id===id);if(single)return single;const slot=compositionSlot(id);return slot?{id:slot.id,kind:slot.kind,name:slot.role,sources:[slot.kind]}:undefined; }
+// Retired designs are no longer offered, but saved canvases, Forms, and imports still resolve them.
+const RETIRED_TEMPLATE_IDS: string[] = [
+    'standby', 'clock-bezel', 'clock-duo', 'clock-solar', 'clock-california',
+    'date-paper', 'anniversary-photo', 'day-rings', 'day-dial', 'year-arc',
+    'battery-ring', 'battery-cell', 'battery-segments', 'world-dial', 'world-type',
+    'lunar-phase', 'mix-travel'
+];
+export const CARD_TEMPLATES: TemplateDefinition[] = ALL_CARD_TEMPLATES.filter(
+    (definition: TemplateDefinition): boolean => !RETIRED_TEMPLATE_IDS.includes(definition.id)
+);
+export function templateDefinition(id: string): TemplateDefinition | undefined { const single=ALL_CARD_TEMPLATES.find(d=>d.id===id);if(single)return single;const slot=compositionSlot(id);return slot?{id:slot.id,kind:slot.kind,name:slot.role,sources:[slot.kind]}:undefined; }
 export function normalizeTemplatePlacement(raw:TemplateFreePlacement|undefined):TemplateFreePlacement|undefined {
   if(!raw||![raw.x,raw.y,raw.w,raw.h,raw.rot].every((n:number)=>Number.isFinite(n))||raw.w<1||raw.h<1||raw.w>344||raw.h>1147)return undefined;
   return {x:raw.x,y:raw.y,w:raw.w,h:raw.h,rot:raw.rot};
 }
 export function normalizeCardTemplate(raw: CardTemplate | undefined): CardTemplate | undefined { if (!raw || raw.version !== 1 || !templateDefinition(raw.id))
-    return undefined; const definition=templateDefinition(raw.id)!;const sources=definition.kind==='ensemble'?definition.sources.slice(1).map((k:string,index:number):CapBlock=>{const cap=raw.sources?.[index];return cap?.k===k?JSON.parse(JSON.stringify(cap)) as CapBlock:{k:k};}):undefined;return { freePlacement:normalizeTemplatePlacement(raw.freePlacement),depthGrid:typeof raw.depthGrid==='string'&&/^[0-9a-f]{256}$/i.test(raw.depthGrid)?raw.depthGrid.toLowerCase():undefined,clockPosition:['top-left','top','top-right','bottom-left','bottom','bottom-right'].includes(raw.clockPosition??'')?raw.clockPosition:'top',clockAuto:raw.clockAuto===true,clockInk:['#FFFFFF','#202222'].includes(raw.clockInk??'')?raw.clockInk:'',photoFraming:raw.photoFraming==='cover'?'cover':'fit',photoMode:raw.photoMode==='photo'?'photo':'subject',background:raw.background==='smart'?'smart':'template',sources:sources,version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) }; }
-export function newCardTemplate(id: string): CardTemplate { const cover = id === 'portrait-magazine' || id === 'mix-portrait' || id === 'anniversary-photo'; return { photoMode: cover ? 'photo' : 'subject', photoFraming: cover ? 'cover' : 'fit', background: 'template', version: 1, id, palette: '', fill: false, depth: true, zoom: 1, offsetX: 0, offsetY: 0 }; }
-export function copyCardTemplate(raw: CardTemplate | undefined, includeSources:boolean=true): CardTemplate | undefined { return raw ? { freePlacement:normalizeTemplatePlacement(raw.freePlacement),depthGrid:raw.depthGrid,clockPosition:raw.clockPosition,clockAuto:raw.clockAuto,clockInk:raw.clockInk,photoFraming:raw.photoFraming,photoMode:raw.photoMode,background:raw.background,sources:includeSources&&raw.sources?JSON.parse(JSON.stringify(raw.sources)) as CapBlock[]:undefined, version: raw.version, id: raw.id, palette: raw.palette, fill: raw.fill, depth: raw.depth, zoom: raw.zoom, offsetX: raw.offsetX, offsetY: raw.offsetY } : undefined; }
+    return undefined; const definition=templateDefinition(raw.id)!;const sources=definition.kind==='ensemble'?definition.sources.slice(1).map((k:string,index:number):CapBlock=>{const cap=raw.sources?.[index];return cap?.k===k?JSON.parse(JSON.stringify(cap)) as CapBlock:{k:k};}):undefined;return { freePlacement:normalizeTemplatePlacement(raw.freePlacement),depthGrid:typeof raw.depthGrid==='string'&&/^[0-9a-f]{256}$/i.test(raw.depthGrid)?raw.depthGrid.toLowerCase():undefined,clockPosition:['top-left','top','top-right','bottom-left','bottom','bottom-right'].includes(raw.clockPosition??'')?raw.clockPosition:'top',clockAuto:raw.clockAuto===true,clockInk:['#FFFFFF','#202222'].includes(raw.clockInk??'')?raw.clockInk:'',photoFraming:raw.photoFraming==='cover'?'cover':'fit',photoMode:raw.photoMode==='photo'?'photo':'subject',background:raw.background==='smart'?'smart':'template',sources:sources,version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, petAppearance: isPetTemplate(raw.id) && (raw.petAppearance === 'space' || raw.petAppearance === 'photo') ? raw.petAppearance : undefined, petForeground: raw.id === 'pet-depth-clock' && raw.petForeground === false ? false : undefined, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) }; }
+export function newCardTemplate(id: string): CardTemplate { const cover = id === 'portrait-magazine' || id === 'mix-portrait' || id === 'anniversary-photo'; return { photoMode: cover ? 'photo' : 'subject', photoFraming: cover ? 'cover' : 'fit', background: 'template', version: 1, id, palette: '', fill: false, depth: true, petAppearance: isPetTemplate(id) ? 'space' : undefined, zoom: 1, offsetX: 0, offsetY: 0 }; }
+export function copyCardTemplate(raw: CardTemplate | undefined, includeSources:boolean=true): CardTemplate | undefined { return raw ? { freePlacement:normalizeTemplatePlacement(raw.freePlacement),depthGrid:raw.depthGrid,clockPosition:raw.clockPosition,clockAuto:raw.clockAuto,clockInk:raw.clockInk,photoFraming:raw.photoFraming,photoMode:raw.photoMode,background:raw.background,sources:includeSources&&raw.sources?JSON.parse(JSON.stringify(raw.sources)) as CapBlock[]:undefined, version: raw.version, id: raw.id, palette: raw.palette, fill: raw.fill, depth: raw.depth, petForeground: raw.petForeground, petAppearance: raw.petAppearance, zoom: raw.zoom, offsetX: raw.offsetX, offsetY: raw.offsetY } : undefined; }

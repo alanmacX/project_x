@@ -16,10 +16,10 @@ export async function deliverWidget(formId: string, json: string, dim: string, s
   let canvasWidth = 344, canvasHeight = dim === '2*4' ? 172 : (dim === '6*4' ? 516 : 344);
   try { const rect = await formProvider.getFormRect(formId); if (rect.width > 0 && rect.height > 0) { canvasWidth = rect.width; canvasHeight = rect.height; } } catch (_) {}
   const rectDone=Date.now();
-  const payload = await prepareWidgetPayload(json,contourCache,previousManifest,await prepareSceneRelief(JSON.stringify((JSON.parse(json) as FridgeState).cards)));
+  const payload = await prepareWidgetPayload(json,contourCache,previousManifest,await prepareSceneRelief(JSON.stringify(authored.cards)));
   const prepared=Date.now();
   try {
-    const state=JSON.parse(json) as FridgeState,canvasId=state.canvasId;
+    const state=authored,canvasId=state.canvasId;
     const revision=Date.now();
     const data: Record<string, Object> = {
       // One atomic scene, rather than four copies of all outlines and image references.

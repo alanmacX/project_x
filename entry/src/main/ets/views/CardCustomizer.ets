@@ -1,3 +1,6 @@
+import { PET_COURSE_PALETTE_NAMES } from '../model/PetTimetableScene';
+import { PetAppearanceArtwork, followsPetSpace, replacePetArtwork } from '../model/PetAppearanceProjection';
+import { isPetTemplate } from '../model/CardTemplate';
 import { SecondaryMenu } from './SecondaryMenu';
 import { HdsNavigation, HdsNavigationTitleMode, IconStyleMode } from '@kit.UIDesignKit';
 import { SpaceCollection, CollectedObject } from '../model/SpaceCollection';
@@ -389,10 +392,27 @@ export struct CardCustomizer {
   }
 
   private contentAvailable(): boolean {
-    return this.face.elements.length > 0
+    return isPetTemplate(this.face.template?.id ?? '') || this.face.elements.length > 0
       || this.photoTemplate()
       || this.face.template?.id === 'clock-bezel'
       || this.editableCapabilities().length > 0;
+  }
+
+  loadPetAppearance: (id: string) => Promise<PetAppearanceArtwork> = async (): Promise<PetAppearanceArtwork> => new PetAppearanceArtwork();
+
+  private async followSpacePet(): Promise<void> {
+    if (this.busy || !this.face.template || !isPetTemplate(this.face.template.id)) return;
+    const owner = this.face.id, id = this.face.template.id;
+    this.busy = true;
+    try {
+      const art = await this.loadPetAppearance(id);
+      if (!this.alive || owner !== this.face.id || this.face.template?.id !== id) return;
+      if (!art.portrait) { this.toast('暂时无法读取小贴形象'); return; }
+      this.face.template.petAppearance = 'space';
+      replacePetArtwork(this.face, art);
+      this.publishFace();
+    } catch (_) { if (this.alive) this.toast('暂时无法读取小贴形象'); }
+    finally { if (this.alive) this.busy = false; }
   }
 
   private directImportFacePhoto(): void {
@@ -583,25 +603,8 @@ export struct CardCustomizer {
     } catch (e) { this.toast((e as Error).message); } finally { this.busy = false; }
   }
 
-  /** Unlocked template variants: ensembles switch across all ensembles; photo cards switch across spatial designs! */
   private variants(): TemplateDefinition[] {
-    const curId = this.face.template?.id ?? '';
-    const curDef = templateDefinition(curId);
-    if (!curDef) return [];
-    if (curDef.kind === 'ensemble') {
-      if (SPATIAL_CROSS_IDS.includes(curId) || !!this.currentPhoto()?.src) {
-        const ens = CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => t.kind === 'ensemble');
-        const extra = CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => SPATIAL_CROSS_IDS.includes(t.id) && t.kind !== 'ensemble');
-        return ens.concat(extra);
-      }
-      return CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => t.kind === 'ensemble');
-    }
-    const sameKind = CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => t.kind === curDef.kind);
-    if (SPATIAL_CROSS_IDS.includes(curId) || !!this.currentPhoto()?.src) {
-      const cross = CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => SPATIAL_CROSS_IDS.includes(t.id) && t.kind !== curDef.kind);
-      return sameKind.concat(cross);
-    }
-    return sameKind;
+    return [];
   }
 
   private changeDesign(id: string): void {
@@ -729,6 +732,10 @@ export struct CardCustomizer {
     this.toast('已同步复用课表（' + (next.courses ?? []).length + ' 门）');
   }
 
+  private paletteName(index: number): string {
+    if (this.face.template?.id === 'pet-timetable') return PET_COURSE_PALETTE_NAMES[index];
+    return this.isAdaptiveAlbum() ? ['封面主色', '浅瓷底', '海报色', '深曜底'][index] : ['主打', '暖调', '高饱', '暗夜'][index];
+  }
   private palettePreviewColors(p: string): string[] {
     const clone = cardViewSnapshot(this.face);
     if (clone.template) clone.template.palette = p;
@@ -1203,7 +1210,7 @@ export struct CardCustomizer {
         Column() {
           SettingsSegmented({
             labels: this.contentAvailable()
-              ? (this.supportsDepthSubject() ? ['版式', '色彩', '景深构图'] : ['版式', '色彩', '内容细节'])
+              ? ((this.supportsDepthSubject() || this.face.template?.id === 'pet-depth-clock') ? ['版式', '色彩', '景深构图'] : ['版式', '色彩', '内容细节'])
               : ['版式', '色彩'],
             selectedIndex: this.editTab,
             appDark: this.appDark,
@@ -1435,6 +1442,7 @@ export struct CardCustomizer {
               }
                 .width(44)
                 .height(44)
+                .accessibilityText(this.paletteName(index))
                 .backgroundColor(this.palettePreviewColors(pal)[0])
                 .border({
                   width: this.face.template?.palette === pal ? 3 : 1,
@@ -1444,7 +1452,7 @@ export struct CardCustomizer {
                   this.face.template!.palette = pal;
                   this.publishFace();
                 })
-              Text(this.isAdaptiveAlbum() ? ['封面主色', '浅瓷底', '海报色', '深曜底'][index] : ['主打', '暖调', '高饱', '暗夜'][index])
+              Text(this.paletteName(index))
                 .fontSize(11)
                 .fontColor(this.face.template?.palette === pal ? AppDesign.text(this.appDark) : AppDesign.muted(this.appDark))
             }
@@ -1488,8 +1496,29 @@ export struct CardCustomizer {
   @Builder
   contentControls() {
     Column({ space: 10 }) {
-      /* 1. Zero-Friction Spatial Depth Studio (iOS Lock Screen Grade) */
-      if (this.supportsDepthSubject()) {
+      if (isPetTemplate(this.face.template?.id ?? '')) {
+        Flex({ wrap: FlexWrap.Wrap }) {
+          Row({ space: 7 }) {
+            this.chip('跟随小贴空间', followsPetSpace(this.face), () => this.followSpacePet())
+            this.chip('使用照片', !followsPetSpace(this.face), () => this.directImportFacePhoto())
+          }.margin({ right: 7, bottom: 5 })
+          this.chip('素材库', false, () => this.openMaterials('face'))
+        }.width('100%').padding({ left: 16, right: 16 })
+      }
+      if (this.face.template?.id === 'pet-depth-clock') {
+        Column({ space: 12 }) {
+          SettingsSegmented({
+            labels: ['穿插景深', '时间在前'],
+            selectedIndex: this.face.template.petForeground !== false ? 0 : 1,
+            appDark: this.appDark,
+            onSelect: (index: number) => {
+              if (this.face.template?.id !== 'pet-depth-clock') return;
+              this.face.template.petForeground = index === 0 ? undefined : false;
+              this.publishFace();
+            }
+          })
+        }.width('100%').padding({ left: 16, right: 16 })
+      } else if (this.supportsDepthSubject()) {
         if (!this.currentPhoto()?.src) {
           Row({ space: 10 }) {
             this.chip('从相册选图', true, () => this.directImportFacePhoto())
@@ -1986,9 +2015,11 @@ export struct CardCustomizer {
               .backgroundColor(AppDesign.control(this.appDark))
               .fontColor(AppDesign.text(this.appDark))
               .onClick(() => {
-                this.library.categorizeAlbum(this.assets[this.contentIndex]);
-                this.assets = this.library.items.slice();
-                this.toast('已归入专辑分类');
+                this.library.categorizeAlbum(this.assets[this.contentIndex]).then((): void => {
+                  if (!this.alive) return;
+                  this.assets = this.library.items.slice();
+                  this.toast('已归入专辑分类');
+                }).catch((error: Error): void => { if (this.alive) this.toast(error.message); });
               })
 
             Button(this.libraryPurpose === 'album' ? '使用这张封面' : '使用这个素材', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED })

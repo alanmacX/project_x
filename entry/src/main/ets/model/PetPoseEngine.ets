@@ -1,4 +1,5 @@
 import { displaySync } from '@kit.ArkGraphics2D';
+import { PetFaceKind } from './PetFace';
 
 export class PetFlight {
   progress: number = 0;
@@ -169,6 +170,9 @@ export class PetPose {
   roll: number = 0;
   blink: number = 1;
   blinkSkew: number = 0;
+  face: PetFaceKind = 'calm';
+  faceAmount: number = 0;
+  eyeLead: number = 0;
   stretch: number = 0;
   follow: number = 0;
   vinyl: number = 0;
@@ -320,6 +324,7 @@ export class PetPoseEngine {
   private springV: number = 0;
   private springTarget: number = 0;
   private blinkAt: number = 3.5 + Math.random() * 2;
+  private blinkSide: number = 1;
   private vinylAt: number = -Infinity;
   private nextVinyl: number = 11;
   private previousFallback: number = 0;
@@ -592,6 +597,47 @@ export class PetPoseEngine {
     p.blinkSkew=motion[7];
   }
 
+  private sampleFace(p: PetPose, t: number): void {
+    p.face = 'calm'; p.faceAmount = 0; p.eyeLead = 0;
+    let age = 0;
+    const active = this.reactions[0];
+    if (active) {
+      const kind = active.kind;
+      p.face = kind === 'shy' ? 'content' : kind === 'peek' ? 'curious' :
+        kind === 'hop' ? 'surprised' : kind === 'stretch' ? 'sleepy' : 'joy';
+      age = t - active.start;
+      p.faceAmount = p.face === 'surprised' ? envelope(age, .62, .09, .42) :
+        envelope(age, reactionDuration(kind), p.face === 'sleepy' ? .39 : .16, .36);
+    } else if (p.vinyl > .04) {
+      p.face = 'content'; p.faceAmount = p.vinyl;
+    } else if (this.lastIdle >= 0) {
+      const kind = this.lastIdle;
+      age = t - this.idleStart + this.idlePhase;
+      p.face = kind === 4 || kind === 8 ? 'sleepy' : kind === 0 || kind === 2 || kind === 10 ?
+        'curious' : kind === 6 ? 'surprised' : kind === 1 || kind === 9 ? 'content' : 'calm';
+      p.faceAmount = this.idleWeight * envelope(age, IDLE_LENGTH[kind] - .22, .36, .38);
+    }
+    if (p.face === 'curious') {
+      p.eyeLead = (.72 * envelope(age, .58, .11, .27) - .62 * envelope(age - .43, .64, .16, .38)) * p.faceAmount;
+    } else if (p.face === 'joy' || p.face === 'sleepy') {
+      p.eyeLead = .78 * envelope(age, .49, .11, .27) * p.faceAmount;
+    }
+  }
+
+  private sampleBlink(p: PetPose, t: number): void {
+    if (t >= this.blinkAt + .21) {
+      this.blinkAt = t + 3.5 + Math.random() * 1.89;
+      this.blinkSide *= -1;
+    }
+    const age = t - this.blinkAt;
+    if (age < 0 || age >= .21) return;
+    const left = 1 - .96 * envelope(age - (this.blinkSide > 0 ? 0 : .027), .17, .05, .09);
+    const right = 1 - .96 * envelope(age - (this.blinkSide > 0 ? .027 : 0), .17, .05, .09);
+    const leftOpen = p.blink * (1 - p.blinkSkew) * left;
+    p.blink = Math.max(.08, p.blink * right);
+    p.blinkSkew = 1 - leftOpen / p.blink;
+  }
+
   sample(showVinyl: boolean, roomActive: boolean = false): PetPose {
     const t = this.time;
     const p = this.sampledPose;
@@ -602,8 +648,6 @@ export class PetPoseEngine {
     p.y = 0.024 * (1 - Math.cos(2 * Math.PI * t / 3.6));
     p.yaw = 0.095 * wave(t, 6.4) + 0.04 * wave(t, 9.2 * Math.sqrt(2));
     p.roll = 0.045 * wave(t, 9.2) + 0.023 * wave(t, 6.4 * Math.sqrt(3));
-    if (t >= this.blinkAt + 0.11) this.blinkAt = t + 3.5 + Math.random() * 1.89;
-    p.blink -= 0.88 * envelope(t - this.blinkAt, 0.11, 0.055, 0.055);
     if (!showVinyl) {
       this.vinylAt = -Infinity;
       this.nextVinyl = t + 11;
@@ -622,6 +666,8 @@ export class PetPoseEngine {
     const step=this.lastIdleSample<0 ? 0 : Math.min(.20,Math.max(0,t-this.lastIdleSample));
     this.sampleIdle(p, t, roomActive);
     this.sampleReactions(p, t);
+    this.sampleFace(p, t);
+    this.sampleBlink(p, t);
     while (this.taps.length && t - this.taps[0].start >= .52) this.taps.shift();
     for (const event of this.taps) {
       const a = t - event.start;

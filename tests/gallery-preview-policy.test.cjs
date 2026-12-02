@@ -20,7 +20,7 @@ const {Fixture}=execute(`export class Fixture {
  ${loading}
  ${source}
  ${policy}
-}`,{PREVIEW_RENDER_FINGERPRINT:'render-v1',GalleryItem:gallery.GalleryItem,reads,snapshots,capabilityRenderTick:clock.capabilityRenderTick,storageSnapshot:JSON.stringify,rememberedGalleryPreview:()=>null,cachedGalleryPreview:async()=>null,widgetRectangles:()=>{throw Error('navigation must reuse measured geometry');}});
+}`,{PREVIEW_RENDER_FINGERPRINT:'render-v1',GalleryItem:gallery.GalleryItem,reads,snapshots,cardCapabilityRenderTick:clock.cardCapabilityRenderTick,storageSnapshot:JSON.stringify,rememberedGalleryPreview:()=>null,cachedGalleryPreview:async()=>null,widgetRectangles:()=>{throw Error('navigation must reuse measured geometry');}});
 (async()=>{
  const f=new Fixture();await Promise.race([f.loadItems('a'),new Promise((_,reject)=>setTimeout(()=>reject(Error('return navigation blocked by snapshot queue')),200))]);
  assert.deepEqual(reads,['a'],'returning rereads the changed canvas, not the entire catalog');assert.deepEqual(snapshots,['a']);

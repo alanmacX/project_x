@@ -44,7 +44,7 @@ struct WidgetBinding {
     }catch(e){if(this.alive)this.error=(e as Error).message;}
   }
   private async choose(id:string):Promise<void>{
-    if(this.busy||!this.ready)return;this.busy=true;this.error='';
+    if(this.busy||!this.ready||id===this.selectedId)return;this.busy=true;this.error='';
     try{
       await bindWidget(this.context(),this.formId,id,this.dimension);
       if(!this.alive)return;this.selectedId=id;
@@ -68,7 +68,7 @@ struct WidgetBinding {
       }.width('100%').padding({left:12,right:12,top:8,bottom:8})
     }.width('100%').height(60).padding(0).borderRadius(14)
       .backgroundColor(Color.Transparent).enabled(!this.busy)
-      .onClick(()=>this.choose(item.id)).accessibilityText('绑定 '+item.name+(item.id===this.selectedId?'，已选中':''))
+      .onClick(()=>this.choose(item.id)).accessibilitySelected(item.id===this.selectedId).accessibilityText('绑定 '+item.name+(item.id===this.selectedId?'，已选中':''))
   }
   build(){
     // The extension surface is opaque on the launcher. Only the rounded corner
@@ -80,7 +80,7 @@ struct WidgetBinding {
         if(this.dimension){Text(this.dimension.replace('*','×')).fontSize(12).fontColor(AppDesign.muted(this.appDark)).padding({left:8,right:8,top:3,bottom:3})}
       }.width('100%')
 
-      if(!this.ready&&!this.error){LoadingProgress().width(28).height(28).layoutWeight(1)}
+      if(!this.ready&&!this.error){Column(){LoadingProgress().width(28).height(28).accessibilityText('正在读取画布')}.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)}
       else if(this.ready&&!this.choices.length){
         Column({space:6}){
           Text('还没有这个尺寸的画布').fontSize(15).fontColor(AppDesign.text(this.appDark))
@@ -91,7 +91,7 @@ struct WidgetBinding {
           .width('100%').layoutWeight(1).scrollBar(BarState.Auto).edgeEffect(EdgeEffect.None).fadingEdge(true,{fadingEdgeLength:LengthMetrics.vp(8)})
       }
       if(this.error){Text(this.error).fontColor('#D3423C').fontSize(12).maxLines(2).width('100%')}
-    }.width('100%').layoutWeight(1).padding({left:16,right:16,top:12,bottom:8})
+    }.width('100%').constraintSize({maxWidth:560}).layoutWeight(1).padding({left:16,right:16,top:12,bottom:8})
       .backgroundColor($r('sys.color.comp_background_secondary')).borderRadius(20).clip(true)
     }.width('100%').height('100%').backgroundColor(this.appDark?'#303338':'#F4F5F7')
   }

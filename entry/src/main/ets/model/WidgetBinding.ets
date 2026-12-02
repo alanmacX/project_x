@@ -1,3 +1,5 @@
+import { projectCurrentPet } from './PetAppearanceHost';
+import { PET_STORAGE_KEY } from './PetProfile';
 import { getLibraryPreferences } from './LibraryStorage';
 import { selectWidgetCanvas, WidgetGuard } from './WidgetRegistry';
 import { readCatalog, canvasKey, CanvasEntry, withScenePolicy, sceneDocumentExists } from './CanvasLibrary';
@@ -34,8 +36,9 @@ export async function bindWidget(context:Context,formId:string,canvasId:string,d
     const target=normalizeState(JSON.parse(targetJson) as FridgeState);
     return target.canvasDimension===dimension?target:null;
   });
-  const projected=await projectCapabilityData(scene.state,context);
-  await updateWidget(formId,JSON.stringify(projected),dimension,sceneWidgetContext(scene),await prefs.get('fridge_render_contours_v1_'+scene.state.canvasId,'') as string,new WidgetGuard(context,instance));
+  const projected=await projectCurrentPet(await projectCapabilityData(scene.state,context),context);
+  const delivered=await updateWidget(formId,JSON.stringify(projected),dimension,sceneWidgetContext(scene),await prefs.get('fridge_render_contours_v1_'+scene.state.canvasId,'') as string,new WidgetGuard(context,instance),projected.pet?.enabled?await prefs.get(PET_STORAGE_KEY,'') as string:'');
+  if(delivered===false)throw new Error('桌面绑定已更新，请重新打开');
   if(instance.kind==='desktop'){
     await scheduleWidget(prefs,formId,Math.min(widgetBoundary(base,now),widgetBoundary(scene.state,now)),now);
   }

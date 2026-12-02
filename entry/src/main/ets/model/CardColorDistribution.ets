@@ -1,3 +1,4 @@
+import { batteryRibbonWidth } from './BatteryPresentation';
 import { cardTemplateScene, TemplateMark } from './TemplateScene';
 import { FridgeCard, CanvasElement, materialColors, BOARD_W, BOARD_H, RECT_CORNER_RADIUS, ALBUM_CARD_CORNER_RADIUS } from './CardSchema';
 import { BackgroundAnchor } from './CardSchema';
@@ -9,7 +10,7 @@ export function cardColorRaster(card:FridgeCard, images:Map<string,ColorRaster>,
   const width=size,height=Math.max(12,Math.min(96,Math.round(size*card.h/Math.max(1,card.w))));
   const rgba=new Uint8Array(width*height*4),paper=rgb(materialColors(card.material,card.paper)[0]);
   const subject=card.shape==='subject',mask=images.get(card.cutout),album=card.capability?.k==='album'?images.get(card.capability.albumCover??''):undefined;
-  const template=card.template?cardTemplateScene(card,Date.now()):undefined,marks=template?.marks.filter(m=>['rect','circle','arc','image'].includes(m.kind))??[];
+  const template=card.template?cardTemplateScene(card,Date.now()):undefined,marks=template?.marks.filter(m=>['rect','circle','arc','image'].includes(m.kind)||(m.kind==='path'&&m.r>0&&m.sweep>0))??[];
   const elements=card.elements.filter((el:CanvasElement)=>el.kind==='image'||el.kind==='shape');
   // Match the two image/shape stacks surrounding the capability foreground.
   const layers=elements.filter((el:CanvasElement)=>el.behindCapability).concat(elements.filter((el:CanvasElement)=>!el.behindCapability));
@@ -122,12 +123,19 @@ function templatePixel(card:FridgeCard,marks:TemplateMark[],images:Map<string,Co
   let out=base;
   for(const m of marks){
     const a=-m.angle*Math.PI/180,dx=x-m.x-m.w/2,dy=y-m.y-m.h/2,px=dx*Math.cos(a)-dy*Math.sin(a)+m.w/2,py=dx*Math.sin(a)+dy*Math.cos(a)+m.h/2;
+    if(m.kind==='path'&&m.r>0){
+      const angle=(Math.atan2(y-m.y,x-m.x)*180/Math.PI-m.start+720)%360;
+      if(angle<=m.sweep&&Math.abs(Math.hypot(x-m.x,y-m.y)-m.r)<=batteryRibbonWidth(m.sweep,angle,m.w,m.h)/2)
+        out=over(out,rgb(m.color),m.opacity);
+      continue;
+    }
     if(m.kind==='arc'){
       const distance=Math.hypot(x-m.x,y-m.y);if(Math.abs(distance-m.r)>m.stroke/2)continue;
       const angle=(Math.atan2(y-m.y,x-m.x)*180/Math.PI-m.start+720)%360;if(angle>m.sweep)continue;out=over(out,rgb(m.color),m.opacity);continue;
     }
     if(px<0||py<0||px>m.w||py>m.h)continue;
     if(m.kind==='image'){
+      if(m.clipW>0&&m.clipH>0&&(x<m.clipX||y<m.clipY||x>=m.clipX+m.clipW||y>=m.clipY+m.clipH))continue;
       const source=images.get(m.src);
       if(source){
         let u=px/m.w,v=py/m.h;

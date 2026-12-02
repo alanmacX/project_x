@@ -1,5 +1,10 @@
+import { petLessonPosition } from './PetTimetableScene';
 import { FridgeCard, bounded } from './CardSchema';
+import { isPetTemplate } from './CardTemplate';
 import { validDay } from './HolidayCalendar';
+import { daysLeftOf } from './CapabilityCalendar';
+import { batteryLevel, batteryRingPoint } from './BatteryPresentation';
+import { petCountdownPerformance, petDuetOffset } from './PetTemplatePerformance';
 
 export interface TemplateActionZone {
   key: string;
@@ -9,6 +14,78 @@ export interface TemplateActionZone {
   wPct: number;
   hPct: number;
   label: string;
+}
+
+export class PetPortraitBox {
+  x: number = 0;
+  y: number = 0;
+  size: number = 0;
+}
+
+export function petTemplatePortraitBox(id: string, wide: boolean, offset: number = 0): PetPortraitBox {
+  const box = new PetPortraitBox();
+  if (id === 'pet-depth-clock') {
+    box.x = wide ? 150 : 48; box.y = wide ? 53 : 86; box.size = wide ? 96 : 204;
+  } else {
+    box.x = wide ? 14 : 14; box.y = wide ? 9 : 66; box.size = wide ? 141 : 153;
+  }
+  box.x += offset;
+  return box;
+}
+
+export class PetBatteryDial {
+  cx: number = 150;
+  cy: number = 0;
+  radius: number = 0;
+  stroke: number = 0;
+  valueY: number = 0;
+  valueSize: number = 0;
+  valueWidth: number = 0;
+  pointer: PetPortraitBox = new PetPortraitBox();
+}
+
+export function petBatteryDial(wide: boolean, level: number): PetBatteryDial {
+  const dial = new PetBatteryDial();
+  dial.cx = wide ? 220 : 150;
+  dial.cy = wide ? 72 : 147;
+  dial.radius = wide ? 50 : 111;
+  dial.stroke = wide ? 9 : 17;
+  dial.valueY = wide ? 111 : 219;
+  dial.valueSize = wide ? 25 : 39;
+  dial.valueWidth = wide ? 52 : 82;
+  if (level >= 0) {
+    const point = batteryRingPoint(dial.cx, dial.cy, dial.radius, level);
+    dial.pointer.size = wide ? 40 : 66;
+    dial.pointer.x = point.x - dial.pointer.size / 2;
+    dial.pointer.y = point.y - dial.pointer.size / 2;
+  }
+  return dial;
+}
+
+/** Desktop-only interactive region, fitted with exactly the same letterbox as the portrait. */
+export function petTemplateActionZone(card: FridgeCard, tick: number = Date.now()): TemplateActionZone | null {
+  const id=card.template?.id??'';
+  if(card.hidden||!isPetTemplate(id)||card.w<=0||card.h<=0||!card.elements.some(e=>e.kind==='image'&&e.src.length>0))return null;
+  const wide=card.w/card.h>=1.5, sceneH=wide?150:300;
+  let reading = '';
+
+  if (id === 'pet-countdown') {
+    const date = card.capability?.date ?? '';
+    reading = petCountdownPerformance(validDay(date) ? daysLeftOf(date, tick) : null).readout;
+  }
+  const box=id==='pet-battery'
+    ? petBatteryDial(wide,card.capability ? batteryLevel(card.capability) : -1).pointer
+    : petTemplatePortraitBox(id,wide,petDuetOffset(id,wide,reading));
+  if(id==='pet-timetable' && card.capability){
+    const course=petLessonPosition(card.capability,tick,wide);
+    box.x=course.pointerX;box.y=course.pointerY;box.size=course.pointerSize;
+  }
+  if (box.size <= 0) return null;
+  const unit=Math.min(card.w/300,card.h/sceneH);
+  const x=(card.w-300*unit)/2+box.x*unit,y=(card.h-sceneH*unit)/2+box.y*unit;
+  // The top of the portrait box includes transparent pixels and clock digits.
+  return {key:card.id+'_pet_hop',operation:'petTemplateHop',xPct:(x+box.size*unit*.08)/card.w*100,
+    yPct:(y+box.size*unit*.26)/card.h*100,wPct:box.size*unit*.84/card.w*100,hPct:box.size*unit*.70/card.h*100,label:'逗小贴跳一下'};
 }
 
 export function civilDateKey(ms: number): string {

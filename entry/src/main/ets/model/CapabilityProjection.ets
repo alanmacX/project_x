@@ -2,10 +2,15 @@ import { FridgeState, CapBlock } from './CardSchema';
 import { cardCapabilities } from './TemplateSources';
 import { needsDataRefresh } from './CapabilityData';
 import { readCapability } from './CapabilityService';
+/** A failed provider poll must not replace a previously delivered reading. */
+export function hasUnavailableLiveData(state:FridgeState):boolean {
+ return state.cards.some(card=>!card.hidden&&cardCapabilities(card).some(cap=>
+  (cap.k==='battery'||cap.k==='agenda'&&cap.agendaSource==='system')&&cap.refreshState==='failed'));
+}
 /** Detached display values, including the private sources of an atomic template. */
 export async function projectCapabilityData(state:FridgeState,context:Context):Promise<FridgeState>{
  const values:CapBlock[][]=await Promise.all(state.cards.map(async(card):Promise<CapBlock[]>=>Promise.all(cardCapabilities(card).map(async(cap):Promise<CapBlock>=>{
-   if(!(cap.k==='battery'||cap.k==='agenda'&&cap.agendaSource==='system'))return cap;
+   if(card.hidden||!(cap.k==='battery'||cap.k==='agenda'&&cap.agendaSource==='system'))return cap;
    const value=needsDataRefresh(cap)?await readCapability(cap,context):JSON.parse(JSON.stringify(cap)) as CapBlock;value.attemptedAt=undefined;value.updatedAt=undefined;return value;
  }))));
  if(!values.some((caps,index)=>JSON.stringify(caps)!==JSON.stringify(cardCapabilities(state.cards[index]))))return state;

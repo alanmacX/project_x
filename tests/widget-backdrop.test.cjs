@@ -27,8 +27,8 @@ const clock=new clockEnv.exports.Clock();let writes=0,value=120000;
 Object.defineProperty(clock,'renderTick',{get:()=>value,set:v=>{value=v;writes++;}});
 clock.rev=120100;clock.syncRenderClock();clock.rev=150000;clock.syncRenderClock();assert.equal(writes,0,'identical minute revisions do not dirty every Form card');
 clock.rev=180001;clockNow=180001;clock.syncRenderClock();assert.equal(writes,1);assert.equal(value,180000,'time-based cards still advance at the next minute');
-assert.match(form,/tick:capabilityRenderTick\(this.cardMap\[id\]\.capability,this.renderTick\)/);
-assert.match(form,/\.renderGroup\(this.incoming===null\)/,'whole bounded Form caches native launch scaling, background fades stay live');
+assert.match(form,/tick:cardCapabilityRenderTick\(this.cardMap\[id\],this.renderTick\)/);
+assert.match(form,/\.renderGroup\(this.incoming===null&&!this.hasPetTemplate&&!this.petPlacement.enabled\)/,'whole bounded Form caches native launch scaling only while its foreground is static');
 console.log('PASS Form render clock: repeated revisions do not rerender unchanged artwork; minute boundaries still update.');
 
 // Restore the original full-host composition without fitted/letterboxed artwork.
@@ -37,3 +37,12 @@ assert.match(form,/scaleFactor:this.widthValue\(\)\/BOARD_W/);
 assert.match(form,/scenePercent\(this.cardMap\[id\],this.hostAspect\(\)\)/);
 assert.equal(routed.params.canvasAspect,String(4/3), 'App opens at the visible desktop host ratio');
 console.log('PASS original full-host composition, proportion-preserving cards and actual host ratio routing.');
+
+const petHandlers=form.slice(form.indexOf('  private hopPetTemplate('),form.indexOf('  build()'));
+const ipc=[];let time=120000;
+const hopEnv={exports:{},Date:{now:()=>time},postCardAction:(_,msg)=>ipc.push(msg)};
+vm.runInNewContext(ts.transpileModule('export class Hop {alive=true;canvasId="canvas";petTemplatePulse=0;lastPetTemplateHop=0;hostAspect(){return 1;}'+petHandlers+'}',{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,hopEnv);
+const hop=new hopEnv.exports.Hop();hop.triggerZone('pet','petTemplateHop');hop.open();
+assert.equal(hop.petTemplateTarget,'pet');assert.equal(hop.petTemplatePulse,1);assert.equal(ipc.length,0,'pet tap animates locally and suppresses opening the app');
+hop.triggerZone('pet','petTemplateHop');assert.equal(hop.petTemplatePulse,1,'rapid taps cannot stack animations');
+time+=460;hop.open();assert.equal(ipc[0].action,'router','tapping elsewhere still opens the canvas');

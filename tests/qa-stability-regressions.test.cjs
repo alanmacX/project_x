@@ -189,6 +189,8 @@ function transpileRun(source, globals = {}) {
           scheduleWidget: async (_prefs, formId, boundary) => { calls.push({ op: 'scheduleWidget', formId, boundary }); }
         };
       }
+      if (name === './PetAppearanceHost') return { projectCurrentPet: async state => state };
+      if (name === './PetProfile') return { PET_STORAGE_KEY: 'pet-profile' };
       if (name === './SystemAppearance') return { systemIsDark: () => false };
       throw new Error('Unexpected import: ' + name);
     }

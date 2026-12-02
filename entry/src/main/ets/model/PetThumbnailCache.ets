@@ -1,68 +1,57 @@
+import { petStageSwatch } from './PetStagePalette';
+import { PetPoseAsset, PetPortraitPose, petPortraitFileName } from './PetTemplatePerformance';
 import { resourceManager } from '@kit.LocalizationKit';
+import { image } from '@kit.ImageKit';
+import { fileIo } from '@kit.CoreFileKit';
 import { PetProfile } from './PetProfile';
-import { PetRenderedPortrait, PetSoftware3D, PetSoftwareState } from './PetSoftware3D';
+import { PetSoftware3D, PetSoftwareState } from './PetSoftware3D';
 
-export interface PetStageSwatch {
-  id: string;
-  label: string;
-  color: string;
-}
+// Portraits are immutable document assets (including in undo, backups, and Forms).
+// The filename encodes the renderer revision as well as the appearance.
+const pendingPortraits: Map<string, Promise<string>> = new Map();
 
-export const PET_STAGE_SWATCHES: PetStageSwatch[] = [
-  { id: 'cream-apricot', label: '奶油杏', color: '#EEEADF' },
-  { id: 'taro-milk', label: '芋奶蓝', color: '#9AA8BC' },
-  { id: 'matcha-oat', label: '抹茶燕麦', color: '#A5AD93' },
-  { id: 'sesame-latte', label: '芝麻拿铁', color: '#777477' },
-  { id: 'cocoa-toast', label: '可可吐司', color: '#C58D77' }
-];
-
-export function petStageSwatch(id: string): PetStageSwatch {
-  return PET_STAGE_SWATCHES.find((swatch: PetStageSwatch): boolean => swatch.id === id) ?? PET_STAGE_SWATCHES[0];
-}
-
-export class PetThumbnailCache {
-  private static portraits: Map<string, PetRenderedPortrait> = new Map();
-  private static pending: Map<string, Promise<PetRenderedPortrait>> = new Map();
-
-  static signature(profile: PetProfile): string {
-    return [profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear].join(':');
-  }
-
-  static peek(profile: PetProfile): PetRenderedPortrait | undefined {
-    const key = PetThumbnailCache.signature(profile);
-    const portrait = PetThumbnailCache.portraits.get(key);
-    if (portrait) {
-      PetThumbnailCache.portraits.delete(key);
-      PetThumbnailCache.portraits.set(key, portrait);
-    }
-    return portrait;
-  }
-
-  static async get(resources: resourceManager.ResourceManager, profile: PetProfile): Promise<PetRenderedPortrait> {
-    const key = PetThumbnailCache.signature(profile);
-    const cached = PetThumbnailCache.peek(profile);
-    if (cached) return cached;
-    const pending = PetThumbnailCache.pending.get(key);
-    if (pending) return pending;
-    const state: PetSoftwareState = {
-      species: profile.species, materialId: profile.materialId, color: petStageSwatch(profile.paletteId).color,
-      hat: profile.hat, eyewear: profile.eyewear, showLamp: false, showPlant: false, showVinyl: false, lampOn: false, darkMode: false
-    };
-    const job = PetSoftware3D.renderFramedPortrait(resources, state, 320);
-    PetThumbnailCache.pending.set(key, job);
+async function writePortrait(resources: resourceManager.ResourceManager, path: string, state: PetSoftwareState, pose: PetPortraitPose): Promise<string> {
+  const portrait = await PetSoftware3D.renderFramedPortrait(resources, state, pose === 'rest' ? 320 : 256, pose);
+  const packer = image.createImagePacker();
+  const temp = path + '.tmp';
+  try {
+    const file = await fileIo.open(temp, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
     try {
-      const portrait = await job;
-      const entries = PetThumbnailCache.portraits;
-      entries.set(key, portrait);
-      if (entries.size > 16) {
-        // An Image may still hold an evicted PixelMap; don't release it out from under the view.
-        const oldest = entries.keys().next();
-        if (!oldest.done) entries.delete(oldest.value);
-      }
-      AppStorage.setOrCreate('pet3dThumbVersion', (AppStorage.get<number>('pet3dThumbVersion') ?? 0) + 1);
-      return portrait;
+      await packer.packToFile(portrait.pixelMap, file.fd, { format: 'image/png', quality: 100 });
     } finally {
-      PetThumbnailCache.pending.delete(key);
+      await fileIo.close(file);
     }
+    await fileIo.rename(temp, path);
+    return 'file://' + path;
+  } finally {
+    try { await fileIo.unlink(temp); } catch (_) {}
+    try { await packer.release(); } catch (_) {}
+    try { await portrait.pixelMap.release(); } catch (_) {}
   }
+}
+
+export async function ensurePetPortraitFile(resources: resourceManager.ResourceManager, filesDir: string,
+  profile: PetProfile, pose: PetPortraitPose = 'rest'): Promise<string> {
+  const key = [profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear].join('_');
+  const path = filesDir + '/' + petPortraitFileName(key, pose);
+  const pending = pendingPortraits.get(path);
+  if (pending) return pending;
+  if (fileIo.accessSync(path)) return 'file://' + path;
+  const state: PetSoftwareState = {
+    species: profile.species, materialId: profile.materialId, color: petStageSwatch(profile.paletteId).color,
+    hat: profile.hat, eyewear: profile.eyewear, showLamp: false, showPlant: false, showVinyl: false, lampOn: false, darkMode: false
+  };
+  const job = writePortrait(resources, path, state, pose);
+  pendingPortraits.set(path, job);
+  try { return await job; } finally { pendingPortraits.delete(path); }
+}
+
+export async function ensurePetPoseAssets(resources: resourceManager.ResourceManager, filesDir: string,
+  profile: PetProfile, poses: PetPortraitPose[]): Promise<PetPoseAsset[]> {
+  const assets: PetPoseAsset[] = [];
+  for (const pose of poses) {
+    const src = await ensurePetPortraitFile(resources, filesDir, profile, pose).catch((): string => '');
+    if (src) assets.push({ pose: pose, src: src });
+  }
+  return assets;
 }

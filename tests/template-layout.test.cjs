@@ -1,6 +1,6 @@
 process.env.TZ='Asia/Shanghai';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('previewer/shared-models.js','utf8'),ctx);const load=n=>ctx.FridgeCore.load(n),factory=load('TemplateFactory'),catalog=load('CardTemplate').CARD_TEMPLATES.filter(t=>t.kind!=='ensemble'),schema=load('CardSchema'),render=load('TemplateScene'),text=load('TemplateTextLayout');
+const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('previewer/shared-models.js','utf8'),ctx);const load=n=>ctx.FridgeCore.load(n),factory=load('TemplateFactory'),catalog=load('CardTemplate').ALL_CARD_TEMPLATES.filter(t=>t.kind!=='ensemble'),schema=load('CardSchema'),render=load('TemplateScene'),text=load('TemplateTextLayout');
 const times=['2026-02-01T23:59:00+08:00','2024-02-29T00:00:00+08:00','2026-11-01T10:08:00+08:00','2026-12-31T23:59:00+08:00','2026-08-31T23:59:00+08:00'];
 const long='跨学科研究方法与现代工程实践·👨‍👩‍👧‍👦Cafe\u0301🇨🇳 '.repeat(20);
 function scenario(card,mode,tick){const cap=card.capability;cap.title=mode==='long'?long:'日程与课程';cap.city=mode==='long'?long:'加德满都';cap.zone='Asia/Kathmandu';cap.date=mode==='invalid'?'2026-02-31':mode==='long'?'1900-01-01':'2099-12-31';cap.percent=mode==='invalid'?NaN:mode==='empty'?-1:100;cap.semester='2026-08-31';
@@ -20,7 +20,7 @@ for(const item of catalog)for(const mode of ['empty','long','invalid','photo'])f
 assert.deepEqual(Array.from(text.templateClusters('👨‍👩‍👧‍👦e\u0301🇨🇳')),['👨‍👩‍👧‍👦','e\u0301','🇨🇳']);
 const longCard=factory.makeTemplateCards('course-next',1,()=> 'course')[0],tick=Date.parse('2026-11-01T10:08:00+08:00');scenario(longCard,'long',tick);assert.ok(render.cardTemplateScene(longCard,tick).marks.some(m=>m.kind==='text'&&m.lines===2));
 const invalid=factory.makeTemplateCards('countdown-paper',1,()=> 'invalid')[0];scenario(invalid,'invalid',tick);assert.ok(render.cardTemplateScene(invalid,tick).marks.some(m=>m.text==='—'),'invalid dates stay unconfigured');
-console.log(`PASS template layout: ${scenes} scenes / ${labels} text slots; 39 designs, 4 data extremes, 5 boundary dates, 4 aspect ratios, 4 palettes; measured fitting and Unicode clusters`);
+console.log(`PASS template layout: ${scenes} scenes / ${labels} text slots; ${catalog.length} designs, 4 data extremes, 5 boundary dates, 4 aspect ratios, 4 palettes; measured fitting and Unicode clusters`);
 
 const august=factory.makeTemplateCards('calendar-month',1,()=> 'six')[0],grid=render.cardTemplateScene(august,Date.parse('2026-08-31T12:00:00+08:00'));assert.ok(grid.marks.some(m=>m.kind==='text'&&m.text==='31'&&m.y===256),'six-row month shows the final date');
 for(const zone of ['America/New_York','Europe/Berlin','Pacific/Auckland']){process.env.TZ=zone;const date=new Date(2026,5,1,0,0),card=factory.makeTemplateCards('year-dots',1,()=> zone)[0];assert.ok(render.cardTemplateScene(card,date.getTime()).marks.some(m=>m.text==='已过 151 天'),'civil day count must survive DST: '+zone);}process.env.TZ='Asia/Shanghai';

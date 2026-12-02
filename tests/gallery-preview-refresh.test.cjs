@@ -4,12 +4,12 @@ const view=fs.readFileSync('entry/src/main/ets/views/CanvasGallery.ets','utf8');
 const page=fs.readFileSync('entry/src/main/ets/pages/Index.ets','utf8');
 function between(text,a,b){return text.slice(text.indexOf(a),text.indexOf(b,text.indexOf(a)));}
 function execute(source,globals={}){const env={exports:{},...globals};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,env);return env.exports;}
-let primeGate=null,packGate=null,snapshotCount=0;const committed=[],deleted=[];
+let primeGate=null,packGate=null,snapshotCount=0;const committed=[],deleted=[],captureDelays=[];
 const {Fixture}=execute(`export class Fixture {
  alive=true;pageVisible=true;busy=false;previewsPaused=false;generation=0;pendingIds=new Set();previewQueue=Promise.resolve();previewFileSequence=0;warmAllowed=false;warmingIds=new Set();warmRequests=new Map();widgetRects={};documentRequests=new Map();previewTick=0;
  items=[{id:'a',name:'A',loaded:true,dimension:'4*4',aspect:1,preview:'old.png',previewSource:'previous'}];documents=new Map([['a',{signature:'old',cards:[],canvasDimension:'4*4',canvasAspect:1}]]);visibleIds=new Set(['a']);
  previewSource(state){return state.signature;}artwork(){}loadItems(){}onLoad=async()=>this.documents.get('a');
- getUIContext(){return {getHostContext:()=>({cacheDir:'/cache'}),getComponentSnapshot:()=>({createFromBuilder:async()=>{snapshotCount();return {release:async()=>{}};}})};}
+ getUIContext(){return {getHostContext:()=>({cacheDir:'/cache'}),getComponentSnapshot:()=>({createFromBuilder:async(_builder,delay)=>{snapshotCount();captureDelays.push(delay);return {release:async()=>{}};}})};}
  ${between(view,'  private pageVisibilityChanged():', '  private async warmPreview(')}
  ${between(view,'  private async warmPreview(', '  private previewWorkAllowed(')}
  ${between(view,'  private previewWorkAllowed(', '  private reload(')}
@@ -17,7 +17,7 @@ const {Fixture}=execute(`export class Fixture {
  ${between(view,'  private requestPreview(', '  private previewUnavailable(')}
 }`,{
  GalleryItem:class{},GalleryThumbnail:class{},GALLERY_MEASUREMENT_DELAY_MS:300,storageSnapshot:JSON.stringify,
- primeRenderContours:async()=>{if(primeGate){const gate=primeGate;primeGate=null;await gate;}},snapshotCount:()=>snapshotCount++,
+ primeRenderContours:async()=>{if(primeGate){const gate=primeGate;primeGate=null;await gate;}},snapshotCount:()=>snapshotCount++,captureDelays,
  image:{createImagePacker:()=>({packToFile:async()=>{if(packGate){const gate=packGate;packGate=null;await gate;}},release:async()=>{}})},
  fileIo:{OpenMode:{CREATE:1,READ_WRITE:2},open:async()=>({fd:1}),closeSync(){},unlink:async path=>deleted.push(path)},
  saveGalleryPreview:async(dir,id,item)=>committed.push(item),Date:class extends Date{static now(){return 123456;}},
@@ -54,6 +54,10 @@ const nextState=signature=>({signature,cards:[],canvasDimension:'4*4',canvasAspe
  const old=metadata.prepareReturn('a'),fresh=metadata.prepareReturn('a');resolvers[1](nextState('latest'));await fresh;resolvers[0](nextState('late-old'));await old;
  assert.equal(metadata.documents.get('a').signature,'latest','late metadata read cannot overwrite a more recent document');assert.equal(metadata.items,oldRows);assert.equal(metadata.previewTick,120000,'clock refresh uses stable minute buckets');
  const clock=new Fixture();clock.previewTimeChanged();await new Promise(r=>setImmediate(r));await drain(clock);assert.equal(clock.items[0].previewSource,'old','minute refresh first rereads the document and then captures');
+ const immediate=new Fixture();immediate.documents.set('a',{...nextState('template-only'),cards:[{id:'t',template:{id:'flip'},capability:{k:'clock'}}]});
+ await immediate.requestPreview('a');assert.equal(captureDelays.at(-1),0,'offscreen native templates are ready without the extra 300 ms');
+ immediate.documents.set('a',{...nextState('mixed'),cards:[{id:'t',template:{id:'flip'},capability:{k:'clock'}},{id:'regular',capability:{k:'clock'}}]});
+ await immediate.requestPreview('a');assert.equal(captureDelays.at(-1),300,'ordinary capability cards still wait for native measurement');
  const helpers=between(page,'  private galleryDocumentRefresh:', '  private reliefTimer:');
  const {Host}=execute(`export class Host {alive=true;galleryMounted=true;galleryVisible=true;canvasChanging=false;galleryTransitioning=false;store={state:{canvasId:'a'}};galleryController;${helpers}}`);
  const host=new Host(),loads=[];let resumed=0;host.galleryController={prepare:id=>new Promise(r=>loads.push(r)),resumePreviews:()=>resumed++};

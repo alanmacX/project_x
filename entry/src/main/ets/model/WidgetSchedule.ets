@@ -3,12 +3,12 @@ import { LibraryPreferences } from './LibraryStorage';
 import { FridgeState } from './CardSchema';
 import { nextSceneBoundary } from './SceneSchedule';
 import { nextDataBoundary } from './CapabilityData';
+import { cardCapabilities } from './TemplateSources';
 
 /** A boundary changes visible content; static artwork never spends timer quota. */
 export function widgetBoundary(state:FridgeState,now:number):number {
   let next=nextSceneBoundary(state,now);
-  for(const card of state.cards) {
-    const cap=card.capability;if(card.hidden||!cap)continue;
+  for(const card of state.cards)if(!card.hidden)for(const cap of cardCapabilities(card)) {
     if(['album','worldclock','lunar','timetable','agenda'].includes(cap.k)) {
       let candidate=nextDataBoundary(cap,now);
       if(cap.k==='agenda'&&candidate===now+30*60000)candidate=Math.floor(now/(30*60000))*30*60000+30*60000;

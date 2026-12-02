@@ -1,3 +1,5 @@
+import { loadPetArtwork, projectCurrentPet } from '../model/PetAppearanceHost';
+import { PetAppearanceArtwork, projectPetCard, followsPetSpace } from '../model/PetAppearanceProjection';
 import { WidgetFrameMetrics, widgetFrameMetrics } from '../model/WidgetFrameGeometry';
 import { SecondaryMenu } from '../views/SecondaryMenu';
 import { SpaceCollection, collectableCard } from '../model/SpaceCollection';
@@ -18,14 +20,16 @@ import { cardCapabilities, replaceCardCapability } from '../model/TemplateSource
 import { compositionDefinition } from '../model/CompositionCatalog';
 import { compositionPaletteState, restoreCompositionPalette, setCompositionPalette } from '../model/CompositionPalette';
 import { templateColors } from '../model/TemplateScene';
-import { makeTemplateCards } from '../model/TemplateFactory';
+import { prepareTemplateDigits } from '../model/TemplateFont';
+import { makeTemplateCards, applyPetTemplatePortrait, applyPetPoseAssets } from '../model/TemplateFactory';
+import { isPetTemplate } from '../model/CardTemplate';
 import { templateDefinition, CardTemplate, copyCardTemplate } from '../model/CardTemplate';
 import { CardTemplatePicker } from '../views/CardTemplatePicker';
 import { CompanionPetSheet } from '../views/CompanionPetSheet';
 import { CompanionPetView } from '../views/CompanionPetView';
 import { removePetFramePhoto } from '../model/PetFramePhoto';
 import { PET_ICON_SIZE, PetSpaceOverlay, petHomeX, petHomeY } from '../views/PetSpaceOverlay';
-import { PetProfile, PetPlacement, loadPetProfile, savePetProfile, normalizePetProfile, normalizePetPlacement, resolvePetAction, recordPetBondEvent } from '../model/PetProfile';
+import { PetProfile, PetPlacement, loadPetProfile, savePetProfile, normalizePetProfile, normalizePetPlacement, resolvePetAction, recordPetBondEvent, petAppearanceKey } from '../model/PetProfile';
 import { getLibraryPreferences } from '../model/LibraryStorage';
 import { toggleTemplateCanvasFill } from '../model/TemplateCanvasPlacement';
 import { bindMaterialAlbum } from '../model/MaterialBinding';
@@ -41,7 +45,7 @@ import { depthElement, hasDepthSubject, internalDepth, depthOwner, depthRenderCa
 import { canvasRotationEnabled } from '../model/CanvasRotation';
 import { prepareReadingTints, ReadingTintRequest, ReadingTintResult } from '../model/ReadingMaterialWorker';
 import { cardSource, hash } from '../model/BackgroundInputs';
-import { capabilityRenderTick } from '../model/CapabilityClock';
+import { cardCapabilityRenderTick } from '../model/CapabilityClock';
 import lazy { HookPlacement } from '../views/HookPlacement';
 import lazy { EditorVisualChoices } from '../views/EditorVisualChoices';
 import { editorWorkspace, EditorWorkspace } from '../model/EditorWorkspace';
@@ -70,6 +74,8 @@ import { image } from '@kit.ImageKit';
 import { assertCanvasCapacity, CANVAS_CARD_TARGET, CANVAS_CARD_LIMIT, canvasCapacityHint } from '../model/CanvasCapacity';
 import { SymbolGlyphModifier, FrameCallback, LengthMetrics, curves } from '@kit.ArkUI';
 import { chromeMaterial, sheetBackground, menuBackground, immersiveChrome, opaqueChrome, prepareChromeMaterial } from '../model/ChromeMaterial';
+import { ensurePetPortraitFile, ensurePetPoseAssets } from '../model/PetThumbnailCache';
+import { PetPoseAsset, PetPortraitPose, PET_WIDGET_POSES, petTemplatePoses } from '../model/PetTemplatePerformance';
 import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
 import lazy { TimeCapabilitySettings } from '../views/TimeCapabilitySettings';
 import lazy { SettingsSelect } from '../views/SettingsSelect';
@@ -102,6 +108,7 @@ import { backgroundSignature, createSmartBackground, importBackgroundPhoto, crop
 import lazy { exportTemplate, inspectTemplate, materializeTemplateUri } from '../model/TemplateFiles';
 import lazy { TemplateSummary, importedCards, fitImportedCanvas, remapSceneSchedules } from '../model/TemplatePackage';
 import { picker } from '@kit.CoreFileKit';
+import { ShareImageFooter } from '../views/ShareImageFooter';
 import lazy { sharePixelMap, shareTemplateFile } from '../model/ImageShare';
 import { taskpool } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
@@ -323,6 +330,11 @@ struct Index {
   @State petPlacement:PetPlacement=new PetPlacement();
   @State petPhase:number=0;
   private petProfileWrite: Promise<void> = Promise.resolve();
+  private petArtwork: PetAppearanceArtwork = new PetAppearanceArtwork();
+  private petArtworkKey: string = '';
+  private petArtworkPendingKey: string = '';
+  private petBoardProjection: WeakMap<FridgeCard, FridgeCard> = new WeakMap();
+  private petArtworkRequest: number = 0;
   private resizeStart: ElementBox = new ElementBox();
   private rotateStart: number = 0;
   private rotationVector: ShapePoint = { x: 0, y: -40 };
@@ -427,6 +439,7 @@ struct Index {
   aboutToAppear(): void {
     this.alive = true;
     this.context = this.getUIContext().getHostContext() ?? null;
+    prepareTemplateDigits(this.getUIContext());
     this.initialize();
     this.minutePulse.start();
     this.batteryObserver.start(()=>{invalidateCapabilityRead('battery');this.refreshLiveData();});
@@ -1734,8 +1747,19 @@ struct Index {
   private current(): FridgeCard | null { return this.store.findCard(this.selectedId); }
   private currentElement(): CanvasElement | null { return this.current()?.elements.find((e: CanvasElement) => e.id === this.layerId) ?? null; }
   private currentBox(): ElementBox | null { const card=this.current();return this.layerId==='capability'?(card?.capability?card.capBox:null):this.currentElement(); }
+  private renderPetCard(card: FridgeCard): FridgeCard {
+    const base = cardRenderSnapshot(card);
+    const cached = this.petBoardProjection.get(base);
+    if (cached) return cached;
+    const shown = projectPetCard(base, this.petArtwork);
+    if (shown !== base) shown.renderContourKey = base.renderContourKey;
+    this.petBoardProjection.set(base, shown);
+    return shown;
+  }
   private renderBoard(): void {
-    const next = (this.timedScene?.state??this.store.state).cards.map((card: FridgeCard) => cardRenderSnapshot(card));
+    const source = (this.timedScene?.state??this.store.state).cards;
+    if (source.some(followsPetSpace)) this.refreshPetArtwork(this.petProfile);
+    const next = source.map((card: FridgeCard) => this.renderPetCard(card));
     if (next.length === this.cards.length && next.every((card: FridgeCard, index: number) => card === this.cards[index])) return;
     const projected=depthRenderCards(next),ids=projected.map(c=>c.id);
     if(ids.length!==this.depthSceneIds.length||ids.some((id,i)=>id!==this.depthSceneIds[i]))this.depthSceneIds=ids;
@@ -1755,7 +1779,7 @@ struct Index {
   }
   private render(): void {
     if (!this.editing) this.renderBoard();
-    const card = this.current(); if (card !== null) this.preview = cardRenderSnapshot(card);
+    const card = this.current(); if (card !== null) this.preview = this.renderPetCard(card);
     this.revision += 1; this.syncPreviewFields();
     if(this.editing)this.editorSection=Math.min(this.editorSection,this.editorTools().length-1);
   }
@@ -1972,7 +1996,7 @@ struct Index {
     this.addCardOpen=true;
   }
   @Builder
-  addCardSheet(){CardTemplatePicker({appDark:this.appDark,canvasAspect:this.canvasAspect,onClose:()=>{this.addCardOpen=false;},onMaterials:()=>this.openMaterialLibrary(),onChoose:(id:string)=>{this.addCardOpen=false;this.createTemplate(id);},onCreative:()=>{this.addCardOpen=false;this.addCreativeCard();}})}
+  addCardSheet(){CardTemplatePicker({appDark:this.appDark,canvasAspect:this.canvasAspect,initialGridWidth:Math.max(0,Math.min(560,this.screenWidth)-40),loadPetPortrait:()=>this.loadTemplatePetPortrait(),loadPetBattery:()=>this.loadTemplatePetBattery(),loadPetTimetable:()=>this.loadTemplatePetTimetable(),loadPetPoses:()=>this.loadTemplatePetPoses(PET_WIDGET_POSES),onClose:()=>{this.addCardOpen=false;},onMaterials:()=>this.openMaterialLibrary(),onChoose:(id:string)=>{this.addCardOpen=false;this.createTemplate(id);},onCreative:()=>{this.addCardOpen=false;this.addCreativeCard();}})}
   @Builder
   petStudioSheet(){
     CompanionPetSheet({
@@ -2025,13 +2049,21 @@ struct Index {
     this.persistPetAppearance(profile);
   }
   private persistPetAppearance(profile: PetProfile): void {
+    const changed = petAppearanceKey(profile) !== petAppearanceKey(this.petProfile);
     const previousFrames = normalizePetProfile(this.petProfile).framePhotoIds;
     const retainedFrames = normalizePetProfile(profile).framePhotoIds;
     this.petProfile = profile;
     const ctx = this.context;
     if (!ctx) return;
+    if (changed) this.refreshPetArtwork(profile);
+    const appearance = petAppearanceKey(profile);
     this.petProfileWrite = this.petProfileWrite.then(async (): Promise<void> => {
       await savePetProfile(await getLibraryPreferences(ctx), profile);
+      if(changed && appearance===petAppearanceKey(this.petProfile)) {
+        // Broadcast immediately to every binding, including other canvases; form-side projection also runs after cold launches.
+        this.store.refreshWidgets().catch((error: Error): void => console.warn('Pet widget refresh: ' + error.message));
+      }
+      if(this.alive)this.scheduleForegroundRefresh();
       for (const id of previousFrames) {
         if (!retainedFrames.includes(id)) await removePetFramePhoto(ctx.filesDir, id);
       }
@@ -2039,11 +2071,59 @@ struct Index {
       console.warn('Pet appearance save failed: ' + error.message);
     });
   }
+  private refreshPetArtwork(profile: PetProfile): void {
+    const context = this.context;
+    if (!context) return;
+    const key = petAppearanceKey(profile);
+    if (key === this.petArtworkKey || key === this.petArtworkPendingKey) return;
+    this.petArtworkPendingKey = key;
+    const request = ++this.petArtworkRequest;
+    loadPetArtwork(context, profile, PET_WIDGET_POSES).then((art: PetAppearanceArtwork): void => {
+      if (!this.alive || request !== this.petArtworkRequest || petAppearanceKey(this.petProfile) !== key || !art.portrait) return;
+      this.petArtworkKey = key; this.petArtwork = art; this.petBoardProjection = new WeakMap();
+      this.render(); this.galleryController.refreshVisible();
+    }).catch((error: Error): void => console.warn('Pet artwork: ' + error.message)).finally((): void => {
+      if (request === this.petArtworkRequest) this.petArtworkPendingKey = '';
+    });
+  }
+  private async loadPetEditorArtwork(id: string): Promise<PetAppearanceArtwork> {
+    const ctx = this.context;
+    return ctx ? loadPetArtwork(ctx, normalizePetProfile(this.petProfile), petTemplatePoses(id)) : new PetAppearanceArtwork();
+  }
+  private async loadTemplatePetTimetable(): Promise<CapBlock> {
+    const request: CapBlock = { k: 'timetable' };
+    const saved = await this.store.savedTimetable();
+    return saved ? useSavedTimetable(request, saved) : request;
+  }
+  private async loadTemplatePetBattery(): Promise<CapBlock> {
+    const request: CapBlock = { k: 'battery' };
+    return this.context ? readCapability(request, this.context) : request;
+  }
+  private async loadTemplatePetPortrait(): Promise<string> {
+    const ctx = this.context;
+    return ctx ? ensurePetPortraitFile(ctx.resourceManager, ctx.filesDir, normalizePetProfile(this.petProfile)) : '';
+  }
+  private async loadTemplatePetPoses(poses: PetPortraitPose[]): Promise<PetPoseAsset[]> {
+    const ctx = this.context;
+    if (!ctx) return [];
+    return ensurePetPoseAssets(ctx.resourceManager, ctx.filesDir, normalizePetProfile(this.petProfile), poses);
+  }
   private async createTemplate(id:string):Promise<void>{
     const canvas=this.store.state.canvasId,cards=makeTemplateCards(id,this.canvasAspect,()=>this.store.newId());
     if(!cards.length||this.busy||!this.canAddCards(cards.length))return;
     this.busy=true;
     try{
+      if (isPetTemplate(id)) {
+        const charge = id === 'pet-battery' ? this.loadTemplatePetBattery().catch((): CapBlock | undefined => undefined) : undefined;
+        const uri = await this.loadTemplatePetPortrait().catch((): string => '');
+        const poses = petTemplatePoses(id);
+        const assets = uri && poses.length ? await this.loadTemplatePetPoses(poses) : [];
+        const battery = await charge;
+        if (!this.alive || canvas !== this.store.state.canvasId) return;
+        if (battery) cards[0].capability = battery;
+        applyPetTemplatePortrait(cards[0], uri, () => this.store.newId());
+        applyPetPoseAssets(cards[0], assets, () => this.store.newId());
+      }
       if(cards.some(c=>cardCapabilities(c).some(cap=>cap.k==='timetable'))){
         const saved=await this.store.savedTimetable();if(!this.alive||canvas!==this.store.state.canvasId)return;
         for(const card of cards)for(const cap of cardCapabilities(card))if(cap.k==='timetable'){if(saved)replaceCardCapability(card,cap,useSavedTimetable(cap,saved));else{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7));cap.semester=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);cap.courses=[];}}
@@ -2450,7 +2530,7 @@ struct Index {
         if(this.galleryMounted){
           CanvasGallery({ entries: this.canvasEntries, appDark: this.appDark, viewportWidth: this.screenWidth, viewportHeight:this.screenHeight, safeTop: this.safeTop, safeBottom: this.safeBottom,
             busy: this.canvasChanging || this.galleryTransitioning || this.busy || this.sharing || this.petSpaceOpen || this.petSpaceReturning, warmAllowed:!this.petSpaceOpen&&!this.petSpaceReturning&&this.galleryWarmAllowed(), revision: this.galleryRevision, controller:this.galleryController, pageVisible:this.galleryVisible, chromeVisible:this.galleryVisible, heroId:this.galleryHeroId, previewMinute:this.tick,
-            onLoad: async(id:string):Promise<FridgeState>=>{const source=await this.store.canvasPreviewSnapshot(id);const state=this.context?await projectCapabilityData(source,this.context):source;state.canvasAspect=this.canvasHostAspect(state.canvasDimension,state.canvasAspect);return state;},
+            onLoad: async(id:string):Promise<FridgeState>=>{const source=await this.store.canvasPreviewSnapshot(id);const state=this.context?await projectCurrentPet(await projectCapabilityData(source,this.context),this.context,this.petProfile):source;state.canvasAspect=this.canvasHostAspect(state.canvasDimension,state.canvasAspect);return state;},
             onOpen: (id: string) => this.openGalleryCanvas(id), onCreate: (name: string, dimension: string) => this.createGalleryCanvas(name, dimension),
             onRename: (id: string, name: string) => this.renameGalleryCanvas(id, name),
             onDuplicate: (id: string) => this.duplicateGalleryCanvas(id), onShare: (id: string) => this.shareCanvasById(id),
@@ -2463,7 +2543,7 @@ struct Index {
             .accessibilityLevel(this.galleryVisible&&!this.recoveryCenterOpen&&!this.materialLibraryOpen&&!this.petSpaceOpen?'auto':'no-hide-descendants')
         }
         Column().width(1).height(1).position({x:this.navMenuX,y:this.navMenuY}).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-          .bindMenu(this.navMenuOpen,this.secondaryMenu(this.navMenuItems),{placement:Placement.BottomRight,backgroundColor:menuBackground(this.appDark),backgroundBlurStyle:BlurStyle.NONE,onDisappear:()=>this.finishNavMenu(this.navMenuResult)})
+          .bindMenu(this.navMenuOpen,this.navMenuItems,{placement:Placement.BottomRight,onDisappear:()=>this.finishNavMenu(this.navMenuResult)})
         if(this.recoveryCenterOpen){Column(){RecoveryCenterSheet({appDark:this.appDark,safeTop:this.safeTop,safeBottom:this.safeBottom,initialFilterIndex:this.recoveryFilterIndex,busy:this.busy,onClose:()=>this.recoveryCenterOpen=false,onRestoreCopy:(item:RecoveryWorkItem)=>this.restoreFromRecoveryCenter(item)})}.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM],[SafeAreaEdge.TOP,SafeAreaEdge.BOTTOM]).backgroundColor(AppDesign.background(this.appDark)).zIndex(225000)}
         if(this.galleryMounted){
           PetSpaceOverlay({
@@ -2486,7 +2566,7 @@ struct Index {
             .backgroundColor(Color.Transparent).stateEffect(false).zIndex(240001)
             .accessibilityText('进入小贴空间').onClick((): void => this.openPetSpace())
         }
-        if(this.customizerOpen){CardCustomizer({appDark:this.appDark,animateEntrance:this.customizerFromCanvas,entranceOrigin:this.customizerEntranceOrigin,returnOrigin:this.customizerReturnOrigin,exitRequest:this.customizerExitRequest,onExitStart:()=>this.customizerExitStart(),onEntranceStart:()=>this.customizerEntranceStart(),onEntranceEnd:()=>{this.customizerEntranceRunning=false;},initialCard:this.preview,initialDocument:this.store.state,viewportW:this.screenWidth,viewportH:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,onDone:(card:FridgeCard)=>this.finishCustomizer(card),onCancel:()=>this.closeLocalPanel(),onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)}).width('100%').height('100%').zIndex(220000)}
+        if(this.customizerOpen){CardCustomizer({appDark:this.appDark,animateEntrance:this.customizerFromCanvas,entranceOrigin:this.customizerEntranceOrigin,returnOrigin:this.customizerReturnOrigin,exitRequest:this.customizerExitRequest,onExitStart:()=>this.customizerExitStart(),onEntranceStart:()=>this.customizerEntranceStart(),onEntranceEnd:()=>{this.customizerEntranceRunning=false;},initialCard:this.preview,initialDocument:this.store.state,viewportW:this.screenWidth,viewportH:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,loadPetAppearance:(id:string)=>this.loadPetEditorArtwork(id),onDone:(card:FridgeCard)=>this.finishCustomizer(card),onCancel:()=>this.closeLocalPanel(),onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)}).width('100%').height('100%').zIndex(220000)}
         if(this.photoEditorOpen){TemplatePhotoEditor({card:this.preview,sceneBackground:this.canvasBackground,appDark:this.appDark,viewportWidth:this.screenWidth,viewportHeight:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,tick:this.tick,onDone:(template:CardTemplate)=>this.finishPhotoEditor(template),onCancel:()=>this.finishPhotoEditor(null)}).width('100%').height('100%').zIndex(210000)}
         if(this.galleryHeroSource){
           Image(this.galleryHeroSource).id('galleryTransitionArtwork').syncLoad(true).objectFit(ImageFit.Fill)
@@ -2638,7 +2718,7 @@ struct Index {
               animateContent:this.editing&&!this.heroActive&&id===this.selectedId,
               hideContent: this.editing && id === this.selectedId && (this.heroActive ? this.heroHideContent : this.settingsTab === 0),
               movingLayerId: id === this.selectedId ? this.layerDrag : '',
-              moveX: id === this.selectedId && this.editing ? this.layerDX * this.boardScale / this.editorScale() : 0, moveY: id === this.selectedId && this.editing ? this.layerDY * this.boardScale / this.editorScale() : 0, tick: capabilityRenderTick(this.sceneCard(renderId).capability,this.tick),
+              moveX: id === this.selectedId && this.editing ? this.layerDX * this.boardScale / this.editorScale() : 0, moveY: id === this.selectedId && this.editing ? this.layerDY * this.boardScale / this.editorScale() : 0, tick: cardCapabilityRenderTick(this.sceneCard(renderId),this.tick),
               getAlignmentAnchor:(card:FridgeCard)=>{const box=groupBox(groupMembers(this.store.state.cards,card),this.boardHeight/this.boardScale);return {x:box.x+box.w/2,y:box.y+box.h/2};},
               getMoveBounds: (card: FridgeCard) => groupDragBounds(this.store.state.cards, card, this.boardHeight/this.boardScale),
               onMove: (x: number, y: number) => { if (this.boardMotion.ids.length > 0) { this.boardMotion.offset = { x: x, y: y }; } },
@@ -2927,7 +3007,7 @@ struct Index {
                       if(this.cardMap[id].shape==='subject'&&this.cardMap[id].subjectPhoto&&this.cardMap[id].cutout) {
                         Image(this.cardMap[id].cutout).width(44).height(44).objectFit(ImageFit.Contain).draggable(false)
                       } else {
-                      CardFace({card:this.cardMap[id],scaleFactor:Math.min(44/this.cardMap[id].w,44/this.cardMap[id].h),tick:capabilityRenderTick(this.cardMap[id].capability,this.tick)})
+                      CardFace({card:this.cardMap[id],scaleFactor:Math.min(44/this.cardMap[id].w,44/this.cardMap[id].h),tick:cardCapabilityRenderTick(this.cardMap[id],this.tick)})
                         .width(this.cardMap[id].w*Math.min(44/this.cardMap[id].w,44/this.cardMap[id].h)).height(this.cardMap[id].h*Math.min(44/this.cardMap[id].w,44/this.cardMap[id].h))
                       }
                     }.width(44).height(44).hitTestBehavior(HitTestMode.None)
@@ -3005,7 +3085,7 @@ struct Index {
             Button('组合 ' + this.groupSelection.length + ' 张卡片', { type: ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL })
               .height(44).layoutWeight(1).fontSize(14).padding({left:18,right:18}).backgroundColor(this.groupSelection.length>1?AppDesign.selected(this.appDark):this.appControl()).fontColor(this.groupSelection.length>1?AppDesign.onSelected(this.appDark):this.appMuted()).opacity(1)
               .accessibilityText('组合选中的 '+this.groupSelection.length+' 张卡片').accessibilityDescription(this.groupSelection.length<2?'至少选择两张卡片才能组合':'组合所选卡片').onClick(() => this.confirmGroup())
-            Button('景深组合',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(44).padding({left:16,right:16}).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl()).enabled(!this.busy&&this.groupSelection.length>1&&this.depthGroupMenu().length>0).bindMenu(this.secondaryMenu(this.depthGroupMenu()),{backgroundColor:menuBackground(this.appDark),backgroundBlurStyle:BlurStyle.NONE})
+            Button('景深组合',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(44).padding({left:16,right:16}).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl()).enabled(!this.busy&&this.groupSelection.length>1&&this.depthGroupMenu().length>0).bindMenu(this.depthGroupMenu())
           }.width('100%')
         }
         if (!this.groupSelecting && this.selectedId.length > 0) {
@@ -3015,7 +3095,7 @@ struct Index {
             if(this.cardMap[this.selectedId]?.template) {Button(this.cardMap[this.selectedId].template?.fill?'缩回':'铺满',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
               .layoutWeight(1).height(44).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl()).onClick(()=>this.toggleCanvasFill())}
             Button('更多',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).layoutWeight(1).height(44).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl())
-              .accessibilityText('图层更多操作').bindMenu(this.secondaryMenu(this.layerActions()),{backgroundColor:menuBackground(this.appDark),backgroundBlurStyle:BlurStyle.NONE})
+              .accessibilityText('图层更多操作').bindMenu(this.layerActions())
               .bindSheet($$this.copyTargetOpen,this.copyTargets,{height:this.taskSheetHeight(),preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(520,this.screenWidth),showClose:false,dragBar:true,backgroundColor:sheetBackground(this.appDark)})
           }.width('100%')
         }
@@ -3236,13 +3316,7 @@ struct Index {
         if(!this.shareSingle&&this.shareBackground.frameStyle!=='none'){CanvasFrame({snapshot:true,square:true,material:this.shareBackground.frameMaterial,style:this.shareBackground.frameStyle}).width('100%').height('100%').zIndex(100000)}
       }.width(this.shareWidth).height(this.shareCanvasHeight).backgroundColor(this.shareOpaque ? Color.White : Color.Transparent).clip(true)
       if (!this.shareSingle) {
-        Row({space:2}) {
-          Image($r('app.media.foreground')).width(36).height(36).objectFit(ImageFit.Contain).accessibilityText('冰箱贴桌面小组件 logo')
-          Stack() {
-            Image($rawfile('share/signature.png')).width(138).height(138 / 3).objectFit(ImageFit.Contain)
-              .accessibilityText('created by 冰箱贴')
-          }.width(138).height(38)
-        }.width('100%').height(38).justifyContent(FlexAlign.Center).backgroundColor('#F7F5EF')
+        ShareImageFooter()
       }
     }.width(this.shareWidth).height(this.shareHeight)
   }
@@ -3264,8 +3338,9 @@ struct Index {
       const anchor=single?'shareCard':this.galleryVisible?'shareCanvas_'+source.canvasId:'shareCanvas';
       const choice=await this.navChoice(single?'卡片作品':'画布作品',[single?'分享可编辑卡片':'分享可编辑画布',single?'分享卡片图片':'分享展示图'],anchor);
       if(choice<0)return;
-      if(choice===1){await this.shareArtwork(single,source,id);return;}
-      const path=await taskpool.execute(new taskpool.Task(exportTemplate,JSON.stringify(source),id,this.context.filesDir,this.context.cacheDir)) as string;
+      const displayed=await projectCurrentPet(source,this.context,this.petProfile);
+      if(choice===1){await this.shareArtwork(single,displayed,id);return;}
+      const path=await taskpool.execute(new taskpool.Task(exportTemplate,JSON.stringify(displayed),id,this.context.filesDir,this.context.cacheDir)) as string;
       await shareTemplateFile(this.context as common.UIAbilityContext,path,anchor);
     }catch(e){this.templateError('分享未完成',e as Error);}finally{this.sharing=false;}
   }
@@ -3368,7 +3443,7 @@ struct Index {
           } else if(this.preview.capability?.k==='timetable') {
             WeekTimetable({cap:this.preview.capability!,appDark:this.appDark,editable:false,heightLimit:Math.max(200,this.screenHeight-220)})
           } else {
-            CardFace({card:this.preview,scaleFactor:this.editorScale(),tick:capabilityRenderTick(this.preview.capability,this.tick)})
+            CardFace({card:this.preview,scaleFactor:this.editorScale(),tick:cardCapabilityRenderTick(this.preview,this.tick)})
               .rotate({angle:this.preview.rot,centerX:0,centerY:'100%'}).width(this.preview.w*this.editorScale()).height(this.preview.h*this.editorScale()).margin({top:24,bottom:24})
           }
           if (this.preview.capability?.k === 'calendar') {
@@ -3756,7 +3831,7 @@ struct Index {
   layerThumbnail(id:string) {
     Stack() {
       if(id.length===0) {
-        Column() {CardFace({card:this.layerBaseCard(),scaleFactor:this.layerBaseScale(),tick:capabilityRenderTick(this.preview.capability,this.tick),hideContent:true})}
+        Column() {CardFace({card:this.layerBaseCard(),scaleFactor:this.layerBaseScale(),tick:cardCapabilityRenderTick(this.preview,this.tick),hideContent:true})}
           .width(this.preview.w*this.layerBaseScale()).height(this.preview.h*this.layerBaseScale())
       } else if(id==='capability' && this.preview.capability?.k==='album' && this.preview.capability.albumCover) {
         Image(this.preview.capability.albumCover).width(48).height(48).objectFit(ImageFit.Contain).borderRadius(4).draggable(false)

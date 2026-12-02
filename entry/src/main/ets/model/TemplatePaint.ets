@@ -88,11 +88,14 @@ export function paintTemplate(ctx: CanvasRenderingContext2D, scene: TemplateScen
             }
         }
         if (m.kind === 'rect') {
-            rounded(ctx, m);
-            if (m.stroke > 0)
-                ctx.stroke();
-            else
-                ctx.fill();
+            if (m.r <= 0) {
+                if (m.stroke > 0) ctx.strokeRect(m.x, m.y, m.w, m.h);
+                else ctx.fillRect(m.x, m.y, m.w, m.h);
+            } else {
+                rounded(ctx, m);
+                if (m.stroke > 0) ctx.stroke();
+                else ctx.fill();
+            }
         }
         else if (m.kind === 'circle') {
             ctx.beginPath();

@@ -1,3 +1,4 @@
+import { usePetPhoto } from './PetAppearanceProjection';
 import { MaterialAsset } from './MaterialAssets';
 import { FridgeCard, CanvasElement, ElementBox, AlbumCover } from './CardSchema';
 import { cardCapabilities, replaceCardCapability } from './TemplateSources';
@@ -7,6 +8,7 @@ export function filterMaterialAssets(items:MaterialAsset[],filter:string):Materi
   return items.filter((a:MaterialAsset):boolean=>filter==='全部'||filter==='照片'&&(a.category!=='专辑'||a.photoSource===true)||filter==='抠图'&&!!a.subject||filter==='专辑'&&a.category==='专辑');
 }
 export function bindMaterialPhoto(card:FridgeCard,item:MaterialAsset,subject:boolean):void{
+  usePetPhoto(card);
   const element=card.elements.find((e:CanvasElement):boolean=>e.kind==='image')??new CanvasElement();
   if(!element.id){element.id='material_element_'+Date.now();card.elements.push(element);}
   const paired=!!card.template;
