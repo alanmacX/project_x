@@ -119,7 +119,7 @@ export async function pushWidgets(context: Context, json: string, refreshAll:boo
     const ticks=projected.cards.map(card=>cardCapabilities(card).map(cap=>capabilityRenderTick(cap,minute)));
     const liveKey=instance.revision+':'+JSON.stringify([ticks,sceneJson,sceneContext,petProfileJson]);
     if(refreshAll&&liveDeliveries.get(id)===liveKey)return;
-    const deadline=Math.min(widgetBoundary(base,now),widgetBoundary(scene.state,now));
+    const deadline=Math.min(widgetBoundary(base,now),widgetBoundary(projected,now));
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const latest=await widgetInstance(context,id);

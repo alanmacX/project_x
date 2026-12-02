@@ -8,6 +8,7 @@ import { HtmlCardTemplate, normalizeHtmlCard } from './HtmlCardTemplate';
 import { COMPOSITION_KEYS, validReadingStyle, defaultReadingStyle } from './ReadingStylePolicy';
 import { SceneRule, SavedSceneLayout, normalizeSceneLayouts, normalizeSceneRules } from './SceneScheduleSchema';
 import { clockZone } from './TimeCapabilities';
+import { WEATHER_KIND, WeatherSnapshot } from './WeatherData';
 import { validDay, HolidayDate } from './HolidayCalendar';
 /** Pure, versioned schema shared by the app and FormKit renderer. */
 export const BOARD_W: number = 344;
@@ -28,12 +29,13 @@ export class CapType {
   static readonly DAY_PROGRESS: string = 'dayprogress';
   static readonly YEAR_PROGRESS: string = 'yearprogress';
 }
-export const CAPABILITIES: string[] = ['clock', 'date', 'calendar', 'countdown', 'anniversary', 'dayprogress', 'yearprogress', 'battery', 'agenda', 'timetable', 'worldclock', 'lunar', 'album'];
+export const CAPABILITIES: string[] = ['clock', 'date', 'calendar', 'countdown', 'anniversary', 'dayprogress', 'yearprogress', 'battery', 'agenda', 'timetable', 'worldclock', 'lunar', 'album', WEATHER_KIND];
 export interface AlbumCover {
   id:string; cover:string; background:string; title:string; artist:string; tint?:string;
 }
 export interface CapBlock {
   k: string;
+  weatherSnapshot?: WeatherSnapshot|null; // Trusted display projection only; never restored from works.
   albumItems?: AlbumCover[];
   albumInset?: number;
   albumPresentation?: string;
@@ -215,7 +217,7 @@ export class FridgeState {
 }
 export function typeLabel(k: string): string {
   const index = CAPABILITIES.indexOf(k);
-  const names: string[] = ['时间', '日期', '台历', '倒计时', '纪念日', '今日进度', '年度进度', '本机电量', '日程', '课程表', '世界时钟', '农历', '音乐专辑'];
+  const names: string[] = ['时间', '日期', '台历', '倒计时', '纪念日', '今日进度', '年度进度', '本机电量', '日程', '课程表', '世界时钟', '农历', '音乐专辑', '天气'];
   return index >= 0 ? names[index] : '自定义';
 }
 export function materialColors(material: string, paper: string = '', ink: string = ''): string[] {
@@ -383,6 +385,7 @@ export function contrastingInk(color: string): string {
 
 export function normalizeCapability(raw: CapBlock): CapBlock {
   const cap = JSON.parse(JSON.stringify(raw)) as CapBlock;
+  cap.weatherSnapshot=undefined;
   cap.url=undefined; cap.field=undefined; cap.sourceConfigured=undefined;
   if(raw.k==='album') {
     const local=(v:string|undefined):string=>typeof v==='string'&&(v.startsWith('file://')||v.startsWith('memory://'))?v:'';

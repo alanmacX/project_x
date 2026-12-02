@@ -93,6 +93,8 @@ export struct PetStage3D {
   @Prop @Watch('syncScene') showVinyl: boolean = true;
   @Prop @Watch('syncScene') lampOn: boolean = false;
   @Prop @Watch('syncScene') darkMode: boolean = false;
+  @Prop @Watch('onActionTrigger') actionTriggerSeq: number = 0;
+  @Prop actionTriggerKind: PetReaction = 'wave';
   @Prop @Watch('onStageControl') stagePaused: boolean = false;
   @Prop @Watch('onStageControl') stageFrozen: boolean = false;
   @Prop @Watch('onOpenChanged') expanded: boolean = false;
@@ -803,6 +805,10 @@ export struct PetStage3D {
       this.fillLight.color = { r: 1, g: .86-.10*night, b: .68-.16*night, a: 1 };
       this.fillLight.intensity = .62*day + .28*evening + .22*lit;
     }
+  }
+
+  private onActionTrigger(): void {
+    if (this.actionTriggerSeq > 0) this.engine.triggerReaction(this.actionTriggerKind);
   }
 
   private onFocusChanged(): void {

@@ -9,7 +9,7 @@ export class PetFlight {
   roomLift: number = -0.22;
 }
 
-export type PetReaction = 'spin' | 'shy' | 'groove' | 'hop' | 'bounce' | 'peek' | 'stretch' | 'celebrate';
+export type PetReaction = 'spin' | 'shy' | 'groove' | 'hop' | 'bounce' | 'peek' | 'stretch' | 'celebrate' | 'lounge' | 'shelter' | 'shiver' | 'wave';
 export type PetStageTarget = 'pet' | 'lamp' | 'vinyl' | 'plant' | 'frame' | 'room';
 
 export function easePose(value: number): number {
@@ -49,6 +49,10 @@ function reactionDuration(kind: PetReaction): number {
   if (kind === 'groove') return 1.40;
   if (kind === 'peek') return 1.45;
   if (kind === 'stretch') return 1.30;
+  if (kind === 'lounge') return 1.65;
+  if (kind === 'shelter') return 1.45;
+  if (kind === 'shiver') return 1.35;
+  if (kind === 'wave') return 1.30;
   return 1.50;
 }
 
@@ -127,6 +131,43 @@ function reactionClip(kind: PetReaction, a: number, out: number[]): void {
     out[5] = .22 * up + .30 * exhale;
     out[4] = .020 * wave(a, .90) * up;
     out[0] = .015 * wave(a, .90) * up;
+  } else if (kind === 'lounge') {
+    const lean = ramp(a, .08, .44) * (1 - ramp(a, 1.18, 1.65));
+    const bask = wave(a, 1.10) * lean;
+    out[1] = -.032 * lean;
+    out[2] = -.135 * lean + .022 * bask;
+    out[3] = .140 * lean + .035 * bask;
+    out[4] = .095 * lean;
+    out[5] = .42 * lean;
+    out[6] = .055 * lean;
+  } else if (kind === 'shelter') {
+    const huddle = ramp(a, .05, .28) * (1 - ramp(a, 1.05, 1.45));
+    const glance = wave(a, .92) * ramp(a, .26, .42) * (1 - ramp(a, .95, 1.15));
+    out[1] = -.068 * huddle;
+    out[2] = .145 * huddle;
+    out[3] = -.110 * huddle + .130 * glance;
+    out[4] = -.070 * huddle;
+    out[5] = .22 * huddle;
+    out[6] = -.095 * huddle;
+  } else if (kind === 'shiver') {
+    const gate = ramp(a, .04, .22) * (1 - ramp(a, 1.04, 1.35));
+    const tremble = Math.sin(2 * Math.PI * a / .13) * gate;
+    out[0] = .024 * tremble;
+    out[1] = -.055 * gate;
+    out[2] = .135 * gate;
+    out[4] = .075 * tremble;
+    out[5] = .48 * gate;
+    out[6] = -.090 * gate;
+  } else if (kind === 'wave') {
+    const gate = ramp(a, .05, .22) * (1 - ramp(a, 1.04, 1.30));
+    const greet = wave(a, .42) * gate;
+    out[0] = .055 * greet;
+    out[1] = .050 * gate;
+    out[2] = -.065 * gate;
+    out[3] = .120 * gate + .085 * greet;
+    out[4] = -.165 * greet;
+    out[6] = .075 * gate;
+    out[7] = .35 * ramp(a, .25, .45) * (1 - ramp(a, .75, .95));
   } else {
     const crouch = ramp(a, .02, .24) * (1 - ramp(a, .24, .34));
     const u = Math.max(0, Math.min(1, (a - .30) / .52));
@@ -455,6 +496,14 @@ export class PetPoseEngine {
     this.updateFrameRate();
   }
 
+  /** Play an explicit state-machine reaction with smooth pose cross-fade. */
+  triggerReaction(kind: PetReaction): void {
+    this.capturePose();
+    this.reactions.length = 0;
+    this.reactions.push(new Tap<PetReaction>(kind, this.time));
+    this.updateFrameRate();
+  }
+
   private capturePose(): void {
     const t = this.time;
     for (let i = 0; i < 8; i++) this.lastPose[i] = 0;
@@ -496,7 +545,7 @@ export class PetPoseEngine {
 
   private nextTapReaction(): PetReaction {
     if (!this.tapOrder.length) {
-      const pool: PetReaction[] = ['hop', 'groove', 'shy', 'bounce', 'spin', 'peek', 'stretch', 'celebrate'];
+      const pool: PetReaction[] = ['hop', 'groove', 'shy', 'bounce', 'spin', 'peek', 'stretch', 'celebrate', 'wave', 'lounge'];
       for (let i = pool.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         const old = pool[i];
@@ -603,8 +652,8 @@ export class PetPoseEngine {
     const active = this.reactions[0];
     if (active) {
       const kind = active.kind;
-      p.face = kind === 'shy' ? 'content' : kind === 'peek' ? 'curious' :
-        kind === 'hop' ? 'surprised' : kind === 'stretch' ? 'sleepy' : 'joy';
+      p.face = kind === 'shy' || kind === 'lounge' ? 'content' : kind === 'peek' || kind === 'shelter' ? 'curious' :
+        kind === 'hop' ? 'surprised' : kind === 'stretch' || kind === 'shiver' ? 'sleepy' : 'joy';
       age = t - active.start;
       p.faceAmount = p.face === 'surprised' ? envelope(age, .62, .09, .42) :
         envelope(age, reactionDuration(kind), p.face === 'sleepy' ? .39 : .16, .36);

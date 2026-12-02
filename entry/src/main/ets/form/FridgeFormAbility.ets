@@ -1,5 +1,7 @@
 import { projectCurrentPet } from '../model/PetAppearanceHost';
 import { selectWidgetCanvas } from '../model/WidgetRegistry';
+import { readLocalWeather } from '../model/WeatherCache';
+import { WEATHER_KIND, nextWeatherBoundary } from '../model/WeatherData';
 import { cardCapabilities } from '../model/TemplateSources';
 import { getLibraryPreferences, LibraryPreferences } from '../model/LibraryStorage';
 import { projectCapabilityData, hasUnavailableLiveData } from '../model/CapabilityProjection';
@@ -94,9 +96,9 @@ export default class FridgeFormAbility extends FormExtensionAbility {
     }
     const projected=await projectCurrentPet(live,this.context),json=JSON.stringify(projected),sceneContext=sceneWidgetContext(scene);
     const now=Date.now();
-    const albumTicks=projected.cards.filter(card=>!card.hidden).map(card=>cardCapabilities(card).filter(cap=>cap.k==='album').map(cap=>capabilityRenderTick(cap,now)));
+    const displayTicks=projected.cards.filter(card=>!card.hidden).map(card=>cardCapabilities(card).filter(cap=>(cap.k==='album'||cap.k===WEATHER_KIND)).map(cap=>capabilityRenderTick(cap,now)));
     const petJson=projected.pet?.enabled?await (await getLibraryPreferences(this.context)).get(PET_STORAGE_KEY,'') as string:'';
-    const signature=widgetRefreshDigest(JSON.stringify([instance.revision,instance.dimension,sceneContext,albumTicks,json,petJson]));
+    const signature=widgetRefreshDigest(JSON.stringify([instance.revision,instance.dimension,sceneContext,displayTicks,json,petJson]));
 
     const receipts=await preferences.getPreferences(this.context,'fridge_widget_live'),key='delivery_'+formId;
     if(onlyChanged&&await receipts.get(key,'')===signature){hilog.debug(0,'BatteryRefresh','form=%{public}s provider unchanged check=%{public}dms',formId,Date.now()-started);return scene;}
@@ -110,7 +112,10 @@ export default class FridgeFormAbility extends FormExtensionAbility {
     const base=preloadedScene ? preloadedScene.normalState : await this.loadState(formId);
     const scene=preloadedScene ?? await this.displayedScene(formId, base);
     const prefs=await getLibraryPreferences(this.context),now=Date.now();
-    await scheduleWidget(prefs,formId,Math.min(widgetBoundary(base,now),widgetBoundary(scene.state,now)),now);
+    const weather=scene.state.cards.some(card=>!card.hidden&&card.capability?.k===WEATHER_KIND)
+      ?(await readLocalWeather(this.context)).snapshot:null;
+    const weatherBoundary=nextWeatherBoundary(weather,now);
+    await scheduleWidget(prefs,formId,Math.min(widgetBoundary(base,now),widgetBoundary(scene.state,now),weatherBoundary),now);
   }
 
   onAddForm(want: Want): formBindingData.FormBindingData {
@@ -119,9 +124,29 @@ export default class FridgeFormAbility extends FormExtensionAbility {
     const dim=widgetDimension(value);
     const width = Number(want.parameters?.['ohos.extra.param.key.form_width'] ?? 0), height = Number(want.parameters?.['ohos.extra.param.key.form_height'] ?? 0);
     const editFormId=want.parameters?.['ohos.extra.param.key.edit_form_id'];
-    this.register(id,dim,false,width,height,typeof editFormId==='string'?editFormId:'',want.parameters?.['ohos.extra.param.key.form_temporary']===true).then(async()=>{
-      const selectedCanvas=want.parameters?.['canvasId'];
-      if(typeof selectedCanvas==='string'&&selectedCanvas)await selectWidgetCanvas(this.context,id,selectedCanvas,dim);
+    const isTemp = want.parameters?.['ohos.extra.param.key.form_temporary'] === true;
+    this.register(id,dim,false,width,height,typeof editFormId==='string'?editFormId:'',isTemp).then(async()=>{
+      let selectedCanvas = typeof want.parameters?.['canvasId'] === 'string' ? (want.parameters['canvasId'] as string) : '';
+      if (!selectedCanvas) {
+        try {
+          const prefs = await getLibraryPreferences(this.context);
+          const rawPin = await prefs.get('fridge_pending_pin_v1', '') as string;
+          if (rawPin) {
+            const pin = JSON.parse(rawPin) as Record<string, Object>;
+            const pinId = typeof pin['canvasId'] === 'string' ? (pin['canvasId'] as string) : '';
+            const pinDim = typeof pin['dimension'] === 'string' ? (pin['dimension'] as string) : '';
+            const pinAt = typeof pin['at'] === 'number' ? (pin['at'] as number) : 0;
+            if (pinId && pinDim === dim && Date.now() - pinAt <= 120000) {
+              selectedCanvas = pinId;
+              if (!isTemp) {
+                await prefs.put('fridge_pending_pin_v1', '');
+                await prefs.flush();
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      if(selectedCanvas)await selectWidgetCanvas(this.context,id,selectedCanvas,dim);
       const scene=await this.pushForm(id,false,undefined,true);
       await this.scheduleForm(id,scene??undefined);
     }).catch((e: Error) => {

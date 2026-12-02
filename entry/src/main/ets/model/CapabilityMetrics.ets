@@ -11,6 +11,7 @@ export function capabilityMinimum(cap: CapBlock | null, compact: boolean = false
     size.h = cap.timetableMode === 'day' ? briefHeight(count, columns) : briefHeight(1,1);
     return size;
   }
+  if(cap.k==='weatherLocal') {size.w=compact?108:154;size.h=compact?112:140;return size;}
   if (compact) {
     size.w = 80; size.h = 36;
     if(cap.k==='clock') {size.w=68;size.h=32;}
@@ -71,5 +72,6 @@ export function capabilityVisualHeight(cap:CapBlock,compact:boolean):number {
   if(cap.k==='countdown'||cap.k==='anniversary')return compact?56:120;
   if(cap.k==='dayprogress'||cap.k==='yearprogress')return compact?64:84;
   if(cap.k==='battery')return compact?56:80;
+  if(cap.k==='weatherLocal')return compact?112:140;
   return 0;
 }

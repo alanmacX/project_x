@@ -23,6 +23,10 @@
     {
       "name": "form_desc",
       "value": "自由摆放的卡片白板与备忘列表"
+    },
+    {
+      "name": "weather_location_reason",
+      "value": "仅在使用应用时识别附近城市并切换天气预报"
     }
   ]
 }

@@ -114,6 +114,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.cardTemplateScene = exports.templatePhoto = exports.templateContrastInk = exports.templateColors = exports.TemplateScene = exports.TemplateMark = void 0;
 const PetTimetableScene_1 = require("./PetTimetableScene");
 const PetStagePalette_1 = require("./PetStagePalette");
+const WeatherData_1 = require("./WeatherData");
 const TemplatePhotoComposition_1 = require("./TemplatePhotoComposition");
 const CompositionCatalog_1 = require("./CompositionCatalog");
 const TemplatePhotoGeometry_1 = require("./TemplatePhotoGeometry");
@@ -1510,9 +1511,16 @@ function cardTemplateScene(card, tick) {
     else if ((0, CardTemplate_1.isPetTemplate)(id)) {
         s.height = wide ? 150 : 300;
         const clock = id === 'pet-depth-clock';
-        const front = clock && personal.petForeground !== false;
-        const performance = clock ? undefined : (0, PetTemplatePerformance_1.petCountdownPerformance)(left);
-        const offset = performance ? (0, PetTemplatePerformance_1.petDuetOffset)(id, wide, performance.readout) : 0;
+        const weatherMode = id === 'pet-weather';
+        const front = (clock || weatherMode) && personal.petForeground !== false;
+        const snapshot = weatherMode ? (cap.weatherSnapshot ?? null) : null;
+        const point = snapshot ? (0, WeatherData_1.weatherPointAt)(snapshot, tick) : null;
+        const weatherCond = point?.condition ?? '';
+        const weatherPerf = weatherMode
+            ? (0, PetTemplatePerformance_1.petWeatherPerformance)(weatherCond, point ? point.celsius : NaN, hour, !!snapshot)
+            : undefined;
+        const performance = weatherMode ? weatherPerf : (clock ? undefined : (0, PetTemplatePerformance_1.petCountdownPerformance)(left));
+        const offset = (!weatherMode && performance) ? (0, PetTemplatePerformance_1.petDuetOffset)(id, wide, performance.readout) : 0;
         const box = (0, TemplateActions_1.petTemplatePortraitBox)(id, wide, offset), px = box.x, py = box.y, size = box.size;
         if (clock) {
             text(month + '月' + day + '日 · ' + shortWeek, 22, wide ? 117 : 20, wide ? 13 : 15, s.ink, wide ? 119 : 256, wide ? 'left' : 'center', 600);
@@ -1521,6 +1529,27 @@ function cardTemplateScene(card, tick) {
             clockDigits.font = 'digits';
             if (!front)
                 clockDigits.layer = 2;
+        }
+        if (weatherMode && weatherPerf) {
+            const cityLabel = snapshot?.city ? snapshot.city + (weatherCond ? ' · ' + weatherCond : '') : '本地天气';
+            if (wide) {
+                const deg = text(weatherPerf.readout, 16, 14, 94, s.ink, 174, 'left', 800);
+                deg.font = 'digits';
+                deg.h = 98;
+                if (!front)
+                    deg.layer = 2;
+                text(cityLabel, 20, 118, 14, s.ink, 136, 'left', 620).opacity = .84;
+            }
+            else {
+                text(cityLabel, 20, 18, 15, s.ink, 260, 'center', 650).opacity = .86;
+                const deg = text(weatherPerf.readout, 16, 38, 118, s.ink, 268, 'center', 800);
+                deg.font = 'digits';
+                deg.h = 128;
+                if (!front)
+                    deg.layer = 2;
+                if (!snapshot)
+                    text('点此设置城市', 20, 268, 12, s.ink, 260, 'center', 500).opacity = .56;
+            }
         }
         if (photo) {
             const face = performance?.pose ?? (!photo.depthEnabled && (hour < 6 || hour >= 22) ? 'sleep' : 'rest');
@@ -1532,7 +1561,7 @@ function cardTemplateScene(card, tick) {
             }
         }
         else {
-            // The fallback is drawn after the clock too, so the depth preview does not depend on a file.
+            // The fallback is drawn after the clock/weather digits too, so depth preview works without a file.
             rect(px + size * .33, py + size * .16, size * .13, size * .37, s.accent, size * .065).angle = -16;
             rect(px + size * .54, py + size * .16, size * .13, size * .37, s.accent, size * .065).angle = 16;
             rect(px + size * .21, py + size * .38, size * .58, size * .44, s.accent, size * .21);
@@ -1540,7 +1569,7 @@ function cardTemplateScene(card, tick) {
             rect(px + size * .38, py + size * .53, size * .055, size * .10, eyes, size * .025);
             rect(px + size * .565, py + size * .53, size * .055, size * .10, eyes, size * .025);
         }
-        if (performance) {
+        if (!weatherMode && performance) {
             const x = Math.max(9, (wide ? 131 : 132) + offset);
             const width = Math.min(152, 289 - x);
             const align = 'left';
@@ -2516,26 +2545,35 @@ exports.copyTemplateMark = copyTemplateMark;
 "PetTemplatePerformance":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.petDuetOffset = exports.petCountdownPerformance = exports.petPoseSource = exports.petPosePrefix = exports.petBatteryFace = exports.petTemplatePoses = exports.PET_WIDGET_POSES = exports.PET_COUNTDOWN_POSES = exports.isLocalPetPortrait = exports.petPortraitFileName = void 0;
+exports.petDuetOffset = exports.petCountdownPerformance = exports.petPoseSource = exports.petPosePrefix = exports.petBatteryFace = exports.petWeatherPerformance = exports.petTemplatePoses = exports.PET_WIDGET_POSES = exports.PET_WEATHER_POSES = exports.PET_COUNTDOWN_POSES = exports.isLocalPetPortrait = exports.petPortraitFileName = void 0;
+const PetStateMachine_1 = require("./PetStateMachine");
 function petPortraitFileName(key, pose) {
-    return 'pet_portrait_v6_' + (pose === 'rest' ? '' : pose + '_') + key + '.png';
+    return 'pet_portrait_v9_' + (pose === 'rest' ? '' : pose + '_') + key + '.png';
 }
 exports.petPortraitFileName = petPortraitFileName;
 function isLocalPetPortrait(src) {
     const file = src.slice(src.lastIndexOf('/') + 1);
-    return src.startsWith('file://') && /^pet_portrait_(?:v2_|v4_|v5_|v6_)?[a-z0-9_-]+\.png$/.test(file);
+    return src.startsWith('file://') && /^pet_portrait_(?:v2_|v4_|v5_|v6_|v7_|v8_|v9_)?[a-z0-9_-]+\.png$/.test(file);
 }
 exports.isLocalPetPortrait = isLocalPetPortrait;
 exports.PET_COUNTDOWN_POSES = ['peek', 'cheer', 'lookback'];
-exports.PET_WIDGET_POSES = ['peek', 'cheer', 'lookback', 'sleep'];
+exports.PET_WEATHER_POSES = ['lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
+exports.PET_WIDGET_POSES = ['peek', 'cheer', 'lookback', 'sleep', 'lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
 const PET_COURSE_POSES = ['peek', 'cheer'];
 const PET_BATTERY_POSES = ['cheer', 'lookback', 'sleep'];
 const PET_CLOCK_POSES = ['sleep'];
 function petTemplatePoses(id) {
     return id === 'pet-countdown' ? exports.PET_COUNTDOWN_POSES : id === 'pet-timetable' ? PET_COURSE_POSES :
-        id === 'pet-battery' ? PET_BATTERY_POSES : id === 'pet-depth-clock' ? PET_CLOCK_POSES : [];
+        id === 'pet-battery' ? PET_BATTERY_POSES : id === 'pet-depth-clock' ? PET_CLOCK_POSES :
+            id === 'pet-weather' ? exports.PET_WEATHER_POSES : [];
 }
 exports.petTemplatePoses = petTemplatePoses;
+function petWeatherPerformance(condition, celsius, hour, hasSnapshot) {
+    const resolved = (0, PetStateMachine_1.resolveWeatherPetState)(condition, celsius, hour, hasSnapshot);
+    const reading = hasSnapshot && Number.isFinite(celsius) ? String(Math.round(celsius)) + '°' : '—';
+    return { pose: resolved.state, line: resolved.line, readout: reading };
+}
+exports.petWeatherPerformance = petWeatherPerformance;
 function petBatteryFace(level, charging, full, stale) {
     return stale || level < 0 ? 'rest' : full ? 'lookback' : charging ? 'cheer' : level <= 20 ? 'sleep' : 'rest';
 }
@@ -2576,6 +2614,213 @@ function petDuetOffset(id, wide, reading) {
 exports.petDuetOffset = petDuetOffset;
 
 },
+"PetStateMachine":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.resolveWeatherPetState = exports.transitionPetState = exports.canTransitionPetState = exports.petStateSpec = exports.PET_SHOWCASE_ACTIONS = exports.PET_STATE_SPECS = void 0;
+const ALL_STATES = [
+    'rest', 'peek', 'cheer', 'lookback', 'sleep',
+    'lounge', 'shelter', 'shiver', 'stretch', 'groove', 'wave', 'cloudsun', 'moon'
+];
+exports.PET_STATE_SPECS = [
+    {
+        state: 'rest',
+        label: '待机',
+        reaction: 'bounce',
+        face: 'calm',
+        portraitPitch: 0,
+        portraitYaw: 0,
+        portraitRoll: 0,
+        portraitStretch: 0,
+        allowedNext: ALL_STATES
+    },
+    {
+        state: 'peek',
+        label: '探头好奇',
+        reaction: 'peek',
+        face: 'curious',
+        portraitPitch: 0,
+        portraitYaw: 0.09,
+        portraitRoll: 0,
+        portraitStretch: 0,
+        allowedNext: ['rest', 'cheer', 'lookback', 'wave', 'shelter', 'stretch', 'groove', 'sleep']
+    },
+    {
+        state: 'cheer',
+        label: '开心庆祝',
+        reaction: 'celebrate',
+        face: 'joy',
+        portraitPitch: -0.06,
+        portraitYaw: 0,
+        portraitRoll: 0,
+        portraitStretch: 0.10,
+        allowedNext: ['rest', 'wave', 'groove', 'lounge', 'lookback', 'peek']
+    },
+    {
+        state: 'lookback',
+        label: '温柔回望',
+        reaction: 'shy',
+        face: 'content',
+        portraitPitch: 0,
+        portraitYaw: -0.12,
+        portraitRoll: 0,
+        portraitStretch: 0,
+        allowedNext: ['rest', 'peek', 'lounge', 'stretch', 'sleep', 'wave']
+    },
+    {
+        state: 'sleep',
+        label: '打盹休息',
+        reaction: 'stretch',
+        face: 'sleepy',
+        portraitPitch: 0.04,
+        portraitYaw: 0,
+        portraitRoll: 0,
+        portraitStretch: -0.03,
+        allowedNext: ['rest', 'stretch', 'peek', 'shiver', 'shelter']
+    },
+    {
+        state: 'lounge',
+        label: '慵懒晒太阳',
+        reaction: 'lounge',
+        face: 'content',
+        portraitPitch: -0.08,
+        portraitYaw: 0.08,
+        portraitRoll: 0,
+        portraitStretch: 0.04,
+        allowedNext: ['rest', 'wave', 'groove', 'sleep', 'cheer', 'peek']
+    },
+    {
+        state: 'shelter',
+        label: '缩肩避雨',
+        reaction: 'shelter',
+        face: 'curious',
+        portraitPitch: 0.08,
+        portraitYaw: -0.06,
+        portraitRoll: 0,
+        portraitStretch: -0.07,
+        allowedNext: ['rest', 'peek', 'shiver', 'stretch', 'sleep']
+    },
+    {
+        state: 'shiver',
+        label: '怕冷取暖',
+        reaction: 'shiver',
+        face: 'sleepy',
+        portraitPitch: 0.10,
+        portraitYaw: 0.04,
+        portraitRoll: 0,
+        portraitStretch: -0.08,
+        allowedNext: ['rest', 'sleep', 'shelter', 'stretch']
+    },
+    {
+        state: 'stretch',
+        label: '伸懒腰',
+        reaction: 'stretch',
+        face: 'sleepy',
+        portraitPitch: -0.09,
+        portraitYaw: 0,
+        portraitRoll: 0,
+        portraitStretch: 0.11,
+        allowedNext: ['rest', 'wave', 'peek', 'lounge', 'groove', 'cheer']
+    },
+    {
+        state: 'groove',
+        label: '律动摇摆',
+        reaction: 'groove',
+        face: 'joy',
+        portraitPitch: -0.03,
+        portraitYaw: 0.10,
+        portraitRoll: 0,
+        portraitStretch: 0.06,
+        allowedNext: ['rest', 'cheer', 'wave', 'lounge', 'stretch']
+    },
+    {
+        state: 'wave',
+        label: '挥手问候',
+        reaction: 'wave',
+        face: 'joy',
+        portraitPitch: -0.04,
+        portraitYaw: 0.06,
+        portraitRoll: 0,
+        portraitStretch: 0.07,
+        allowedNext: ['rest', 'cheer', 'peek', 'lounge', 'groove', 'lookback']
+    },
+    {
+        state: 'cloudsun',
+        label: '云淡风轻',
+        reaction: 'peek',
+        face: 'content',
+        portraitPitch: -0.03,
+        portraitYaw: -0.08,
+        portraitRoll: 0,
+        portraitStretch: 0.02,
+        allowedNext: ['rest', 'lounge', 'stretch', 'shelter', 'moon']
+    },
+    {
+        state: 'moon',
+        label: '晴夜好眠',
+        reaction: 'stretch',
+        face: 'sleepy',
+        portraitPitch: 0.04,
+        portraitYaw: 0.05,
+        portraitRoll: 0,
+        portraitStretch: -0.03,
+        allowedNext: ['rest', 'sleep', 'lounge', 'cloudsun', 'shelter']
+    }
+];
+exports.PET_SHOWCASE_ACTIONS = [
+    'wave', 'cheer', 'lounge', 'groove', 'stretch', 'shelter', 'shiver', 'sleep'
+];
+function petStateSpec(state) {
+    const found = exports.PET_STATE_SPECS.find((item) => item.state === state);
+    return found ?? exports.PET_STATE_SPECS[0];
+}
+exports.petStateSpec = petStateSpec;
+function canTransitionPetState(from, to) {
+    if (from === to)
+        return true;
+    return petStateSpec(from).allowedNext.includes(to);
+}
+exports.canTransitionPetState = canTransitionPetState;
+function transitionPetState(from, to) {
+    if (canTransitionPetState(from, to))
+        return to;
+    return 'rest';
+}
+exports.transitionPetState = transitionPetState;
+function resolveWeatherPetState(condition, celsius, hour, hasSnapshot) {
+    if (!hasSnapshot || !Number.isFinite(celsius)) {
+        return { state: 'cloudsun', line: '还没连上天气', conditionTag: '待获取' };
+    }
+    const cond = condition.trim();
+    const night = hour >= 20 || hour < 6;
+    if (cond.includes('雷')) {
+        return { state: 'shelter', line: '打雷啦躲一躲', conditionTag: cond || '雷雨' };
+    }
+    if (cond.includes('雨夹雪') || cond.includes('雪')) {
+        return { state: 'shiver', line: '下雪啦注意保暖', conditionTag: cond || '雪' };
+    }
+    if (cond.includes('雨')) {
+        return { state: 'shelter', line: cond.includes('大') ? '大雨记得带伞' : '听雨发发呆', conditionTag: cond };
+    }
+    if (celsius <= 5) {
+        return { state: 'shiver', line: '天冷缩成一团', conditionTag: cond || '低温' };
+    }
+    if (cond.includes('晴')) {
+        if (night)
+            return { state: 'moon', line: '晴朗夜空晚安', conditionTag: '晴夜' };
+        return { state: 'lounge', line: celsius >= 28 ? '晒晒太阳防暑' : '阳光正好晒一晒', conditionTag: '晴' };
+    }
+    if (cond.includes('多云')) {
+        return { state: night ? 'moon' : 'cloudsun', line: night ? '晚风很柔和' : '云淡风轻正好', conditionTag: '多云' };
+    }
+    if (cond.includes('雾') || cond.includes('阴')) {
+        return { state: 'stretch', line: cond.includes('雾') ? '雾气朦胧慢点走' : '阴天伸个懒腰', conditionTag: cond || '阴' };
+    }
+    return { state: night ? 'moon' : 'lounge', line: night ? '夜深了早点休' : '今天也要开心', conditionTag: cond || '天气' };
+}
+exports.resolveWeatherPetState = resolveWeatherPetState;
+
+},
 "PetStagePalette":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -2601,6 +2846,333 @@ function petPortraitTint(src, stored = '') {
     return exports.PET_STAGE_SWATCHES.find(swatch => file.includes('_' + swatch.id + '_'))?.color ?? '';
 }
 exports.petPortraitTint = petPortraitTint;
+
+},
+"WeatherData":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.weatherTime = exports.decodeLocalWeather = exports.parseWeatherResponse = exports.decodeWeatherSnapshot = exports.metRefreshAfter = exports.nextWeatherBoundary = exports.weatherPointAt = exports.weatherCredit = exports.sameWeatherConfig = exports.weatherConfig = exports.weatherHost = exports.LocalWeather = exports.WeatherSnapshot = exports.WeatherPoint = exports.nearbyWeatherCity = exports.WeatherConfig = exports.WEATHER_CITIES = exports.QW_CREDIT = exports.HKO_CREDIT = exports.HKO_ENDPOINT = exports.MET_CACHE_MINIMUM = exports.MET_CREDIT = exports.MET_ENDPOINT = exports.MET_SOURCE = exports.WEATHER_STORAGE = exports.WEATHER_KIND = void 0;
+/** Only display data crosses into the Form renderer. Configuration and credentials never do. */
+exports.WEATHER_KIND = 'weatherLocal';
+exports.WEATHER_STORAGE = 'fridgeWeatherDisplayV1';
+const MINUTE = 60000;
+const HOUR = 60 * MINUTE;
+exports.MET_SOURCE = 'metno';
+exports.MET_ENDPOINT = 'https://api.met.no/weatherapi/locationforecast/2.0/compact';
+exports.MET_CREDIT = 'https://docs.api.met.no/doc/License.html';
+exports.MET_CACHE_MINIMUM = 3 * HOUR;
+exports.HKO_ENDPOINT = 'https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=rhrread&lang=sc';
+exports.HKO_CREDIT = 'https://data.gov.hk/sc-data/dataset/hk-hko-rss-current-weather-report';
+exports.QW_CREDIT = 'https://www.qweather.com/';
+exports.WEATHER_CITIES = [
+    { name: '北京', lat: 39.90, lon: 116.41 }, { name: '上海', lat: 31.23, lon: 121.47 }, { name: '广州', lat: 23.13, lon: 113.26 },
+    { name: '深圳', lat: 22.54, lon: 114.06 }, { name: '杭州', lat: 30.27, lon: 120.15 }, { name: '南京', lat: 32.06, lon: 118.80 },
+    { name: '成都', lat: 30.57, lon: 104.07 }, { name: '重庆', lat: 29.56, lon: 106.55 }, { name: '武汉', lat: 30.59, lon: 114.30 },
+    { name: '西安', lat: 34.34, lon: 108.94 }, { name: '长沙', lat: 28.23, lon: 112.94 }, { name: '郑州', lat: 34.75, lon: 113.63 },
+    { name: '济南', lat: 36.65, lon: 117.12 }, { name: '天津', lat: 39.08, lon: 117.20 }, { name: '合肥', lat: 31.82, lon: 117.23 },
+    { name: '福州', lat: 26.08, lon: 119.30 }, { name: '厦门', lat: 24.48, lon: 118.09 }, { name: '南昌', lat: 28.68, lon: 115.86 },
+    { name: '沈阳', lat: 41.68, lon: 123.43 }, { name: '大连', lat: 38.91, lon: 121.61 }, { name: '长春', lat: 43.82, lon: 125.32 },
+    { name: '哈尔滨', lat: 45.80, lon: 126.53 }, { name: '石家庄', lat: 38.04, lon: 114.51 }, { name: '太原', lat: 37.87, lon: 112.55 },
+    { name: '呼和浩特', lat: 40.84, lon: 111.75 }, { name: '昆明', lat: 24.88, lon: 102.83 }, { name: '贵阳', lat: 26.65, lon: 106.63 },
+    { name: '南宁', lat: 22.82, lon: 108.37 }, { name: '海口', lat: 20.04, lon: 110.20 }, { name: '兰州', lat: 36.06, lon: 103.83 },
+    { name: '银川', lat: 38.49, lon: 106.23 }, { name: '西宁', lat: 36.62, lon: 101.78 }, { name: '拉萨', lat: 29.65, lon: 91.14 },
+    { name: '乌鲁木齐', lat: 43.83, lon: 87.62 }, { name: '苏州', lat: 31.30, lon: 120.58 }, { name: '青岛', lat: 36.07, lon: 120.38 },
+    { name: '宁波', lat: 29.87, lon: 121.55 }, { name: '香港', lat: 22.32, lon: 114.17 }, { name: '澳门', lat: 22.20, lon: 113.55 },
+];
+class WeatherConfig {
+    constructor() {
+        this.source = 'off';
+        this.city = '';
+        this.host = '';
+        this.followLocation = false;
+    }
+}
+exports.WeatherConfig = WeatherConfig;
+/** Resolve on-device to an existing city centre. Decline uncertain and out-of-range fixes. */
+function nearbyWeatherCity(lat, lon, accuracyM) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 ||
+        !Number.isFinite(accuracyM) || accuracyM < 0 || accuracyM > 20000)
+        return '';
+    let nearest = '', first = Infinity, second = Infinity;
+    const toRad = Math.PI / 180, origin = lat * toRad;
+    for (const city of exports.WEATHER_CITIES) {
+        const a = Math.pow(Math.sin((city.lat - lat) * toRad / 2), 2) +
+            Math.cos(origin) * Math.cos(city.lat * toRad) * Math.pow(Math.sin((city.lon - lon) * toRad / 2), 2);
+        const distance = 12742 * Math.asin(Math.sqrt(Math.min(1, a)));
+        if (distance < first) {
+            second = first;
+            first = distance;
+            nearest = city.name;
+        }
+        else if (distance < second)
+            second = distance;
+    }
+    const uncertainty = Math.max(2, accuracyM / 1000);
+    return first + uncertainty <= 45 && second - first > uncertainty * 2 ? nearest : '';
+}
+exports.nearbyWeatherCity = nearbyWeatherCity;
+class WeatherPoint {
+    constructor() {
+        this.at = 0;
+        this.celsius = 0;
+        this.condition = '';
+    }
+}
+exports.WeatherPoint = WeatherPoint;
+class WeatherSnapshot {
+    constructor() {
+        this.source = 'off';
+        this.city = '';
+        this.celsius = 0;
+        this.condition = '';
+        this.attributions = [];
+        this.observedAt = 0;
+        this.fetchedAt = 0;
+        this.expiresAt = 0;
+    }
+}
+exports.WeatherSnapshot = WeatherSnapshot;
+class LocalWeather {
+    constructor() {
+        this.config = new WeatherConfig();
+        this.snapshot = null;
+    }
+}
+exports.LocalWeather = LocalWeather;
+function weatherHost(value) {
+    const host = value.trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '');
+    return /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,4}qweatherapi\.com$/.test(host) ? host : '';
+}
+exports.weatherHost = weatherHost;
+function weatherConfig(raw) {
+    const out = new WeatherConfig();
+    if (raw?.source === 'hko') {
+        out.source = 'hko';
+        out.city = '香港';
+    }
+    if (raw?.source === exports.MET_SOURCE && exports.WEATHER_CITIES.some(city => city.name === raw.city)) {
+        out.source = exports.MET_SOURCE;
+        out.city = raw.city;
+        out.followLocation = raw.followLocation === true;
+    }
+    if (raw?.source === 'qweather' && exports.WEATHER_CITIES.some(city => city.name === raw.city) && typeof raw.host === 'string' && weatherHost(raw.host)) {
+        out.source = 'qweather';
+        out.city = raw.city;
+        out.host = weatherHost(raw.host);
+    }
+    return out;
+}
+exports.weatherConfig = weatherConfig;
+function sameWeatherConfig(a, b) {
+    return a.source === b.source && a.city === b.city && a.host === b.host && Boolean(a.followLocation) === Boolean(b.followLocation);
+}
+exports.sameWeatherConfig = sameWeatherConfig;
+function weatherCredit(source) {
+    if (source === exports.MET_SOURCE)
+        return 'MET Norway';
+    return source === 'hko' ? '香港天文台 · DATA.GOV.HK' : source === 'qweather' ? '天气服务由和风天气提供' : '';
+}
+exports.weatherCredit = weatherCredit;
+function metCondition(symbol) {
+    const code = symbol.split('_')[0];
+    if (code.includes('thunder'))
+        return '雷雨';
+    if (code.includes('sleet'))
+        return '雨夹雪';
+    if (code.includes('snow'))
+        return '雪';
+    if (code.includes('heavyrain'))
+        return '大雨';
+    if (code.includes('lightrain'))
+        return '小雨';
+    if (code.includes('rain'))
+        return '雨';
+    if (code === 'clearsky')
+        return '晴';
+    if (code === 'fair' || code === 'partlycloudy')
+        return '多云';
+    if (code === 'cloudy')
+        return '阴';
+    return code === 'fog' ? '雾' : '';
+}
+function validTemperature(value) {
+    return Number.isFinite(value) && value >= -90 && value <= 65;
+}
+function normalizedForecast(points, fetchedAt) {
+    if (!Array.isArray(points))
+        return [];
+    const out = [];
+    for (const point of points) {
+        if (out.length >= 36)
+            break;
+        if (!point || !Number.isFinite(point.at) || point.at < fetchedAt - 3 * HOUR || point.at > fetchedAt + 36 * HOUR ||
+            (out.length > 0 && point.at <= out[out.length - 1].at) || !validTemperature(point.celsius) || typeof point.condition !== 'string')
+            continue;
+        const clean = new WeatherPoint();
+        clean.at = point.at;
+        clean.celsius = point.celsius;
+        clean.condition = point.condition.slice(0, 20);
+        out.push(clean);
+    }
+    return out;
+}
+function weatherPointAt(snapshot, now) {
+    const points = snapshot.forecast;
+    if (points?.length) {
+        let current = points[0];
+        for (const point of points) {
+            if (point.at > now)
+                break;
+            current = point;
+        }
+        return current;
+    }
+    const point = new WeatherPoint();
+    point.at = snapshot.observedAt;
+    point.celsius = snapshot.celsius;
+    point.condition = snapshot.condition;
+    return point;
+}
+exports.weatherPointAt = weatherPointAt;
+function nextWeatherBoundary(snapshot, now) {
+    if (!snapshot || snapshot.expiresAt <= now)
+        return Infinity;
+    const later = snapshot.forecast?.find(point => point.at > now)?.at ?? Infinity;
+    return Math.min(later, snapshot.expiresAt);
+}
+exports.nextWeatherBoundary = nextWeatherBoundary;
+function metRefreshAfter(fetchedAt, expires) {
+    const deadline = Date.parse(expires);
+    return Math.max(fetchedAt + exports.MET_CACHE_MINIMUM, Number.isFinite(deadline) ? deadline : 0);
+}
+exports.metRefreshAfter = metRefreshAfter;
+function hkoCondition(code) {
+    if (code === 50 || code === 77 || code >= 70 && code <= 75)
+        return '晴';
+    if ([51, 52, 60, 76].includes(code))
+        return '多云';
+    if (code === 61)
+        return '阴';
+    if ([53, 54].includes(code))
+        return '骤雨';
+    if (code === 62)
+        return '小雨';
+    if (code === 63)
+        return '有雨';
+    if (code === 64)
+        return '大雨';
+    if (code === 65)
+        return '雷暴';
+    return '';
+}
+function decodeWeatherSnapshot(raw) {
+    if (!raw || !['hko', 'qweather', exports.MET_SOURCE].includes(raw.source) || !exports.WEATHER_CITIES.some(city => city.name === raw.city) ||
+        (raw.source === 'hko' && raw.city !== '香港') || !validTemperature(raw.celsius) ||
+        !Number.isFinite(raw.observedAt) || raw.observedAt <= 0 || !Number.isFinite(raw.fetchedAt) || raw.fetchedAt <= 0 ||
+        raw.observedAt > raw.fetchedAt + (raw.source === exports.MET_SOURCE ? HOUR : 5 * MINUTE) || !Number.isFinite(raw.expiresAt) ||
+        typeof raw.condition !== 'string')
+        return null;
+    const out = new WeatherSnapshot();
+    out.source = raw.source;
+    out.city = raw.city;
+    out.celsius = raw.celsius;
+    out.condition = raw.condition.slice(0, 20);
+    if (raw.source === 'qweather' && Array.isArray(raw.attributions))
+        out.attributions = raw.attributions.filter(value => typeof value === 'string' && value.length > 0).slice(0, 12).map(value => value.slice(0, 512));
+    out.observedAt = raw.observedAt;
+    out.fetchedAt = raw.fetchedAt;
+    if (raw.source === exports.MET_SOURCE) {
+        out.forecast = normalizedForecast(raw.forecast ?? [], raw.fetchedAt);
+        if (!out.forecast.length || out.forecast[0].at > raw.fetchedAt + HOUR)
+            return null;
+        const current = weatherPointAt(out, raw.fetchedAt);
+        out.observedAt = current.at;
+        out.celsius = current.celsius;
+        out.condition = current.condition;
+        out.expiresAt = Math.min(raw.expiresAt, out.forecast[out.forecast.length - 1].at + HOUR);
+        return out;
+    }
+    out.expiresAt = Math.min(raw.expiresAt, raw.observedAt + (raw.source === 'hko' ? 90 : 60) * MINUTE);
+    return out;
+}
+exports.decodeWeatherSnapshot = decodeWeatherSnapshot;
+function parseWeatherResponse(config, body, now) {
+    const snapshot = new WeatherSnapshot();
+    snapshot.city = config.city;
+    snapshot.source = config.source;
+    snapshot.fetchedAt = now;
+    try {
+        if (config.source === 'hko') {
+            const data = JSON.parse(body);
+            const station = data.temperature?.data?.find(row => row?.place === '香港天文台' && row.unit === 'C');
+            if (!station)
+                return null;
+            snapshot.celsius = station.value;
+            snapshot.condition = hkoCondition(data.icon?.[0] ?? -1);
+            snapshot.observedAt = Date.parse(data.temperature?.recordTime ?? '');
+            snapshot.expiresAt = snapshot.observedAt + 90 * MINUTE;
+        }
+        else if (config.source === exports.MET_SOURCE) {
+            const data = JSON.parse(body);
+            const points = [];
+            for (const row of data.properties?.timeseries ?? []) {
+                const temperature = row?.data?.instant?.details?.air_temperature;
+                const stamp = Date.parse(row?.time ?? '');
+                if (temperature === undefined || !validTemperature(temperature) || !Number.isFinite(stamp))
+                    continue;
+                const symbol = row.data?.next_1_hours?.summary?.symbol_code ?? row.data?.next_6_hours?.summary?.symbol_code ?? '';
+                const point = new WeatherPoint();
+                point.at = stamp;
+                point.celsius = temperature;
+                point.condition = metCondition(symbol);
+                points.push(point);
+            }
+            snapshot.forecast = normalizedForecast(points, now);
+            if (!snapshot.forecast.length)
+                return null;
+            const current = weatherPointAt(snapshot, now);
+            snapshot.observedAt = current.at;
+            snapshot.celsius = current.celsius;
+            snapshot.condition = current.condition;
+            snapshot.expiresAt = snapshot.forecast[snapshot.forecast.length - 1].at + HOUR;
+        }
+        else if (config.source === 'qweather') {
+            const data = JSON.parse(body);
+            if (data.temperature?.unit !== '°C')
+                return null;
+            snapshot.celsius = data.temperature.value;
+            snapshot.condition = data.condition?.text ?? '';
+            snapshot.attributions = data.metadata?.attributions ?? [];
+            snapshot.observedAt = Date.parse(data.validTime ?? '');
+            snapshot.expiresAt = snapshot.observedAt + 60 * MINUTE;
+        }
+        else
+            return null;
+    }
+    catch (_) {
+        return null;
+    }
+    return decodeWeatherSnapshot(snapshot);
+}
+exports.parseWeatherResponse = parseWeatherResponse;
+function decodeLocalWeather(json) {
+    const value = new LocalWeather();
+    try {
+        const raw = JSON.parse(json);
+        value.config = weatherConfig(raw.config);
+        const snapshot = decodeWeatherSnapshot(raw.snapshot);
+        if (snapshot && snapshot.source === value.config.source && snapshot.city === value.config.city)
+            value.snapshot = snapshot;
+    }
+    catch (_) { }
+    return value;
+}
+exports.decodeLocalWeather = decodeLocalWeather;
+function weatherTime(stamp) {
+    const date = new Date(stamp + 8 * 3600000);
+    return (date.getUTCMonth() + 1) + '/' + date.getUTCDate() + ' ' + String(date.getUTCHours()).padStart(2, '0') + ':' + String(date.getUTCMinutes()).padStart(2, '0');
+}
+exports.weatherTime = weatherTime;
 
 },
 "TemplatePhotoComposition":function(require,module,exports){
@@ -2992,6 +3564,7 @@ const HtmlCardTemplate_1 = require("./HtmlCardTemplate");
 const ReadingStylePolicy_1 = require("./ReadingStylePolicy");
 const SceneScheduleSchema_1 = require("./SceneScheduleSchema");
 const TimeCapabilities_1 = require("./TimeCapabilities");
+const WeatherData_1 = require("./WeatherData");
 const HolidayCalendar_1 = require("./HolidayCalendar");
 /** Pure, versioned schema shared by the app and FormKit renderer. */
 exports.BOARD_W = 344;
@@ -3013,7 +3586,7 @@ CapType.COUNTDOWN = 'countdown';
 CapType.ANNIVERSARY = 'anniversary';
 CapType.DAY_PROGRESS = 'dayprogress';
 CapType.YEAR_PROGRESS = 'yearprogress';
-exports.CAPABILITIES = ['clock', 'date', 'calendar', 'countdown', 'anniversary', 'dayprogress', 'yearprogress', 'battery', 'agenda', 'timetable', 'worldclock', 'lunar', 'album'];
+exports.CAPABILITIES = ['clock', 'date', 'calendar', 'countdown', 'anniversary', 'dayprogress', 'yearprogress', 'battery', 'agenda', 'timetable', 'worldclock', 'lunar', 'album', WeatherData_1.WEATHER_KIND];
 class ElementBox {
     constructor() {
         this.x = 0.1;
@@ -3165,7 +3738,7 @@ class FridgeState {
 exports.FridgeState = FridgeState;
 function typeLabel(k) {
     const index = exports.CAPABILITIES.indexOf(k);
-    const names = ['时间', '日期', '台历', '倒计时', '纪念日', '今日进度', '年度进度', '本机电量', '日程', '课程表', '世界时钟', '农历', '音乐专辑'];
+    const names = ['时间', '日期', '台历', '倒计时', '纪念日', '今日进度', '年度进度', '本机电量', '日程', '课程表', '世界时钟', '农历', '音乐专辑', '天气'];
     return index >= 0 ? names[index] : '自定义';
 }
 exports.typeLabel = typeLabel;
@@ -3440,6 +4013,7 @@ function contrastingInk(color) {
 exports.contrastingInk = contrastingInk;
 function normalizeCapability(raw) {
     const cap = JSON.parse(JSON.stringify(raw));
+    cap.weatherSnapshot = undefined;
     cap.url = undefined;
     cap.field = undefined;
     cap.sourceConfigured = undefined;
@@ -4030,7 +4604,7 @@ exports.ADAPTIVE_ALBUM_IDS = [
     'album-masthead',
     'album-crate'
 ];
-exports.PET_TEMPLATE_IDS = ['pet-depth-clock', 'pet-battery', 'pet-countdown', 'pet-timetable'];
+exports.PET_TEMPLATE_IDS = ['pet-depth-clock', 'pet-battery', 'pet-countdown', 'pet-timetable', 'pet-weather'];
 function isPetTemplate(id) { return exports.PET_TEMPLATE_IDS.includes(id); }
 exports.isPetTemplate = isPetTemplate;
 exports.CURATED_FEATURED_IDS = [
@@ -4120,7 +4694,8 @@ exports.ALL_CARD_TEMPLATES = [
     { "id": "pet-depth-clock", "kind": "clock", "name": "小贴景深", "sources": ["clock"] },
     { "id": "pet-battery", "kind": "battery", "name": "小贴电量", "sources": ["battery"] },
     { "id": "pet-countdown", "kind": "countdown", "name": "小贴倒数", "sources": ["countdown"] },
-    { "id": "pet-timetable", "kind": "timetable", "name": "小贴课表", "sources": ["timetable"] }
+    { "id": "pet-timetable", "kind": "timetable", "name": "小贴课表", "sources": ["timetable"] },
+    { "id": "pet-weather", "kind": "weatherLocal", "name": "小贴天气", "sources": ["weatherLocal"] }
 ];
 // Retired designs are no longer offered, but saved canvases, Forms, and imports still resolve them.
 const RETIRED_TEMPLATE_IDS = [
@@ -4144,7 +4719,7 @@ function normalizeCardTemplate(raw) {
         return undefined;
     const definition = templateDefinition(raw.id);
     const sources = definition.kind === 'ensemble' ? definition.sources.slice(1).map((k, index) => { const cap = raw.sources?.[index]; return cap?.k === k ? JSON.parse(JSON.stringify(cap)) : { k: k }; }) : undefined;
-    return { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: typeof raw.depthGrid === 'string' && /^[0-9a-f]{256}$/i.test(raw.depthGrid) ? raw.depthGrid.toLowerCase() : undefined, clockPosition: ['top-left', 'top', 'top-right', 'bottom-left', 'bottom', 'bottom-right'].includes(raw.clockPosition ?? '') ? raw.clockPosition : 'top', clockAuto: raw.clockAuto === true, clockInk: ['#FFFFFF', '#202222'].includes(raw.clockInk ?? '') ? raw.clockInk : '', photoFraming: raw.photoFraming === 'cover' ? 'cover' : 'fit', photoMode: raw.photoMode === 'photo' ? 'photo' : 'subject', background: raw.background === 'smart' ? 'smart' : 'template', sources: sources, version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, petAppearance: isPetTemplate(raw.id) && (raw.petAppearance === 'space' || raw.petAppearance === 'photo') ? raw.petAppearance : undefined, petForeground: raw.id === 'pet-depth-clock' && raw.petForeground === false ? false : undefined, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) };
+    return { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: typeof raw.depthGrid === 'string' && /^[0-9a-f]{256}$/i.test(raw.depthGrid) ? raw.depthGrid.toLowerCase() : undefined, clockPosition: ['top-left', 'top', 'top-right', 'bottom-left', 'bottom', 'bottom-right'].includes(raw.clockPosition ?? '') ? raw.clockPosition : 'top', clockAuto: raw.clockAuto === true, clockInk: ['#FFFFFF', '#202222'].includes(raw.clockInk ?? '') ? raw.clockInk : '', photoFraming: raw.photoFraming === 'cover' ? 'cover' : 'fit', photoMode: raw.photoMode === 'photo' ? 'photo' : 'subject', background: raw.background === 'smart' ? 'smart' : 'template', sources: sources, version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, petAppearance: isPetTemplate(raw.id) && (raw.petAppearance === 'space' || raw.petAppearance === 'photo') ? raw.petAppearance : undefined, petForeground: (raw.id === 'pet-depth-clock' || raw.id === 'pet-weather') && raw.petForeground === false ? false : undefined, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) };
 }
 exports.normalizeCardTemplate = normalizeCardTemplate;
 function newCardTemplate(id) { const cover = id === 'portrait-magazine' || id === 'mix-portrait' || id === 'anniversary-photo'; return { photoMode: cover ? 'photo' : 'subject', photoFraming: cover ? 'cover' : 'fit', background: 'template', version: 1, id, palette: '', fill: false, depth: true, petAppearance: isPetTemplate(id) ? 'space' : undefined, zoom: 1, offsetX: 0, offsetY: 0 }; }
@@ -5157,6 +5732,11 @@ function petTemplatePortraitBox(id, wide, offset = 0) {
         box.y = wide ? 53 : 86;
         box.size = wide ? 96 : 204;
     }
+    else if (id === 'pet-weather') {
+        box.x = wide ? 144 : 54;
+        box.y = wide ? 2 : 104;
+        box.size = wide ? 148 : 192;
+    }
     else {
         box.x = wide ? 14 : 14;
         box.y = wide ? 9 : 66;
@@ -6102,6 +6682,10 @@ function snapshotCard(source, detached) {
     copy.outline = (0, ContourRegistry_1.cardOutline)(source);
     copy.renderContourKey = '';
     copy.capability = !detached || source.capability === null ? source.capability : JSON.parse(JSON.stringify(source.capability));
+    if (!detached && copy.capability?.weatherSnapshot !== undefined) {
+        copy.capability = JSON.parse(JSON.stringify(copy.capability));
+        copy.capability.weatherSnapshot = undefined;
+    }
     copy.capBox = detached ? JSON.parse(JSON.stringify(source.capBox)) : source.capBox;
     copy.capFree = source.capFree;
     copy.elements = detached ? source.elements.map((element) => JSON.parse(JSON.stringify(element))) : source.elements;
@@ -7622,6 +8206,11 @@ function capabilityMinimum(cap, compact = false, availableWidth = 0) {
         size.h = cap.timetableMode === 'day' ? (0, TimetableLayout_1.briefHeight)(count, columns) : (0, TimetableLayout_1.briefHeight)(1, 1);
         return size;
     }
+    if (cap.k === 'weatherLocal') {
+        size.w = compact ? 108 : 154;
+        size.h = compact ? 112 : 140;
+        return size;
+    }
     if (compact) {
         size.w = 80;
         size.h = 36;
@@ -7748,6 +8337,8 @@ function capabilityVisualHeight(cap, compact) {
         return compact ? 64 : 84;
     if (cap.k === 'battery')
         return compact ? 56 : 80;
+    if (cap.k === 'weatherLocal')
+        return compact ? 112 : 140;
     return 0;
 }
 exports.capabilityVisualHeight = capabilityVisualHeight;
@@ -9021,4 +9612,4 @@ exports.creationDimension = creationDimension;
 function creationAspect(dimension) { return dimension === '2*4' ? 2 : 1; }
 exports.creationAspect = creationAspect;
 
-}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"e69e29ab50152ad25d5ac5799d54e33cfe73469034882311dbf394447d56429b"};})(globalThis);
+}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"ba6bec798403cafb7f6c8b6424e8aed925d71558d85f8529e57cac65a59c34f9"};})(globalThis);

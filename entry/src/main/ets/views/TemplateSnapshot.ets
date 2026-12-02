@@ -1,10 +1,11 @@
 import { isPetTemplate } from '../model/CardTemplate';
 import { prepareTemplateDigits, preparePetCourseFont } from '../model/TemplateFont';
 import { layoutTemplateText, TemplateTextLayout } from '../model/TemplateTextLayout';
-import { FridgeCard } from '../model/CardSchema';
+import { CapBlock, FridgeCard } from '../model/CardSchema';
 import { TemplateMark, TemplateScene, cardTemplateScene } from '../model/TemplateScene';
 import { templateArcPath, templateScaledPath } from '../model/TemplateGeometry';
 import { sceneImage } from '../model/SceneImageCache';
+import { WEATHER_KIND, WeatherSnapshot, decodeWeatherSnapshot } from '../model/WeatherData';
 /** Builder snapshots cannot rely on Canvas.onReady. Paint the same scene with native nodes. */
 @Component
 export struct TemplateSnapshot {
@@ -12,6 +13,7 @@ export struct TemplateSnapshot {
   @Prop @Watch('syncScene') tick:number=0;
   @Prop scaleFactor:number=1;
   @Prop @Watch('playPetHop') petHop: number = 0;
+  @StorageProp('fridgeWeatherDisplayV1') @Watch('syncScene') private cachedWeather:string='';
   @State private petLift: number = 0;
   @State private petTilt: number = 0;
   @State private petStretch: number = 1;
@@ -42,9 +44,27 @@ export struct TemplateSnapshot {
       this.petLift=-.096;this.petTilt=(this.petHop%2===0?-1:1)*7;this.petStretch=1.045;
     });
   }
+  private decodedWeatherKey:string='';
+  private decodedWeather:WeatherSnapshot|null=null;
+  private cardForScene():FridgeCard {
+    if(this.card.capability?.k!==WEATHER_KIND||this.card.capability.weatherSnapshot||!this.cachedWeather)return this.card;
+    if(this.decodedWeatherKey!==this.cachedWeather){
+      this.decodedWeatherKey=this.cachedWeather;
+      try { this.decodedWeather=decodeWeatherSnapshot(JSON.parse(this.cachedWeather) as WeatherSnapshot); }
+      catch (_) { this.decodedWeather=null; }
+    }
+    if(!this.decodedWeather)return this.card;
+    const copy = new FridgeCard();
+    copy.id = this.card.id; copy.w = this.card.w; copy.h = this.card.h;
+    copy.template = this.card.template; copy.elements = this.card.elements;
+    copy.material = this.card.material; copy.paper = this.card.paper; copy.ink = this.card.ink;
+    const capCopy: CapBlock = { k: this.card.capability.k, weatherSnapshot: this.decodedWeather };
+    copy.capability = capCopy;
+    return copy;
+  }
   private syncScene():void {
     this.textCache.clear();
-    this.scene=cardTemplateScene(this.card,this.tick);
+    this.scene=cardTemplateScene(this.cardForScene(),this.tick);
   }
   private unit():number{return Math.min(this.card.w/this.scene.width,this.card.h/this.scene.height)*this.scaleFactor;}
   private arkColor(hex:string):string{return hex.length===9?'#'+hex.slice(7,9)+hex.slice(1,7):hex;}

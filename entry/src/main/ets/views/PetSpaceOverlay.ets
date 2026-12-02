@@ -21,6 +21,8 @@ import {
   normalizePetProfile
 } from '../model/PetProfile';
 import { PET_STAGE_SWATCHES, PetStageSwatch } from '../model/PetStagePalette';
+import { PET_SHOWCASE_ACTIONS, PetBehaviorState, petStateSpec } from '../model/PetStateMachine';
+import { PetReaction } from '../model/PetPoseEngine';
 import { PetStage3D } from './PetStage3D';
 import { PET_CAMERA_DURATION, PetCameraFocus } from '../model/PetCamera';
 import { petFramePath, removePetFramePhoto, savePetFramePhoto } from '../model/PetFramePhoto';
@@ -34,8 +36,9 @@ const MATERIAL_LABELS: string[] = ['哑光软陶', '短绒布', '柔釉陶瓷'];
 const HAT_IDS: PetHat[] = ['none', 'sprout', 'beret', 'headphones', 'crown', 'ribbon', 'halo', 'bunny'];
 const HAT_LABELS: string[] = ['无', '嫩叶', '贝雷帽', '耳机', '皇冠', '蝴蝶结', '光环', '兔耳'];
 const EYEWEAR_IDS: PetEyewear[] = ['none', 'round-glasses', 'shades', 'blush-star'];
-const PET_TABS: string[] = ['形态', '材质', '配色', '头饰', '眼饰'];
+const PET_TABS: string[] = ['形态', '材质', '配色', '头饰', '眼饰', '动作'];
 const EYEWEAR_LABELS: string[] = ['无', '圆框眼镜', '墨镜', '星星贴'];
+const ACTION_LABELS: string[] = PET_SHOWCASE_ACTIONS.map((a: PetBehaviorState): string => petStateSpec(a).label);
 export const PET_ICON_SIZE: number = 74;
 const PET_SPACE_CAPTURE: string = 'petSpaceCapture';
 const PET_SPACE_SEND: string = 'petSpaceSend';
@@ -70,14 +73,13 @@ export struct PetSpaceOverlay {
   @State private focus: PetCameraFocus = '';
   @State private panelReady: boolean = false;
   @State private tab: number = 1;
+  @State private activeAction: PetBehaviorState = 'wave';
+  @State private actionTriggerSeq: number = 0;
+  @State private actionTriggerKind: PetReaction = 'wave';
   @State private choosingPhoto: boolean = false;
   @State private frameIndex: number = 0;
   @State private shareStageReady: boolean = false;
   @State private shareBuilding: boolean = false;
-  @State private shareSending: boolean = false;
-  @State private sharePreview: boolean = false;
-  @State private sharePath: string = '';
-  private shareFileOffered: boolean = false;
   private shareRequest: number = 0;
   private shareRoom: image.PixelMap | null = null;
   private shareRoomHeight: number = 344;
@@ -85,7 +87,8 @@ export struct PetSpaceOverlay {
   private shuffleTimer: number = -1;
   private albumTimer: number = -1;
   private panelTimer: number = -1;
-  @State private springProgress: number = 0;
+  @State private backdropAlpha: number = 0;
+  @State private dockVisible: boolean = false;
   private alive: boolean = false;
   private albumRequest: number = 0;
   private profileDirty: boolean = false;
@@ -99,7 +102,7 @@ export struct PetSpaceOverlay {
 
   aboutToDisappear(): void {
     this.alive = false;
-    this.closeSharePreview();
+    ++this.shareRequest;
     clearTimeout(this.panelTimer);
     clearTimeout(this.albumTimer);
     clearTimeout(this.shuffleTimer);
@@ -127,29 +130,37 @@ export struct PetSpaceOverlay {
     clearTimeout(this.albumTimer);
     const request = ++this.albumRequest;
     if (this.open && this.alive) {
+      this.dockVisible = false;
+      this.getUIContext().animateTo({ duration: 340, curve: Curve.FastOutSlowIn }, (): void => {
+        this.backdropAlpha = 1;
+      });
       this.albumTimer = setTimeout((): void => {
         if (!this.open || !this.alive) return;
         this.loadAlbumCovers(request);
       }, 1250);
     } else if (!this.open) {
-      this.closeSharePreview();
+      ++this.shareRequest;
       this.shareStageReady = false;
+      this.dockVisible = false;
       this.sheetOpen = false;
+      this.getUIContext().animateTo({ duration: 280, curve: Curve.FastOutSlowIn }, (): void => {
+        this.backdropAlpha = 0;
+      });
       this.commitProfile();
     }
     this.scheduleFrameShuffle();
   }
 
   private onFlight(progress: number): void {
-    if (progress===0 && !this.open) this.onReturnSettled();
+    if (progress === 0 && !this.open) this.onReturnSettled();
     const shareReady = this.open && progress >= .995;
     if (shareReady !== this.shareStageReady) this.shareStageReady = shareReady;
-    const mark = Math.round(Math.max(0,Math.min(1,(progress-.12)/.68))*12)/12;
-    if (mark !== this.springProgress) this.springProgress = mark;
+    const showDock = this.open && progress >= .72;
+    if (showDock !== this.dockVisible) this.dockVisible = showDock;
   }
 
   private backdropOpacity(): number {
-    return this.springProgress;
+    return this.backdropAlpha;
   }
 
   private async loadAlbumCovers(request: number): Promise<void> {
@@ -367,9 +378,18 @@ export struct PetSpaceOverlay {
       } else if (this.tab === 3) {
         PetChoices({ appDark: this.appDark, labels: HAT_LABELS, twoRows: true, selected: HAT_IDS.indexOf(this.profile.hat),
           onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.hat = HAT_IDS[i]; }) })
-      } else {
+      } else if (this.tab === 4) {
         PetChoices({ appDark: this.appDark, labels: EYEWEAR_LABELS, selected: EYEWEAR_IDS.indexOf(this.profile.eyewear),
           onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.eyewear = EYEWEAR_IDS[i]; }) })
+      } else {
+        PetChoices({ appDark: this.appDark, labels: ACTION_LABELS, twoRows: true, selected: PET_SHOWCASE_ACTIONS.indexOf(this.activeAction),
+          onSelect: (i: number): void => {
+            const state: PetBehaviorState = PET_SHOWCASE_ACTIONS[i] ?? 'wave';
+            this.activeAction = state;
+            this.actionTriggerKind = petStateSpec(state).reaction;
+            this.actionTriggerSeq += 1;
+            this.pulseHaptic();
+          } })
       }
     }.width('100%')
   }
@@ -462,15 +482,6 @@ export struct PetSpaceOverlay {
     .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
   }
 
-  private closeSharePreview(): void {
-    ++this.shareRequest;
-    this.sharePreview = false;
-    const path = this.sharePath, offered = this.shareFileOffered;
-    this.sharePath = '';
-    this.shareFileOffered = false;
-    if (path && !offered) discardUnsharedImage(path).catch(() => {});
-  }
-
   @Builder
   private shareArtwork() {
     Column() {
@@ -482,7 +493,7 @@ export struct PetSpaceOverlay {
   }
 
   private async prepareShare(): Promise<void> {
-    if (!this.alive || !this.open || !this.shareStageReady || this.sheetOpen || this.shareBuilding || this.sharePreview) return;
+    if (!this.alive || !this.open || !this.shareStageReady || this.sheetOpen || this.shareBuilding) return;
     const ui = this.getUIContext();
     const context = ui.getHostContext() as common.UIAbilityContext | undefined;
     if (!context) return;
@@ -506,11 +517,9 @@ export struct PetSpaceOverlay {
         discardUnsharedImage(path).catch(() => {});
         return;
       }
-      this.sharePath = path;
-      this.shareFileOffered = false;
-      this.sharePreview = true;
+      await shareImageFile(context, path, false, 'sharePetSpace', this.profile.name + '空间');
     } catch (_) {
-      if (this.alive && this.open && request === this.shareRequest) ui.getPromptAction().showToast({ message: '展示图生成失败，请重试' });
+      if (this.alive && this.open && request === this.shareRequest) ui.getPromptAction().showToast({ message: '未能打开分享，请重试' });
     } finally {
       this.shareRoom = null;
       if (room) await room.release().catch(() => {});
@@ -519,34 +528,9 @@ export struct PetSpaceOverlay {
     }
   }
 
-  private async sendShare(): Promise<void> {
-    if (!this.sharePath || this.shareSending) return;
-    const ui = this.getUIContext();
-    const context = ui.getHostContext() as common.UIAbilityContext | undefined;
-    if (!context) return;
-    this.shareSending = true;
-    this.shareFileOffered = true;
-    try { await shareImageFile(context, this.sharePath, false, PET_SPACE_SEND, this.profile.name + '空间'); }
-    catch (_) { if (this.alive && this.sharePreview) ui.getPromptAction().showToast({ message: '未能打开分享，请重试' }); }
-    finally { this.shareSending = false; }
-  }
-
-  @Builder
-  private sharePreviewSheet() {
-    Column({ space: 12 }) {
-      Text('分享小贴空间').fontSize(20).fontWeight(FontWeight.Medium).fontColor(AppDesign.text(this.appDark)).width('100%')
-      if (this.sharePath) {
-        Image('file://' + this.sharePath).width('100%').layoutWeight(1).objectFit(ImageFit.Contain)
-          .accessibilityText('小贴空间展示图')
-      }
-      Button(this.shareSending ? '正在打开…' : '分享图片', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED })
-        .id(PET_SPACE_SEND).width('100%').height(48).enabled(!this.shareSending).onClick(() => { this.sendShare(); })
-    }.width('100%').height('100%').padding({ left: 20, right: 20, top: 16, bottom: 16 })
-  }
-
   private dockHeight(): number {
     if (this.sheetOpen && this.focus === 'room') return 240;
-    if (this.sheetOpen && this.focus === 'pet' && this.tab === 3) return 224;
+    if (this.sheetOpen && this.focus === 'pet' && (this.tab === 3 || this.tab === 5)) return 224;
     return 178;
   }
 
@@ -572,6 +556,8 @@ export struct PetSpaceOverlay {
           framePhotoUri: this.framePhotoUri(),
           lampOn: this.effectiveLampOn(),
           darkMode: this.open ? this.nightScene() : this.appDark,
+          actionTriggerSeq: this.actionTriggerSeq,
+          actionTriggerKind: this.actionTriggerKind,
           albumCoverUris: this.albumCoverUris,
           expanded: this.open,
           stagePaused: this.backgrounded || (!this.open && !this.hostVisible),
@@ -596,7 +582,7 @@ export struct PetSpaceOverlay {
             menu: { maxCount: 1, value: [{ content: {
               icon: new SymbolGlyphModifier($r('sys.symbol.rectangle_and_arrowshape_turn_up_right')).fontColor([AppDesign.text(this.appDark)]),
               label: '分享小贴空间', componentId: 'sharePetSpace', type: IconStyleMode.NORMAL,
-              isEnabled: this.shareStageReady && !this.sheetOpen && !this.shareBuilding && !this.sharePreview,
+              isEnabled: this.shareStageReady && !this.sheetOpen && !this.shareBuilding,
               action: () => { this.prepareShare(); }
             } }] }
           }, style: navigationChrome(this.appDark, true) })
@@ -607,18 +593,15 @@ export struct PetSpaceOverlay {
         Stack({ alignContent: Alignment.Bottom }) {
           if (this.panelReady && this.sheetOpen) {
             this.focusPanel()
-          } else if (!this.sheetOpen && this.springProgress >= .72) {
-            Row({ space: 6 }) {
+          } else if (!this.sheetOpen && this.dockVisible) {
+            Row({ space: 10 }) {
               PetLightButton({ appDark: this.appDark, label: '装扮', hasIcon: true, inline: true, icon: $r('sys.symbol.paintpalette'),
                 run: (): void => this.openPanel('pet') })
               PetLightButton({ appDark: this.appDark, label: '布置', hasIcon: true, inline: true, icon: $r('sys.symbol.square_stack_3d'),
                 run: (): void => this.openPanel('room') })
               PetLightButton({ appDark: this.appDark, label: '挂画', hasIcon: true, inline: true, icon: $r('sys.symbol.picture_on_square'),
                 run: (): void => this.openPanel('frame') })
-            }.padding(4).borderRadius(28)
-              .backgroundColor(this.appDark ? '#C424221F' : '#E7F6F2E9')
-              .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-              .border({ width: 0.5, color: this.appDark ? '#40FFFFFF' : '#21000000' })
+            }
               .justifyContent(FlexAlign.Center).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
           }
         }.width('100%').height(this.dockHeight()).align(Alignment.Bottom).zIndex(2)
@@ -630,11 +613,6 @@ export struct PetSpaceOverlay {
     .visibility(this.open || this.hostVisible ? Visibility.Visible : Visibility.Hidden)
     .accessibilityLevel(this.open ? 'auto' : 'no-hide-descendants')
     .hitTestBehavior(this.open ? HitTestMode.Default : HitTestMode.BLOCK_DESCENDANTS)
-    .bindSheet($$this.sharePreview, this.sharePreviewSheet, {
-      height: '82%', preferType: this.screenWidth >= 600 && this.screenWidth > this.screenHeight ? SheetType.CENTER : SheetType.BOTTOM,
-      width: Math.min(560, this.screenWidth - 24), showClose: true, dragBar: true,
-      backgroundColor: sheetBackground(this.appDark), onDisappear: () => this.closeSharePreview()
-    })
   }
 }
 

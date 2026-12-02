@@ -1,24 +1,33 @@
 import { CanvasElement } from './CardSchema';
+import { PetBehaviorState, resolveWeatherPetState } from './PetStateMachine';
 
-export type PetPortraitPose = 'rest' | 'peek' | 'cheer' | 'lookback' | 'sleep';
+export type PetPortraitPose = PetBehaviorState;
 
 export function petPortraitFileName(key: string, pose: PetPortraitPose): string {
-  return 'pet_portrait_v6_' + (pose === 'rest' ? '' : pose + '_') + key + '.png';
+  return 'pet_portrait_v9_' + (pose === 'rest' ? '' : pose + '_') + key + '.png';
 }
 
 export function isLocalPetPortrait(src: string): boolean {
   const file = src.slice(src.lastIndexOf('/') + 1);
-  return src.startsWith('file://') && /^pet_portrait_(?:v2_|v4_|v5_|v6_)?[a-z0-9_-]+\.png$/.test(file);
+  return src.startsWith('file://') && /^pet_portrait_(?:v2_|v4_|v5_|v6_|v7_|v8_|v9_)?[a-z0-9_-]+\.png$/.test(file);
 }
 
 export const PET_COUNTDOWN_POSES: PetPortraitPose[] = ['peek', 'cheer', 'lookback'];
-export const PET_WIDGET_POSES: PetPortraitPose[] = ['peek', 'cheer', 'lookback', 'sleep'];
+export const PET_WEATHER_POSES: PetPortraitPose[] = ['lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
+export const PET_WIDGET_POSES: PetPortraitPose[] = ['peek', 'cheer', 'lookback', 'sleep', 'lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
 const PET_COURSE_POSES: PetPortraitPose[] = ['peek', 'cheer'];
 const PET_BATTERY_POSES: PetPortraitPose[] = ['cheer', 'lookback', 'sleep'];
 const PET_CLOCK_POSES: PetPortraitPose[] = ['sleep'];
 export function petTemplatePoses(id: string): PetPortraitPose[] {
   return id === 'pet-countdown' ? PET_COUNTDOWN_POSES : id === 'pet-timetable' ? PET_COURSE_POSES :
-    id === 'pet-battery' ? PET_BATTERY_POSES : id === 'pet-depth-clock' ? PET_CLOCK_POSES : [];
+    id === 'pet-battery' ? PET_BATTERY_POSES : id === 'pet-depth-clock' ? PET_CLOCK_POSES :
+    id === 'pet-weather' ? PET_WEATHER_POSES : [];
+}
+
+export function petWeatherPerformance(condition: string, celsius: number, hour: number, hasSnapshot: boolean): PetPerformance {
+  const resolved = resolveWeatherPetState(condition, celsius, hour, hasSnapshot);
+  const reading = hasSnapshot && Number.isFinite(celsius) ? String(Math.round(celsius)) + '°' : '—';
+  return { pose: resolved.state, line: resolved.line, readout: reading };
 }
 
 export function petBatteryFace(level: number, charging: boolean, full: boolean, stale: boolean): PetPortraitPose {

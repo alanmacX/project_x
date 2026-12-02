@@ -26,6 +26,8 @@ export function petTemplatePortraitBox(id: string, wide: boolean, offset: number
   const box = new PetPortraitBox();
   if (id === 'pet-depth-clock') {
     box.x = wide ? 150 : 48; box.y = wide ? 53 : 86; box.size = wide ? 96 : 204;
+  } else if (id === 'pet-weather') {
+    box.x = wide ? 144 : 54; box.y = wide ? 2 : 104; box.size = wide ? 148 : 192;
   } else {
     box.x = wide ? 14 : 14; box.y = wide ? 9 : 66; box.size = wide ? 141 : 153;
   }

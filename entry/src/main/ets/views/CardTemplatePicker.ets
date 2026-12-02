@@ -19,7 +19,7 @@ const PICKER_GROUPS: PickerGroup[] = [
   { key: 'pet', label: '小贴空间', subKinds: [], subLabels: [] },
   { key: 'spatial', label: '景深与封面', subKinds: ['all', 'depth', 'album'], subLabels: ['全部', '景深照片', '音乐专辑'] },
   { key: 'time', label: '时间与日历', subKinds: ['all', 'clock', 'date', 'calendar', 'lunar', 'worldclock', 'dayprogress', 'yearprogress'], subLabels: ['全部', '时钟', '日期', '台历', '农历', '世界钟', '今日进度', '年度进度'] },
-  { key: 'life', label: '日程与记录', subKinds: ['all', 'agenda', 'timetable', 'countdown', 'anniversary', 'battery'], subLabels: ['全部', '日程', '课程表', '倒数日', '纪念日', '电量'] },
+  { key: 'life', label: '日程与记录', subKinds: ['all', 'weatherLocal', 'agenda', 'timetable', 'countdown', 'anniversary', 'battery'], subLabels: ['全部', '天气', '日程', '课程表', '倒数日', '纪念日', '电量'] },
   { key: 'ensemble', label: '一体表盘', subKinds: [], subLabels: [] }
 ];
 

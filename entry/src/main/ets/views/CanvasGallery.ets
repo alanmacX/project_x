@@ -396,8 +396,8 @@ export struct CanvasGallery {
     const rect=galleryPreviewSize(state.canvasDimension,state.canvasAspect,this.contentWidth(),this.widgetRects);return rect[0]/rect[1];
   }
   private previewSource(state:FridgeState):string {
-    let source=this.sourceCache.get(state);if(source===undefined){source=storageSnapshot(state);this.sourceCache.set(state,source);}
-    return 'v14-template-native-snapshot:'+PREVIEW_RENDER_FINGERPRINT+':'+source+':hostAspect='+this.previewAspect(state)+':corner='+this.previewFrameCorner(state)+':ticks='+state.cards.map((card:FridgeCard)=>cardCapabilityRenderTick(card,this.previewTick)).join(',');
+    let source=this.sourceCache.get(state);if(source===undefined){source=storageSnapshot(state)+':weather='+JSON.stringify(state.cards.map(card=>card.capability?.weatherSnapshot).filter(value=>!!value));this.sourceCache.set(state,source);}
+    return 'v14-template-native-snapshot:'+PREVIEW_RENDER_FINGERPRINT+':'+source+':hostAspect='+this.previewAspect(state)+':corner='+this.previewFrameCorner(state) +':ticks='+state.cards.map((card:FridgeCard)=>cardCapabilityRenderTick(card,this.previewTick)).join(',');
   }
   private artworkCards(state: FridgeState): FridgeCard[] {
     return depthRenderCards(state.cards.filter((card: FridgeCard) => !card.hidden).map((card: FridgeCard) => cardRenderSnapshot(card)))

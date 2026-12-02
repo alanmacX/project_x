@@ -1,3 +1,4 @@
+import { WEATHER_KIND } from './WeatherData';
 /** The contract for a capability: one purpose, an honest source, one detail destination. */
 export interface CapabilityDescriptor { key: string; name: string; group: string; summary: string; source: string; detail: string; }
 export const CAPABILITY_GROUPS: string[] = ['时间', '生活'];
@@ -14,6 +15,7 @@ export const CAPABILITY_CATALOG: CapabilityDescriptor[] = [
   {key:'timetable',name:'课程表',group:'生活',summary:'下一课或每日概览',source:'学校教务导入 · 本地课表',detail:'课程安排'},
   {key:'agenda',name:'日程',group:'生活',summary:'接下来的日程',source:'本地日历文件',detail:'日程列表'},
   {key:'album',name:'音乐专辑',group:'生活',summary:'封面库、定时轮换与融合背景',source:'本地封面库 · 离线轮换',detail:'专辑'},
+  {key:WEATHER_KIND,name:'天气',group:'生活',summary:'所选城市的天气预报或实况',source:'MET Norway / 香港天文台 / 和风天气',detail:'天气来源'},
   {key:'battery',name:'电量',group:'生活',summary:'本机电量和充电状态',source:'系统电量',detail:'电量状态'}
 ];
 export function capabilityDescriptor(key: string): CapabilityDescriptor {

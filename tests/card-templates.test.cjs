@@ -5,7 +5,7 @@ const load=n=>ctx.FridgeCore.load(n),s=load('CardSchema'),t=load('CardTemplate')
 const retired=['standby','clock-bezel','clock-duo','clock-solar','clock-california','date-paper','anniversary-photo','day-rings','day-dial','year-arc','battery-ring','battery-cell','battery-segments','world-dial','world-type','lunar-phase','mix-travel'];
 const publicIds=Array.from(t.CARD_TEMPLATES,template=>template.id);
 const singles=t.CARD_TEMPLATES.filter(template=>template.kind!=='ensemble');
-assert.equal(singles.length,50);assert.equal(publicIds.length,57);
+assert.equal(singles.length,51);assert.equal(publicIds.length,58);
 assert.deepEqual(Array.from(t.ALL_CARD_TEMPLATES,template=>template.id).filter(id=>!publicIds.includes(id)).sort(),retired.sort());
 assert.ok(t.CURATED_FEATURED_IDS.every(id=>publicIds.includes(id)));
 const authoring=JSON.parse(fs.readFileSync('skills/fridge-create/references/design-contract.json','utf8')).design.cardTemplates;
@@ -199,8 +199,8 @@ for (const aspect of [1,2]) {
 const followers=load('PetAppearanceProjection'), art=new followers.PetAppearanceArtwork();
 const widgetCostume='star-puff_taro-milk_felt_bunny_none';
 art.portrait='file:///'+performance.petPortraitFileName(widgetCostume,'rest');
-assert.equal(art.portrait,'file:///pet_portrait_v6_'+widgetCostume+'.png');
-assert.equal(performance.petPortraitFileName(widgetCostume,'cheer'),'pet_portrait_v6_cheer_'+widgetCostume+'.png');
+assert.equal(art.portrait,'file:///pet_portrait_v9_'+widgetCostume+'.png');
+assert.equal(performance.petPortraitFileName(widgetCostume,'cheer'),'pet_portrait_v9_cheer_'+widgetCostume+'.png');
 art.poses=poses.concat([{pose:'sleep',src:'memory://sleep'}]);
 const profileA='file:///pet_portrait_v2_cloud-bunny_cream-apricot_clay_none_none.png';
 for (const name of t.PET_TEMPLATE_IDS) {

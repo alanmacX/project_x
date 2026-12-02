@@ -61,6 +61,7 @@ struct CanvasElementLayer {
 
 @Component
 struct CapabilityContentLayer {
+  @Prop widget:boolean=false;
   @ObjectLink motion: EditorLayerMotion;
   @Prop card: FridgeCard = new FridgeCard();
   @Prop scaleFactor: number = 1;
@@ -86,7 +87,7 @@ struct CapabilityContentLayer {
   build() {
     Stack() {
       Column() { CapabilityView({cap:this.card.capability!,ink:this.paperLabel()&&!this.card.ink?paperReadingInk(this.capabilityInk()):this.capabilityInk(),readingHaloEnabled:(this.hasReadingSurface()&&!this.paperLabel())||this.card.capability?.readingBlend==='bare',contentBackingEnabled:this.hasReadingSurface(),backingEdge:this.card.capability?.readingEdge??'left',backingProfile:this.contact().profile,backingLeft:(this.card.capability?.readingEdge!=='right')!==(this.card.capability?.readingOutside===true),backingGutter:this.contact().gutter,backingTint:this.card.capability?.readingTint||materialColors(this.card.material,this.card.paper,this.card.ink)[0],scaleFactor:this.scaleFactor,
-        contentWidth:this.card.w*(this.card.capability?.readingBlend==='sticker'?this.contact().box.w:this.box().w)-2*capabilityInset(this.card)-this.contact().gutter,contentHeight:this.card.h*this.box().h-2*capabilityInset(this.card)-hookReserve(this.card.capability?.readingBlend??''),tick:this.tick}) }
+        contentWidth:this.card.w*(this.card.capability?.readingBlend==='sticker'?this.contact().box.w:this.box().w)-2*capabilityInset(this.card)-this.contact().gutter,contentHeight:this.card.h*this.box().h-2*capabilityInset(this.card)-hookReserve(this.card.capability?.readingBlend??''),tick:this.tick,widget:this.widget}) }
         .padding(0).width('100%').height('100%')
     }.width((this.capSurfaceBox().w*100)+'%').height((this.capSurfaceBox().h*100)+'%')
       .position({x:(this.capSurfaceBox().x*100)+'%',y:(this.capSurfaceBox().y*100)+'%'})
@@ -130,9 +131,9 @@ export struct CardCanvas {
         Image(sceneImage(this.card.cutout)).syncLoad(this.snapshot).width('100%').height('100%').objectFit(ImageFit.Fill).draggable(false)
       }
       this.canvasElements(true)
-      if (!(this.card.depthPass==='base'&&this.card.depthCapabilityFront) && !this.freeCapability() && !this.hideContent && this.card.capability !== null && !capabilityObstructed(this.card)) { CapabilityContentLayer({motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick}).transition(this.animateContent?settingsReveal():TransitionEffect.IDENTITY) }
+      if (!(this.card.depthPass==='base'&&this.card.depthCapabilityFront) && !this.freeCapability() && !this.hideContent && this.card.capability !== null && !capabilityObstructed(this.card)) { CapabilityContentLayer({widget:this.widget,motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick}).transition(this.animateContent?settingsReveal():TransitionEffect.IDENTITY) }
       if (!this.hideContent) {Stack({alignContent:Alignment.TopStart}){this.canvasElements(false)}.width('100%').height('100%').transition(this.animateContent?settingsReveal():TransitionEffect.IDENTITY)}
-      if (!(this.card.depthPass==='base'&&this.card.depthCapabilityFront) && !this.freeCapability() && !this.hideContent && this.card.capability !== null && capabilityObstructed(this.card)) { CapabilityContentLayer({motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick}).transition(this.animateContent?settingsReveal():TransitionEffect.IDENTITY) }
+      if (!(this.card.depthPass==='base'&&this.card.depthCapabilityFront) && !this.freeCapability() && !this.hideContent && this.card.capability !== null && capabilityObstructed(this.card)) { CapabilityContentLayer({widget:this.widget,motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick}).transition(this.animateContent?settingsReveal():TransitionEffect.IDENTITY) }
       if (this.card.shape === 'subject' && this.card.cutout.length > 0) {
         Image(sceneImage(this.card.cutout)).syncLoad(this.snapshot).width('100%').height('100%').objectFit(ImageFit.Fill).draggable(false)
           .blendMode(BlendMode.DST_IN, BlendApplyType.OFFSCREEN)
@@ -143,7 +144,7 @@ export struct CardCanvas {
       .blendMode(BlendMode.SRC_OVER, this.card.shape === 'subject' ? BlendApplyType.OFFSCREEN : BlendApplyType.FAST)
       }
       if(!(this.card.depthPass==='base'&&this.card.depthCapabilityFront) && this.freeCapability() && !this.hideContent && this.card.capability!==null && this.card.capability.k!=='album') {
-        CapabilityContentLayer({motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick}).transition(this.animateContent?settingsReveal():TransitionEffect.IDENTITY)
+        CapabilityContentLayer({widget:this.widget,motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick}).transition(this.animateContent?settingsReveal():TransitionEffect.IDENTITY)
       }
       }
     }.width('100%').height('100%')
@@ -153,7 +154,7 @@ export struct CardCanvas {
     DepthForeground({snapshot:this.snapshot,card:this.card,motion:this.layerMotion})
     this.depthElements(true,true)
     this.depthElements(true,false)
-    if(!this.hideContent&&this.card.capability!==null&&this.card.depthCapabilityFront){CapabilityContentLayer({motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick})}
+    if(!this.hideContent&&this.card.capability!==null&&this.card.depthCapabilityFront){CapabilityContentLayer({widget:this.widget,motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick})}
   }
   @Builder
   depthContents(){
@@ -163,12 +164,12 @@ export struct CardCanvas {
       }else {Column().width('100%').height('100%').backgroundColor(materialColors(this.card.material,this.card.paper,this.card.ink)[0])}
       if(depthElement(this.card)!==undefined){CanvasElementLayer({snapshot:this.snapshot,motion:this.layerMotion,element:depthElement(this.card)!,ink:materialColors(this.card.material,this.card.paper,this.card.ink)[1],scaleFactor:this.scaleFactor,widget:this.widget})}
       this.depthElements(false,true)
-      if(!this.hideContent&&this.card.capability!==null&&!this.card.depthCapabilityFront){CapabilityContentLayer({motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick})}
+      if(!this.hideContent&&this.card.capability!==null&&!this.card.depthCapabilityFront){CapabilityContentLayer({widget:this.widget,motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick})}
       this.depthElements(false,false)
       DepthForeground({snapshot:this.snapshot,card:this.card,motion:this.layerMotion})
       this.depthElements(true,true)
       this.depthElements(true,false)
-      if(!this.hideContent&&this.card.capability!==null&&this.card.depthCapabilityFront){CapabilityContentLayer({motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick})}
+      if(!this.hideContent&&this.card.capability!==null&&this.card.depthCapabilityFront){CapabilityContentLayer({widget:this.widget,motion:this.layerMotion,card:this.card,scaleFactor:this.scaleFactor,tick:this.tick})}
     }.width('100%').height('100%').borderRadius(this.card.shape === 'round' && this.card.capability?.k !== 'album' ? 0 : cardCornerRadius(this.card,this.scaleFactor)).clip(this.card.shape!=='subject')
       .clipShape(this.card.shape === 'round' && this.card.capability?.k !== 'album' ? new EllipseShape({ width: this.card.w*this.scaleFactor, height: this.card.h*this.scaleFactor }) : undefined)
   }

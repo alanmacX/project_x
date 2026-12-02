@@ -7,7 +7,7 @@ import { SpaceCollection, CollectedObject } from '../model/SpaceCollection';
 import { AlbumSettings } from './AlbumSettings';
 import { albumLibrary, activeAlbum, selectAlbum } from '../model/AlbumRotation';
 import { bindMaterialPhoto, bindMaterialAlbum, filterMaterialAssets } from '../model/MaterialBinding';
-import { FrameCallback, SymbolGlyphModifier } from '@kit.ArkUI';
+import { FrameCallback, SymbolGlyphModifier, curves } from '@kit.ArkUI';
 import { SceneRect } from '../model/SceneLayout';
 import { motionFrameRate } from '../model/MotionPolicy';
 import { CUSTOMIZER_ENTER_DURATION, CUSTOMIZER_EXIT_DURATION, customizerEntrancePose } from '../model/CustomizerTransition';
@@ -28,6 +28,8 @@ import { PhotoCameraGesture, PhotoGesturePoint, isDepthClockTemplate, isDepthSub
 import { CardFace } from './CardFace';
 import { CapabilitySettings } from './CapabilitySettings';
 import { TimeCapabilitySettings } from './TimeCapabilitySettings';
+import { WeatherSettings } from './WeatherSettings';
+import { WEATHER_KIND } from '../model/WeatherData';
 import { SettingsSegmented } from './SettingsSegmented';
 import { MaterialAssets, MaterialAsset } from '../model/MaterialAssets';
 import { MinutePulse } from '../model/MinutePulse';
@@ -51,6 +53,9 @@ export struct CardCustomizer {
   @Prop initialDocument: FridgeState = new FridgeState();
   @Prop libraryMode: boolean = false;
   @Prop libraryPurpose: string = 'image';
+  @Prop libraryExpanded: boolean = true;
+  @Prop libraryOriginX: number = 320;
+  @Prop libraryOriginY: number = 68;
   @Prop animateEntrance: boolean = false;
   @Prop entranceOrigin: SceneRect = new SceneRect();
   @Prop returnOrigin: SceneRect = new SceneRect();
@@ -75,6 +80,7 @@ export struct CardCustomizer {
   @Prop safeBottom: number = 24;
   onDone: (card: FridgeCard) => void = () => {};
   onCancel: () => void = () => {};
+  onWeatherChanged: () => void = () => {};
   onPickObject: (card: FridgeCard) => void = () => {};
   @State objectLibrary: boolean = false;
   @State collectedObjects: CollectedObject[] = [];
@@ -386,7 +392,7 @@ export struct CardCustomizer {
 
   private editableCapabilities(): CapBlock[] {
     return cardCapabilities(this.face).filter((c: CapBlock): boolean =>
-      ['countdown', 'anniversary', 'worldclock', 'timetable', 'agenda', 'album'].includes(c.k)
+      ['countdown', 'anniversary', 'worldclock', 'timetable', 'agenda', 'album', WEATHER_KIND].includes(c.k)
       || (this.face.template?.id === 'clock-bezel' && c.k === 'clock')
     );
   }
@@ -893,31 +899,35 @@ export struct CardCustomizer {
   @Builder
   libraryPage() {
     Stack({ alignContent: Alignment.Top }) {
-      Column().width('100%').height('100%').backgroundColor(AppDesign.background(this.appDark))
-      HdsNavigation() {
-        Scroll(this.libraryScroller) {
-          Column({ space: 16 }) {
-            this.materialGrid(false)
-          }
-          .width('100%')
-          .padding({ left: 20, right: 20, top: 76 + this.safeTop, bottom: 32 + this.safeBottom })
+      Scroll(this.libraryScroller) {
+        Column({ space: 16 }) {
+          this.materialGrid(false)
         }
         .width('100%')
-        .height('100%')
-        .align(Alignment.Top)
-        .scrollBar(BarState.Off)
-        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
-        .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP])
+        .padding({ left: 20, right: 20, top: 76 + this.safeTop, bottom: 32 + this.safeBottom })
+      }
+      .width('100%')
+      .height('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
+
+      HdsNavigation() {
       }
       .titleMode(HdsNavigationTitleMode.MINI)
+      .opacity(this.libraryExpanded ? 1 : 0)
+      .scale({ x: this.libraryExpanded ? 1 : 0.94, y: this.libraryExpanded ? 1 : 0.94, centerX: this.libraryOriginX, centerY: this.libraryOriginY })
+      .animation({ duration: this.libraryExpanded ? 240 : 180, curve: Curve.FastOutSlowIn })
       .titleBar({
         enableComponentSafeArea: true,
         avoidLayoutSafeArea: true,
         content: {
           title: { mainTitle: this.libraryPurpose === 'album' ? '封面库' : '素材库' },
           backIcon: {
-            icon: new SymbolGlyphModifier($r('sys.symbol.chevron_left')).fontSize(20).fontColor([AppDesign.text(this.appDark)]),
-            label: '返回',
+            icon: new SymbolGlyphModifier($r('sys.symbol.xmark')).fontSize(20).fontColor([AppDesign.text(this.appDark)]),
+            label: '关闭素材库',
             type: IconStyleMode.NORMAL,
             isEnabled: !this.busy,
             action: () => this.onCancel()
@@ -944,10 +954,13 @@ export struct CardCustomizer {
       .hideToolBar(true)
       .mode(NavigationMode.Stack)
       .width('100%')
-      .height('100%')
+      .height(this.safeTop + 68)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
       .backgroundColor(Color.Transparent)
+      .zIndex(2)
+      .hitTestBehavior(HitTestMode.Transparent)
     }.width('100%').height('100%')
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
   @Builder
@@ -955,7 +968,7 @@ export struct CardCustomizer {
     Column({ space: 14 }) {
       Row({ space: 8 }) {
         Row({ space: 6 }) {
-          ForEach(this.materialFilters(), (label: string) => {
+          ForEach(this.materialFilters(), (label: string, fIdx: number) => {
             Button(label, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
               .layoutWeight(1)
               .height(40)
@@ -964,6 +977,10 @@ export struct CardCustomizer {
               .fontColor(AppDesign.choiceText(this.appDark, this.assetFilter === label))
               .backgroundColor(AppDesign.choice(this.appDark, this.assetFilter === label))
               .border({ width: 1, color: this.assetFilter === label ? Color.Transparent : this.materialChipBorder() })
+              .scale({ x: (!inSheet && !this.libraryExpanded) ? 0.35 : 1, y: (!inSheet && !this.libraryExpanded) ? 0.35 : 1 })
+              .translate({ x: (!inSheet && !this.libraryExpanded) ? (96 - fIdx * 20) : 0, y: (!inSheet && !this.libraryExpanded) ? -54 : 0 })
+              .opacity((!inSheet && !this.libraryExpanded) ? 0 : 1)
+              .animation({ curve: curves.interpolatingSpring(0, 1, 255, 24), delay: !inSheet ? (this.libraryExpanded ? fIdx * 24 : 0) : 0 })
               .onClick(() => {
                 this.assetFilter = label;
                 this.subjectMaterial = label === '抠图';
@@ -1022,11 +1039,14 @@ export struct CardCustomizer {
         }.width('100%').padding({ top: 72, bottom: 72 }).alignItems(HorizontalAlign.Center)
       } else {
         Grid() {
-          ForEach(this.filteredAssets(), (asset: MaterialAsset) => {
+          ForEach(this.filteredAssets(), (asset: MaterialAsset, idx: number) => {
             GridItem() {
               Column({ space: 8 }) {
                 Image(this.assetFilter === '抠图' ? asset.subject : this.materialAlbum() && asset.albumCover ? asset.albumCover : asset.original)
                   .objectFit(this.assetFilter === '抠图' ? ImageFit.Contain : ImageFit.Cover)
+                  .autoResize(true)
+                  .syncLoad(false)
+                  .interpolation(ImageInterpolation.Medium)
                   .width('100%')
                   .aspectRatio(1)
                   .borderRadius(18)
@@ -1044,6 +1064,16 @@ export struct CardCustomizer {
                   .fontColor(AppDesign.muted(this.appDark))
                   .width('100%')
               }
+              .scale({ x: (!inSheet && !this.libraryExpanded) ? 0.22 : 1, y: (!inSheet && !this.libraryExpanded) ? 0.22 : 1 })
+              .translate({
+                x: (!inSheet && !this.libraryExpanded) ? (idx % 2 === 0 ? 112 : 42) : 0,
+                y: (!inSheet && !this.libraryExpanded) ? -(96 + Math.min(4, Math.floor(idx / 2)) * 62) : 0
+              })
+              .opacity((!inSheet && !this.libraryExpanded) ? 0 : 1)
+              .animation({
+                curve: curves.interpolatingSpring(0, 1, 230, 22),
+                delay: !inSheet ? (this.libraryExpanded ? 32 + Math.min(idx, 10) * 30 : Math.min(idx, 6) * 12) : 0
+              })
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
               .onClick(() => {
                 if (!inSheet && !this.libraryMode) { this.materialTarget = 'library'; this.sheet = true; }
@@ -1055,6 +1085,7 @@ export struct CardCustomizer {
         .columnsTemplate(this.viewportW >= 840 ? '1fr 1fr 1fr 1fr' : (this.viewportW >= 600 ? '1fr 1fr 1fr' : '1fr 1fr'))
         .columnsGap(14)
         .rowsGap(18)
+        .cachedCount(2)
         .width('100%')
         .layoutWeight(inSheet ? 1 : 0)
       }
@@ -1740,11 +1771,25 @@ export struct CardCustomizer {
               this.face.capability?.k === 'agenda' ? '添加待办 / 同步日历'
                 : this.face.capability?.k === 'timetable' ? '导入与管理课表'
                 : this.face.capability?.k === 'worldclock' ? '选择城市与名称'
+                : this.face.capability?.k === WEATHER_KIND ? '设置城市与天气来源'
                 : '配置各项内容',
               true,
               () => { this.contentIndex = 0; this.sheetType = 'content'; this.sheet = true; }
             )
           }
+        }
+      }
+      if (this.face.template?.id === 'pet-weather') {
+        Row({ space: 8 }) {
+          Button(this.face.template?.petForeground === false ? '温度在前' : '小贴在前（景深）', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+            .height(36).fontSize(13).padding({ left: 16, right: 16 })
+            .fontColor(AppDesign.choiceText(this.appDark, this.face.template?.petForeground !== false))
+            .backgroundColor(AppDesign.choice(this.appDark, this.face.template?.petForeground !== false))
+            .onClick(() => {
+              if (!this.face.template) return;
+              this.face.template.petForeground = this.face.template.petForeground === false ? true : false;
+              this.publishFace();
+            })
         }
       }
     }.width('100%').alignItems(HorizontalAlign.Center)
@@ -1913,7 +1958,7 @@ export struct CardCustomizer {
         Scroll() {
           Column({ space: 16 }) {
             ForEach(cardCapabilities(this.face), (cap: CapBlock, index: number) => {
-              if (['countdown', 'anniversary', 'worldclock', 'album', 'timetable', 'agenda'].includes(cap.k)) {
+              if (['countdown', 'anniversary', 'worldclock', 'album', 'timetable', 'agenda', WEATHER_KIND].includes(cap.k)) {
                 Column({ space: 12 }) {
                   if (cardCapabilities(this.face).length > 1) {
                     Text(this.slotHeaderLabel(cap, index))
@@ -1948,6 +1993,8 @@ export struct CardCustomizer {
                     }.width('100%')
                   } else if (cap.k === 'worldclock') {
                     TimeCapabilitySettings({ cap: cap, appDark: this.appDark, onUpdate: (next: CapBlock) => this.setCap(next, index) })
+                  } else if (cap.k === WEATHER_KIND) {
+                    WeatherSettings({ appDark: this.appDark, onChanged: () => this.onWeatherChanged() })
                   } else if (cap.k === 'album') {
                     this.albumContent(cap, index)
                   } else if (['timetable', 'agenda'].includes(cap.k)) {

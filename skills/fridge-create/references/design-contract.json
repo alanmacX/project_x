@@ -31,10 +31,10 @@
     "htmlTemplateVersion": 1
   },
   "identity": {
-    "models": "e69e29ab50152ad25d5ac5799d54e33cfe73469034882311dbf394447d56429b",
+    "models": "ba6bec798403cafb7f6c8b6424e8aed925d71558d85f8529e57cac65a59c34f9",
     "materials": "5822968c6687b4208c660dbb58b24d490b20e8cce2e1a83442d49fd5470a3c42",
-    "browserAdapter": "5aebe29459e71b1fb4af8482fae6c0c378872cd8cc5d5142604dc8ad7cd07032",
-    "nativeViews": "df38f04e6b2cf1239b22941bfdc071a71384ee42fc5a59b2135a81dd895e1f96"
+    "browserAdapter": "a0c09a87821d99c5b3b8e7cc0c8fc9fc7343b16ef846ab050d2b465c3a00ccda",
+    "nativeViews": "7bed6945f45e7b21e76b7a1a5bc66b653900817fd61ceba815bef437905ee997"
   },
   "coordinates": {
     "boardWidth": 344,
@@ -532,6 +532,14 @@
           "name": "小贴课表",
           "sources": [
             "timetable"
+          ]
+        },
+        {
+          "id": "pet-weather",
+          "kind": "weatherLocal",
+          "name": "小贴天气",
+          "sources": [
+            "weatherLocal"
           ]
         }
       ],
@@ -1301,6 +1309,17 @@
       "readingStyles": [],
       "legacyDefault": "sticker",
       "preferredStyle": ""
+    },
+    {
+      "kind": "weatherLocal",
+      "readingStyles": [
+        "cloud",
+        "bare",
+        "tag",
+        "sticker"
+      ],
+      "legacyDefault": "sticker",
+      "preferredStyle": "cloud"
     }
   ],
   "fields": {
@@ -1485,6 +1504,7 @@
       "agenda",
       "worldclock",
       "lunar",
+      "weatherLocal",
       "album"
     ],
     "syntheticData": {

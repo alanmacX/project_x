@@ -1,8 +1,9 @@
 import { prepareTemplateDigits, preparePetCourseFont } from '../model/TemplateFont';
-import { FridgeCard } from '../model/CardSchema';
+import { CapBlock, FridgeCard } from '../model/CardSchema';
 import { TemplateScene, TemplateMark, cardTemplateScene } from '../model/TemplateScene';
 import { paintTemplate } from '../model/TemplatePaint';
 import { sceneImage } from '../model/SceneImageCache';
+import { WEATHER_KIND, WeatherSnapshot, decodeWeatherSnapshot } from '../model/WeatherData';
 @Component
 export struct TemplateFace {
   @Prop @Watch('sceneChanged') card:FridgeCard=new FridgeCard();
@@ -11,6 +12,7 @@ export struct TemplateFace {
   @Prop snapshot:boolean=false;
   // The picker provides the exact preview size and registers digits once for the sheet.
   @Prop fixedPreview:boolean=false;
+  @StorageProp('fridgeWeatherDisplayV1') @Watch('sceneChanged') private cachedWeather:string='';
   private base:CanvasRenderingContext2D=new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private ink:CanvasRenderingContext2D=new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private ready:boolean=false;
@@ -22,8 +24,27 @@ export struct TemplateFace {
     if(this.card.template?.id==='pet-timetable')preparePetCourseFont(this.getUIContext());}
   private cachedCard:FridgeCard|null=null;
   private cachedTick:number=-1;
+  private cachedWeatherKey:string='';
+  private decodedWeatherKey:string='';
+  private decodedWeather:WeatherSnapshot|null=null;
   @State cachedScene:TemplateScene=new TemplateScene();
-  private scene():TemplateScene{if(this.cachedCard!==this.card||this.cachedTick!==this.tick){this.cachedCard=this.card;this.cachedTick=this.tick;this.cachedScene=cardTemplateScene(this.card,this.tick);}return this.cachedScene;}
+  private scene():TemplateScene{if(this.cachedCard!==this.card||this.cachedTick!==this.tick||this.cachedWeatherKey!==this.cachedWeather){this.cachedCard=this.card;this.cachedTick=this.tick;this.cachedWeatherKey=this.cachedWeather;this.cachedScene=cardTemplateScene(this.cardForScene(),this.tick);}return this.cachedScene;}
+  private cardForScene():FridgeCard {
+    if(this.card.capability?.k!=='weatherLocal'||this.card.capability.weatherSnapshot||!this.cachedWeather)return this.card;
+    if(this.decodedWeatherKey!==this.cachedWeather){
+      this.decodedWeatherKey=this.cachedWeather;
+      try { this.decodedWeather=decodeWeatherSnapshot(JSON.parse(this.cachedWeather) as WeatherSnapshot); }
+      catch (_) { this.decodedWeather=null; }
+    }
+    if(!this.decodedWeather)return this.card;
+    const copy = new FridgeCard();
+    copy.id = this.card.id; copy.w = this.card.w; copy.h = this.card.h;
+    copy.template = this.card.template; copy.elements = this.card.elements;
+    copy.material = this.card.material; copy.paper = this.card.paper; copy.ink = this.card.ink;
+    const capCopy: CapBlock = { k: this.card.capability.k, weatherSnapshot: this.decodedWeather };
+    copy.capability = capCopy;
+    return copy;
+  }
   private drawW():number{return this.areaW>0?this.areaW:this.card.w*this.scaleFactor;}
   private drawH():number{return this.areaH>0?this.areaH:this.card.h*this.scaleFactor;}
   private unit():number{return Math.min(this.drawW()/this.scene().width,this.drawH()/this.scene().height);}

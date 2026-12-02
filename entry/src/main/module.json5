@@ -8,7 +8,11 @@
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",
-    "requestPermissions": [{"name":"ohos.permission.INTERNET"}],
+    "requestPermissions": [
+      {"name":"ohos.permission.INTERNET"},
+      {"name":"ohos.permission.APPROXIMATELY_LOCATION","reason":"$string:weather_location_reason",
+        "usedScene":{"abilities":["EntryAbility"],"when":"inuse"}}
+    ],
     // API 26: native segmented controls, switches and dialogs use the system material.
     // Earlier compatible systems retain their native appearance.
     "metadata": [{ "name": "ohos.arkui.UIMaterial.state", "value": "enable" }],

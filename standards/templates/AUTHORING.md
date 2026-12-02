@@ -53,3 +53,8 @@ background / ink / accent：
 ## 小贴课表
 
 见[小贴课表的制作记录](../../design/pet-timetable/README.md)。
+
+## 小贴天气（`pet-weather`）
+- 能力：`weatherLocal`（共用本机 `WeatherSnapshot`，仅展示数据进入 Form，配置与凭据不越界）。
+- 主信息：实时/逐时预报温度（`digits`）+ 小贴统一状态机 3D 交互立绘（`PetWeatherProps3D` 在同一 Z-buffer 中与小贴融合渲染：晴热/晴为 3D 立体太阳、雨/雷雨为 3D 小雨伞+晶莹雨滴、雪/低温为 3D 雪云+飘雪球、阴天为 3D 蓬松云朵）。
+- 景深交互与自适应版式：支持 `petForeground`（小贴+3D天气在前 / 温度在前）；横向 `300×150`（2×4）采用温度与小贴+3D天气横向景深叠排，方形 `300×300`（2×2 / 4×4）采用大温度居中 + 小贴前景景深交错。所有文本显式声明 `w/h/lines`。

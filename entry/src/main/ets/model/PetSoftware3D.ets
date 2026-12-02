@@ -7,6 +7,8 @@ import { fileIo } from '@kit.CoreFileKit';
 import { CAMERA_HALF_FOV, PetCameraFocus, PetCameraShot, petRoomShot } from './PetCamera';
 import { PetEyewear, PetHat, PetSpecies, petBodyMesh } from './PetProfile';
 import { PetPose, PetStageTarget, petFlexHat, petGroundY, poseRotation } from './PetPoseEngine';
+import { petStateSpec } from './PetStateMachine';
+import { petWeatherPropsForPose, WeatherPropInstance } from './PetWeatherProps3D';
 
 const SIZE: number = 448;
 const CLIP_NEAR: number = .1;
@@ -620,11 +622,13 @@ export class PetSoftware3D {
     this.roomPixels = new Uint32Array(0);
     this.roomDepth = new Float32Array(0);
     const pose = new PetPose();
-    // Keep all four silhouettes upright. Emotion is an expression or a small turn, not head roll.
-    if (performance === 'peek') { pose.yaw = .09; pose.face = 'curious'; }
-    else if (performance === 'cheer') { pose.pitch = -.06; pose.stretch = .10; pose.face = 'joy'; }
-    else if (performance === 'lookback') { pose.yaw = -.12; pose.face = 'content'; }
-    else if (performance === 'sleep') { pose.face = 'sleepy'; }
+    // Keep all silhouettes upright. Read portrait framing & expression from unified PetStateMachine.
+    const spec = petStateSpec(performance);
+    pose.pitch = spec.portraitPitch;
+    pose.yaw = spec.portraitYaw;
+    pose.roll = spec.portraitRoll;
+    pose.stretch = spec.portraitStretch;
+    pose.face = spec.face;
     if (expression) pose.face = expression;
     pose.faceAmount = pose.face === 'calm' ? 0 : 1;
     this.configurePet(state, pose);
@@ -638,8 +642,13 @@ export class PetSoftware3D {
     const projection = new Float32Array(this.projection);
     const view = this.portraitView;
     this.vp = multiply(projection, view);
+    const weatherProps: WeatherPropInstance[] = petWeatherPropsForPose(performance, this.restRig[1]);
     this.boundsOnly = true;
     this.drawTree(this.rig, this.identity);
+    const petBounds = this.bounds.get('pet');
+    for (const wp of weatherProps) {
+      this.raster(wp.mesh as RasterMesh, wp.matrix, wp.name, 1, petBounds);
+    }
     this.boundsOnly = false;
     const bounds = this.bounds.get('pet');
     if (!bounds) throw new Error('Missing pet portrait bounds');
@@ -654,6 +663,9 @@ export class PetSoftware3D {
     this.vp = multiply(projection, view);
     this.bounds.clear();
     this.drawTree(this.rig, this.identity);
+    for (const wp of weatherProps) {
+      this.raster(wp.mesh as RasterMesh, wp.matrix, wp.name, 1, undefined);
+    }
     return { pixelMap: this.pixelMap(), x: x, y: y, span: span };
   }
 

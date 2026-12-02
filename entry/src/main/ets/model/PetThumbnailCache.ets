@@ -11,10 +11,15 @@ import { PetSoftware3D, PetSoftwareState } from './PetSoftware3D';
 const pendingPortraits: Map<string, Promise<string>> = new Map();
 
 async function writePortrait(resources: resourceManager.ResourceManager, path: string, state: PetSoftwareState, pose: PetPortraitPose): Promise<string> {
-  const portrait = await PetSoftware3D.renderFramedPortrait(resources, state, pose === 'rest' ? 320 : 256, pose);
+  // 1.5x supersampled render + HarmonyOS native ImageKit HIGH anti-aliasing downscale
+  const targetSize: number = pose === 'rest' ? 320 : 256;
+  const renderSize: number = Math.round(targetSize * 1.5);
+  const portrait = await PetSoftware3D.renderFramedPortrait(resources, state, renderSize, pose);
   const packer = image.createImagePacker();
   const temp = path + '.tmp';
   try {
+    const ratio: number = targetSize / renderSize;
+    await portrait.pixelMap.scale(ratio, ratio, image.AntiAliasingLevel.HIGH);
     const file = await fileIo.open(temp, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
     try {
       await packer.packToFile(portrait.pixelMap, file.fd, { format: 'image/png', quality: 100 });
@@ -49,9 +54,14 @@ export async function ensurePetPortraitFile(resources: resourceManager.ResourceM
 export async function ensurePetPoseAssets(resources: resourceManager.ResourceManager, filesDir: string,
   profile: PetProfile, poses: PetPortraitPose[]): Promise<PetPoseAsset[]> {
   const assets: PetPoseAsset[] = [];
+  const key = [profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear].join('_');
   for (const pose of poses) {
+    const cached = fileIo.accessSync(filesDir + '/' + petPortraitFileName(key, pose));
     const src = await ensurePetPortraitFile(resources, filesDir, profile, pose).catch((): string => '');
     if (src) assets.push({ pose: pose, src: src });
+    if (!cached) {
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 0); });
+    }
   }
   return assets;
 }

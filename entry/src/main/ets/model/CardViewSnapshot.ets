@@ -34,6 +34,9 @@ function snapshotCard(source: FridgeCard, detached: boolean): FridgeCard {
   copy.outline = cardOutline(source);
   copy.renderContourKey = ''; 
   copy.capability = !detached || source.capability === null ? source.capability : JSON.parse(JSON.stringify(source.capability)) as CapBlock;
+  if(!detached&&copy.capability?.weatherSnapshot!==undefined) {
+    copy.capability=JSON.parse(JSON.stringify(copy.capability)) as CapBlock;copy.capability.weatherSnapshot=undefined;
+  }
   copy.capBox = detached ? JSON.parse(JSON.stringify(source.capBox)) as ElementBox : source.capBox;
   copy.capFree = source.capFree;
   copy.elements = detached ? source.elements.map((element: CanvasElement) => JSON.parse(JSON.stringify(element)) as CanvasElement) : source.elements;

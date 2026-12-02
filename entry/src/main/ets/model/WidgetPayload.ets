@@ -2,6 +2,7 @@ import { activeAlbum } from './AlbumRotation';
 import { compactContours } from './ContourGeometry';
 import { fileIo } from '@kit.CoreFileKit';
 import { FridgeState, ShapePoint, normalizeState } from './CardSchema';
+import { WEATHER_KIND, WeatherSnapshot, decodeWeatherSnapshot } from './WeatherData';
 import { widgetImageKey } from './WidgetImageKey';
 export interface WidgetPayload {
   background: string; cards: string;
@@ -11,8 +12,12 @@ export interface WidgetPayload {
 @Concurrent
 export async function prepareWidgetPayload(json: string, contourCache: string = '', previousManifest: string = '',reliefJson:string='{}'): Promise<WidgetPayload> {
   const frameTime=Date.now();
-  const state: FridgeState = normalizeState(JSON.parse(json) as FridgeState), payload: WidgetPayload = { background: '{}', cards: '[]', images: {}, descriptors: [], manifest: '' };
+  const projected=JSON.parse(json) as FridgeState;
+  const state: FridgeState = normalizeState(projected), payload: WidgetPayload = { background: '{}', cards: '[]', images: {}, descriptors: [], manifest: '' };
   state.cards=state.cards.filter(card=>!card.hidden);
+  const weather=new Map<string,WeatherSnapshot|null>();
+  for(const card of projected.cards)if(card.capability?.k===WEATHER_KIND)weather.set(card.id,decodeWeatherSnapshot(card.capability.weatherSnapshot));
+  for(const card of state.cards)if(card.capability?.k===WEATHER_KIND)card.capability.weatherSnapshot=weather.get(card.id)??null;
   const relief=JSON.parse(reliefJson) as Record<string,string>;
   for(const card of state.cards)card.reliefSrc=relief[card.id]??'';
   // Prepare the complete identity set before opening anything. A partial formImages map

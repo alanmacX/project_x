@@ -124,6 +124,7 @@
    else nominalWidth=Math.max(64*u,measure(schema.typeLabel(cap.k),12*u),measure('100%',(compact?24:38)*u));
    width=surface&&!contact.profile.length?Math.max(1,Math.min(cw+2*composition.compositionPadding(blend),Math.ceil(nominalWidth)+2*composition.compositionPadding(blend)*u)-2*composition.compositionPadding(blend)*u):cw;
    if(!metrics.capabilityFits(cap,cw,ch)){centerLine('放大卡片',12);}
+   else if(cap.k==='weatherLocal'){centerLine('天气',12*u,400,.72);height+=2*u;centerLine('—',Math.min((compact?40:57)*u,cw/2.8),500);height+=2*u;centerLine('未获取天气',10*u,400,.72);}
    else if(cap.k==='clock')centerLine(('0'+now.getHours()).slice(-2)+':'+('0'+now.getMinutes()).slice(-2),clockFont,500,1,clockFont*1.35);
    else if(cap.k==='date'){centerLine(new Intl.DateTimeFormat('zh-CN',{day:'2-digit'}).format(now),dateFont,500,1,dateFont*1.35);height+=4*u;centerLine(holidays.holidayName(now)||(compact?'':now.getFullYear()+'年')+(now.getMonth()+1)+'月 · '+['周日','周一','周二','周三','周四','周五','周六'][now.getDay()]+(holidays.holidayMarker(now)==='班'?' · 班':''),12*u,400,.65);}
    else if(['countdown','anniversary'].includes(cap.k)){centerLine(cap.title||schema.typeLabel(cap.k),12*u);height+=4*u;const suffix=!cap.date?'':cap.k==='anniversary'?(days>0?'天后':'天'):(days<0?'天前':'天'),number=cap.date?String(Math.abs(days)):'—',nw=measure(number,counterFont,500),sw=measure(suffix,12*u),left=(width-nw-sw-3*u)/2;body+=text(number,left,height,counterFont,nw,'start',500)+text(suffix,left+nw+3*u,height+counterFont*1.2-12*u*1.2,12*u,sw);height+=counterFont*1.2;if(!compact){height+=4*u;centerLine(cap.date||'设置日期',10*u,400,.6);}}
@@ -146,5 +147,5 @@
   if(surface&&['tag','dock'].includes(blend))out+=hook(mica.hookCenter(cap.readingHook??.2,labelW,s),s);
   return out+'</g></g>';
  }
- global.FridgeReadouts={capability,backing,inspectCard,supportedKinds:Object.freeze(['clock','date','calendar','countdown','anniversary','dayprogress','yearprogress','battery','timetable','agenda','worldclock','lunar'])};
+ global.FridgeReadouts={capability,backing,inspectCard,supportedKinds:Object.freeze(['clock','date','calendar','countdown','anniversary','dayprogress','yearprogress','battery','timetable','agenda','worldclock','lunar','weatherLocal'])};
 })(globalThis);

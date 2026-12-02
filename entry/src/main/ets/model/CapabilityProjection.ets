@@ -2,6 +2,8 @@ import { FridgeState, CapBlock } from './CardSchema';
 import { cardCapabilities } from './TemplateSources';
 import { needsDataRefresh } from './CapabilityData';
 import { readCapability } from './CapabilityService';
+import lazy { readLocalWeather } from './WeatherCache';
+import { WEATHER_KIND } from './WeatherData';
 /** A failed provider poll must not replace a previously delivered reading. */
 export function hasUnavailableLiveData(state:FridgeState):boolean {
  return state.cards.some(card=>!card.hidden&&cardCapabilities(card).some(cap=>
@@ -9,7 +11,12 @@ export function hasUnavailableLiveData(state:FridgeState):boolean {
 }
 /** Detached display values, including the private sources of an atomic template. */
 export async function projectCapabilityData(state:FridgeState,context:Context):Promise<FridgeState>{
+ const hasWeather=state.cards.some(card=>!card.hidden&&card.capability?.k===WEATHER_KIND);
+ const weather=hasWeather?(await readLocalWeather(context)).snapshot:null;
  const values:CapBlock[][]=await Promise.all(state.cards.map(async(card):Promise<CapBlock[]>=>Promise.all(cardCapabilities(card).map(async(cap):Promise<CapBlock>=>{
+   if(!card.hidden&&cap===card.capability&&cap.k===WEATHER_KIND){
+     const next=JSON.parse(JSON.stringify(cap)) as CapBlock;next.weatherSnapshot=weather;return next;
+   }
    if(card.hidden||!(cap.k==='battery'||cap.k==='agenda'&&cap.agendaSource==='system'))return cap;
    const value=needsDataRefresh(cap)?await readCapability(cap,context):JSON.parse(JSON.stringify(cap)) as CapBlock;value.attemptedAt=undefined;value.updatedAt=undefined;return value;
  }))));

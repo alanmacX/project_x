@@ -71,6 +71,8 @@ import { EditorLayerMotion } from '../model/EditorLayerMotion';
 import lazy { EditorLayerTarget, EditorLayerHandles } from '../views/EditorLayerControls';
 import { startupMark } from '../model/StartupTrace';
 import { image } from '@kit.ImageKit';
+import { formInfo, formProvider } from '@kit.FormKit';
+import { Want } from '@kit.AbilityKit';
 import { assertCanvasCapacity, CANVAS_CARD_TARGET, CANVAS_CARD_LIMIT, canvasCapacityHint } from '../model/CanvasCapacity';
 import { SymbolGlyphModifier, FrameCallback, LengthMetrics, curves } from '@kit.ArkUI';
 import { chromeMaterial, sheetBackground, menuBackground, immersiveChrome, opaqueChrome, prepareChromeMaterial } from '../model/ChromeMaterial';
@@ -91,6 +93,10 @@ import { capabilityPreset } from '../model/CanvasLayout';
 import { BatteryObserver } from '../model/BatteryObserver';
 import { needsDataRefresh, capabilityRequestKey } from '../model/CapabilityData';
 import { readCapability, invalidateCapabilityRead } from '../model/CapabilityService';
+import lazy { WeatherSettings } from '../views/WeatherSettings';
+import lazy { refreshWeatherLocation } from '../model/WeatherLocation';
+import { WEATHER_KIND } from '../model/WeatherData';
+import { readLocalWeather, publishLocalWeather } from '../model/WeatherCache';
 import lazy { CapabilitySettings } from '../views/CapabilitySettings';
 import { primeRenderContours } from '../model/RenderContours';
 import { storageSnapshot } from '../model/StorageSnapshot';
@@ -457,6 +463,7 @@ struct Index {
       if (ctx) {
         try {
           this.petProfile = await loadPetProfile(await getLibraryPreferences(ctx));
+          publishLocalWeather((await readLocalWeather(ctx)).snapshot);
         } catch (_) {}
       }
       await materialReady; startupMark('material-ready');
@@ -481,7 +488,7 @@ struct Index {
       startupMark('geometry-ready');
       if(!this.alive)return;
       this.ready = true; this.render(); this.retainCanvasImages(); this.queueReadingTints();this.queueRelief(); startupMark('scene-ready');
-      this.getUIContext().postFrameCallback(new PreparedTransition(()=>startupMark('scene-idle'),true));
+      this.getUIContext().postFrameCallback(new PreparedTransition(()=>{startupMark('scene-idle');this.checkWeatherLocation(this.foregroundGeneration);},true));
       this.scheduleBackground(); this.routeChanged(); this.viewRouteChanged(); this.incomingTemplateChanged();
       if(!this.viewRouteId && this.routeCanvasId===this.store.state.canvasId)AppStorage.setOrCreate('routeCanvasId','');
       if(widgetLaunch && !this.editing && !this.viewing && this.cardIds.length>0)this.prepareWidgetScene();
@@ -811,7 +818,7 @@ struct Index {
           isEnabled: !this.canvasChanging && !this.galleryTransitioning && !this.busy && !this.sharing, action: () => this.showGallery() },
         menu: { maxCount: 4, value: [{ content: {icon:new SymbolGlyphModifier($r('sys.symbol.arrow_counterclockwise')).fontColor([this.appText()]),label:'撤销',type:IconStyleMode.NORMAL,isEnabled:this.undoAvailable&&this.canvasHistoryEnabled(),action:()=>this.restoreHistory(false)} },{ content: {icon:new SymbolGlyphModifier($r('sys.symbol.arrow_clockwise')).fontColor([this.appText()]),label:'重做',type:IconStyleMode.NORMAL,isEnabled:this.redoAvailable&&this.canvasHistoryEnabled(),action:()=>this.restoreHistory(true)} },
           { content: { icon: new SymbolGlyphModifier($r('sys.symbol.picture_on_square')).fontSize(20).fontColor([this.appText()]),
-            label: '素材库', type: IconStyleMode.NORMAL, isEnabled: !this.canvasChanging && !this.galleryTransitioning && !this.busy && !this.sharing,
+            label: '素材库', componentId: 'materialLibraryTrigger', type: IconStyleMode.NORMAL, isEnabled: !this.canvasChanging && !this.galleryTransitioning && !this.busy && !this.sharing,
             action: () => this.openMaterialLibrary(false, false) } },
           { content: { label: '更多', type: TextStyleMode.NORMAL, componentId: 'shareCanvas',
           isEnabled: !this.canvasChanging && !this.galleryTransitioning && !this.busy && !this.sharing, action: () => this.canvasMoreMenu() } }] }
@@ -819,26 +826,78 @@ struct Index {
       .hideBackButton(false).hideToolBar(true).mode(NavigationMode.Stack).backgroundColor(Color.Transparent)
       .width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
       .hideTitleBar(this.editing||this.viewing||this.arriving||!this.workspaceChromeVisible())
+      .bindSheet($$this.weatherSettingsOpen,this.weatherSheet,{height:'70%',preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,
+        width:Math.min(520,this.screenWidth),showClose:true,dragBar:true,backgroundColor:sheetBackground(this.appDark),
+        keyboardAvoidMode:SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE})
       .clip(false).hitTestBehavior(HitTestMode.Transparent)
+  }
+  @State private weatherSettingsOpen:boolean=false;
+  private weatherChanged():void {
+    this.galleryController.refreshVisible();
+    this.store.refreshWidgets().catch((e:Error)=>this.templateError('桌面天气未同步',e));
+  }
+  private checkWeatherLocation(generation:number):void {
+    const context=this.context as common.UIAbilityContext|null;
+    const active=():boolean=>this.ready&&this.alive&&this.pageVisible&&this.appWindowFocused&&!this.appBackgrounded&&
+      !this.weatherSettingsOpen&&!this.editing&&generation===this.foregroundGeneration;
+    if(context&&active())refreshWeatherLocation(context,active).then(changed=>{if(changed&&this.alive)this.weatherChanged();});
+  }
+  @Builder private weatherSheet() {
+    Scroll() {WeatherSettings({appDark:this.appDark,onChanged:()=>this.weatherChanged()})}
+      .width('100%').padding({left:20,right:20,top:18,bottom:24}).align(Alignment.Top)
+  }
+  private async pinCanvasToDesktop(): Promise<void> {
+    const context = this.context as common.UIAbilityContext | null;
+    if (!context) return;
+    const dimStr: string = this.store.state.canvasDimension || (this.store.state.canvasAspect >= 1.5 ? '2x4' : '4x4');
+    const dimension: number = dimStr === '2x2'
+      ? formInfo.FormDimension.Dimension_2_2
+      : dimStr === '2x4'
+        ? formInfo.FormDimension.Dimension_2_4
+        : formInfo.FormDimension.Dimension_4_4;
+    try {
+      const prefs = await getLibraryPreferences(context);
+      await prefs.put('fridge_pending_pin_v1', JSON.stringify({
+        canvasId: this.store.state.canvasId,
+        dimension: dimStr,
+        at: Date.now()
+      }));
+      await prefs.flush();
+    } catch (_) {}
+    const want: Want = {
+      bundleName: context.abilityInfo.bundleName,
+      abilityName: 'FridgeFormAbility',
+      parameters: {
+        'ohos.extra.param.key.form_dimension': dimension,
+        'ohos.extra.param.key.form_name': 'FridgeForm',
+        'ohos.extra.param.key.module_name': 'entry',
+        'canvasId': this.store.state.canvasId
+      }
+    };
+    try {
+      formProvider.openFormManager(want);
+    } catch (_) {
+      this.getUIContext().getPromptAction().showToast({ message: '请在桌面双指捏合添加「冰箱贴」卡片' });
+    }
   }
   private async canvasMoreMenu(): Promise<void> {
     const id = this.store.state.canvasId;
-    const labels=['分享画布','复制画布','导入作品'];
-    if(this.undoAvailable)labels.push('撤销上一步');
-    if(this.redoAvailable)labels.push('重做上一步');
+    const labels=['添加到桌面','分享画布','复制画布','导入作品'];
+    if(this.store.state.cards.some(card=>card.capability?.k===WEATHER_KIND))labels.push('天气来源');
     const choice = await this.navChoice('画布', labels, 'shareCanvas');
     if (!this.alive || id !== this.store.state.canvasId || this.galleryVisible) return;
-    if (choice === 0) this.shareCanvasById(id);
-    else if (choice === 1) this.duplicateGalleryCanvas(id);
-    else if (choice === 2) this.pickTemplate();
-    else if(labels[choice]==='撤销上一步')this.restoreHistory(false);
-    else if(labels[choice]==='重做上一步')this.restoreHistory(true);
+    if (choice === 0) this.pinCanvasToDesktop();
+    else if (choice === 1) this.shareCanvasById(id);
+    else if (choice === 2) this.duplicateGalleryCanvas(id);
+    else if (choice === 3) this.pickTemplate();
+    else if(labels[choice]==='天气来源')this.weatherSettingsOpen=true;
   }
   private canvasRouteChanged(): void { if(this.ready && this.routeCanvasId) this.scheduleWidgetRoute(); }
   private widgetLaunchChanged(): void { if (this.ready && this.launchFromWidget) this.scheduleWidgetRoute(); }
   private async foregroundSchedules(generation:number):Promise<void> {
     try{await this.store.reloadSceneAcknowledgements();}catch(_){}
     if(!this.alive||!this.pageVisible||!this.appWindowFocused||this.appBackgrounded||generation!==this.foregroundGeneration)return;this.syncSchedules();this.refreshLiveData();this.updateScheduledScene();this.scheduleMaintenance();this.queueRelief();this.queueReadingTints();this.scheduleBackground();
+    if(this.context)this.checkWeatherLocation(generation);
   }
   private scheduleForegroundRefresh():void {
     this.cancelForegroundRefresh();
@@ -1424,8 +1483,12 @@ struct Index {
   @State materialLibraryOpen:boolean=false;
   @State materialLibraryMounted:boolean=false;
   @State materialLibraryClosing:boolean=false;
-  @State materialLibrarySlideX:number=0;
+  @State materialLibraryScale:number=0.08;
+  @State materialLibraryRadius:number=36;
+  @State materialLibraryOriginX:number=320;
+  @State materialLibraryOriginY:number=68;
   @State materialLibraryOpacity:number=0;
+  @State materialLibraryBackdrop:number=0;
   private materialLibraryGeneration:number=0;
   private customizationCanvas:string='';
   private customizationCard:string='';
@@ -1451,8 +1514,11 @@ struct Index {
   }
   private customizerExitStart():void{
     if(!this.customizerOpen||!this.customizerFromCanvas)return;
-    this.customizerExitRunning=true;
-    this.getUIContext().animateTo({duration:CUSTOMIZER_EXIT_DURATION,curve:Curve.Friction,expectedFrameRateRange:this.frameRate},()=>{this.boardOpacity=1;this.scatter=0;});
+    setTimeout(():void=>{
+      if(!this.alive||!this.customizerOpen)return;
+      this.customizerExitRunning=true;
+      this.getUIContext().animateTo({duration:CUSTOMIZER_EXIT_DURATION,curve:Curve.Friction,expectedFrameRateRange:this.frameRate},()=>{this.boardOpacity=1;this.scatter=0;});
+    },0);
   }
   private closeLocalPanel():void{
     if(this.materialLibraryOpen){
@@ -1460,9 +1526,9 @@ struct Index {
       this.materialLibraryClosing=true;
       this.materialLibraryGeneration++;
       if(this.materialLibraryOpacity===0){this.finishMaterialLibraryClose();return;}
-      this.getUIContext().animateTo({duration:220,curve:Curve.EaseIn,onFinish:()=>this.finishMaterialLibraryClose()},()=>{
-        this.materialLibrarySlideX=this.screenWidth*0.28;
-        this.materialLibraryOpacity=0;
+      this.materialLibraryOpacity=0;
+      this.getUIContext().animateTo({duration:260,curve:Curve.FastOutSlowIn,expectedFrameRateRange:this.frameRate,onFinish:()=>this.finishMaterialLibraryClose()},()=>{
+        this.materialLibraryBackdrop=0;
       });
       return;
     }
@@ -1532,37 +1598,57 @@ struct Index {
   @Builder
   materialLibraryPage(){
     Stack(){
-      Column().width('100%').height('100%').hitTestBehavior(HitTestMode.Block).accessibilityLevel('no')
+      Column().width('100%').height('100%')
+        .backgroundColor(this.appDark ? '#B8141413' : '#CCEDE9DF')
+        .backgroundBlurStyle(BlurStyle.BACKGROUND_THICK)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .opacity(this.materialLibraryBackdrop)
+        .hitTestBehavior(HitTestMode.Block).accessibilityLevel('no')
       CardCustomizer({appDark:this.appDark,initialCard:this.preview,initialDocument:this.store.state,
-      libraryMode:true,libraryPurpose:this.materialPurpose,viewportW:this.screenWidth,viewportH:this.screenHeight,
+      libraryMode:true,libraryPurpose:this.materialPurpose,
+      libraryExpanded:this.materialLibraryOpacity > 0 && !this.materialLibraryClosing,
+      libraryOriginX:this.materialLibraryOriginX,libraryOriginY:this.materialLibraryOriginY,
+      viewportW:this.screenWidth,viewportH:this.screenHeight,
       safeTop:this.safeTop,safeBottom:this.safeBottom,onCancel:()=>this.closeLocalPanel(),
       onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),
       onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)})
       .width('100%').height('100%')
       .expandSafeArea([SafeAreaType.SYSTEM],[SafeAreaEdge.TOP,SafeAreaEdge.BOTTOM])
-      .translate({x:this.materialLibrarySlideX})
-      .opacity(this.materialLibraryOpacity)
       .hitTestBehavior(this.materialLibraryClosing?HitTestMode.None:HitTestMode.Default)
       .accessibilityLevel(this.materialLibraryClosing?'no-hide-descendants':'auto')
     }.width('100%').height('100%')
       .expandSafeArea([SafeAreaType.SYSTEM],[SafeAreaEdge.TOP,SafeAreaEdge.BOTTOM])
       .zIndex(230000)
   }
+  private resolveMaterialOrigin(): void {
+    let cx: number = Math.max(40, this.screenWidth - 88);
+    let cy: number = this.safeTop + 28;
+    try {
+      const rect = this.getUIContext().getComponentUtils().getRectangleById('materialLibraryTrigger');
+      if (rect && rect.size.width > 0 && rect.size.height > 0) {
+        cx = this.getUIContext().px2vp(rect.windowOffset.x + rect.size.width / 2);
+        cy = this.getUIContext().px2vp(rect.windowOffset.y + rect.size.height / 2);
+      }
+    } catch (_) {}
+    this.materialLibraryOriginX = cx;
+    this.materialLibraryOriginY = cy;
+  }
   private openMaterialLibrary(replace:boolean=false,album:boolean=false):void{
     if(this.busy||this.customizerOpen||this.materialLibraryOpen||this.scheduledName||this.scheduleTransition)return;
     this.customizationCanvas=this.store.state.canvasId;this.customizationCard=replace||album?this.selectedId:'';this.materialElement=replace?this.layerId:'';
     this.materialPurpose=album?'album':replace?'image':'all';this.materialCapabilityIndex=album?this.templateDataIndex:-1;
+    this.resolveMaterialOrigin();
     this.addCardOpen=false;this.homeToolsOpen=false;this.editorSheetOpen=false;
-    this.materialLibrarySlideX=this.screenWidth*0.28;
     this.materialLibraryOpacity=0;
+    this.materialLibraryBackdrop=0;
     this.materialLibraryOpen=true;
     this.materialLibraryMounted=true;
     const generation=++this.materialLibraryGeneration;
     this.getUIContext().postFrameCallback(new PreparedTransition(()=>{
       if(!this.alive||generation!==this.materialLibraryGeneration)return;
-      this.getUIContext().animateTo({duration:280,curve:Curve.FastOutSlowIn},()=>{
-        this.materialLibrarySlideX=0;
-        this.materialLibraryOpacity=1;
+      this.materialLibraryOpacity=1;
+      this.getUIContext().animateTo({duration:240,curve:Curve.FastOutSlowIn,expectedFrameRateRange:this.frameRate},()=>{
+        this.materialLibraryBackdrop=1;
       });
     }));
   }
@@ -2143,7 +2229,7 @@ struct Index {
   }
   private dataCapability(card:FridgeCard|null=this.current()):CapBlock|null{return card?cardCapabilities(card)[this.templateDataIndex]??card.capability:null;}
   private dataPreview():CapBlock|null{return this.dataCapability(this.preview);}
-  private templateSourceIndices():number[]{return cardCapabilities(this.preview).map((cap,index)=>['countdown','anniversary','worldclock','agenda','timetable','album'].includes(cap.k)?index:-1).filter(index=>index>=0);}
+  private templateSourceIndices():number[]{return cardCapabilities(this.preview).map((cap,index)=>['countdown','anniversary','worldclock','agenda','timetable','album',WEATHER_KIND].includes(cap.k)?index:-1).filter(index=>index>=0);}
   private templateSourceLabels():string[]{const face=compositionDefinition(this.preview.template?.id??'');return face?this.templateSourceIndices().map(index=>face.slots[index].role):[];}
   private photoEditorCardId:string='';
   private photoEditorCanvasId:string='';
@@ -2529,7 +2615,7 @@ struct Index {
         }
         if(this.galleryMounted){
           CanvasGallery({ entries: this.canvasEntries, appDark: this.appDark, viewportWidth: this.screenWidth, viewportHeight:this.screenHeight, safeTop: this.safeTop, safeBottom: this.safeBottom,
-            busy: this.canvasChanging || this.galleryTransitioning || this.busy || this.sharing || this.petSpaceOpen || this.petSpaceReturning, warmAllowed:!this.petSpaceOpen&&!this.petSpaceReturning&&this.galleryWarmAllowed(), revision: this.galleryRevision, controller:this.galleryController, pageVisible:this.galleryVisible, chromeVisible:this.galleryVisible, heroId:this.galleryHeroId, previewMinute:this.tick,
+            busy: this.canvasChanging || this.galleryTransitioning || this.busy || this.sharing, warmAllowed:!this.petSpaceOpen&&!this.petSpaceReturning&&this.galleryWarmAllowed(), revision: this.galleryRevision, controller:this.galleryController, pageVisible:this.galleryVisible, chromeVisible:this.galleryVisible, heroId:this.galleryHeroId, previewMinute:this.tick,
             onLoad: async(id:string):Promise<FridgeState>=>{const source=await this.store.canvasPreviewSnapshot(id);const state=this.context?await projectCurrentPet(await projectCapabilityData(source,this.context),this.context,this.petProfile):source;state.canvasAspect=this.canvasHostAspect(state.canvasDimension,state.canvasAspect);return state;},
             onOpen: (id: string) => this.openGalleryCanvas(id), onCreate: (name: string, dimension: string) => this.createGalleryCanvas(name, dimension),
             onRename: (id: string, name: string) => this.renameGalleryCanvas(id, name),
@@ -2566,7 +2652,7 @@ struct Index {
             .backgroundColor(Color.Transparent).stateEffect(false).zIndex(240001)
             .accessibilityText('进入小贴空间').onClick((): void => this.openPetSpace())
         }
-        if(this.customizerOpen){CardCustomizer({appDark:this.appDark,animateEntrance:this.customizerFromCanvas,entranceOrigin:this.customizerEntranceOrigin,returnOrigin:this.customizerReturnOrigin,exitRequest:this.customizerExitRequest,onExitStart:()=>this.customizerExitStart(),onEntranceStart:()=>this.customizerEntranceStart(),onEntranceEnd:()=>{this.customizerEntranceRunning=false;},initialCard:this.preview,initialDocument:this.store.state,viewportW:this.screenWidth,viewportH:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,loadPetAppearance:(id:string)=>this.loadPetEditorArtwork(id),onDone:(card:FridgeCard)=>this.finishCustomizer(card),onCancel:()=>this.closeLocalPanel(),onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)}).width('100%').height('100%').zIndex(220000)}
+        if(this.customizerOpen){CardCustomizer({appDark:this.appDark,animateEntrance:this.customizerFromCanvas,entranceOrigin:this.customizerEntranceOrigin,returnOrigin:this.customizerReturnOrigin,exitRequest:this.customizerExitRequest,onExitStart:()=>this.customizerExitStart(),onEntranceStart:()=>this.customizerEntranceStart(),onEntranceEnd:()=>{this.customizerEntranceRunning=false;},initialCard:this.preview,initialDocument:this.store.state,viewportW:this.screenWidth,viewportH:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,loadPetAppearance:(id:string)=>this.loadPetEditorArtwork(id),onWeatherChanged:()=>this.weatherChanged(),onDone:(card:FridgeCard)=>this.finishCustomizer(card),onCancel:()=>this.closeLocalPanel(),onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)}).width('100%').height('100%').zIndex(220000)}
         if(this.photoEditorOpen){TemplatePhotoEditor({card:this.preview,sceneBackground:this.canvasBackground,appDark:this.appDark,viewportWidth:this.screenWidth,viewportHeight:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,tick:this.tick,onDone:(template:CardTemplate)=>this.finishPhotoEditor(template),onCancel:()=>this.finishPhotoEditor(null)}).width('100%').height('100%').zIndex(210000)}
         if(this.galleryHeroSource){
           Image(this.galleryHeroSource).id('galleryTransitionArtwork').syncLoad(true).objectFit(ImageFit.Fill)
@@ -2820,10 +2906,9 @@ struct Index {
         if(!this.compactTimingLabel()){Text('定时').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.scheduleOpen&&this.floatingHome()?AppDesign.onSelected(this.appDark):this.appText()).hitTestBehavior(HitTestMode.None)}
       }
     }.height(size).constraintSize({minWidth:44}).layoutWeight(!this.floatingHome()&&this.timingHeaderActive?1:0).padding({left:this.floatingHome()?14:8,right:this.floatingHome()?14:8})
-      .backgroundColor(this.scheduleOpen&&this.floatingHome()?AppDesign.selected(this.appDark):(this.floatingHome()?(this.appDark?'#D82D2B27':'#E6F6F2E9'):this.appControl()))
-      .backgroundBlurStyle(this.floatingHome()&&!this.scheduleOpen?BlurStyle.COMPONENT_THICK:BlurStyle.NONE)
-      .shadow({radius:this.floatingHome()?16:10,color:this.appDark?'#44000000':'#16000000',offsetY:this.floatingHome()?6:3})
-      .visualEffect(this.floatingHome()?illuminatedPillLight(this.scheduleOpen):undefined)
+      .attributeModifier(this.scheduleOpen&&this.floatingHome()?undefined:immersiveChrome(this.appDark,false))
+      .backgroundColor(this.scheduleOpen&&this.floatingHome()?AppDesign.selected(this.appDark):Color.Transparent)
+      .visualEffect(illuminatedPillLight(this.scheduleOpen))
       .accessibilityText(this.sceneEditing?'完成定时场景编辑':'定时：场景与画布轮换').onClick(()=>{if(this.sceneEditing){this.leaveTimedScene();return;}if(this.scheduleOpen){this.scheduleOpen=false;this.updateScheduledScene(true);}else this.openScenePanel();})
       .bindPopup(this.floatingHome()&&this.scheduleOpen,{builder:this.phoneTimingTools,placement:Placement.Top,width:this.screenWidth-32,radius:24,transition:canvasToolsTransition(),popupColor:menuBackground(this.appDark),backgroundBlurStyle:BlurStyle.NONE,enableArrow:false,autoCancel:true,focusable:true,mask:{color:Color.Transparent},onStateChange:(event)=>{if(!event.isVisible)this.dismissCompactTools('timing');}})
   }
@@ -2835,10 +2920,9 @@ struct Index {
           if(this.backgroundHeaderActive&&!this.floatingHome()){Text('背景').fontSize(13).fontColor(this.appText()).hitTestBehavior(HitTestMode.None)}
         }.hitTestBehavior(HitTestMode.None)
       }.constraintSize({minWidth:size}).layoutWeight(this.backgroundHeaderActive&&!this.floatingHome()?1:0).height(size).padding({left:this.floatingHome()?0:8,right:this.floatingHome()?0:8})
-        .backgroundColor(this.backgroundOpen&&this.floatingHome()?AppDesign.selected(this.appDark):(this.floatingHome()?(this.appDark?'#D82D2B27':'#E6F6F2E9'):this.appControl()))
-        .backgroundBlurStyle(this.floatingHome()&&!this.backgroundOpen?BlurStyle.COMPONENT_THICK:BlurStyle.NONE)
-        .shadow({radius:this.floatingHome()?16:10,color:this.appDark?'#44000000':'#16000000',offsetY:this.floatingHome()?6:3})
-        .visualEffect(this.floatingHome()?illuminatedPillLight(this.backgroundOpen):undefined)
+        .attributeModifier(this.backgroundOpen&&this.floatingHome()?undefined:immersiveChrome(this.appDark,false))
+        .backgroundColor(this.backgroundOpen&&this.floatingHome()?AppDesign.selected(this.appDark):Color.Transparent)
+        .visualEffect(illuminatedPillLight(this.backgroundOpen))
         .accessibilityText('画布背景')
         .enabled(!this.scheduledName&&!this.scheduleTransition).onClick(()=>{if(this.backgroundOpen)this.closeBackgroundEditor();else this.openBackgroundEditor();})
         .bindPopup(this.backgroundOpen&&this.backgroundPopupHome(),{builder:this.phoneBackgroundTools,placement:Placement.Top,width:this.floatingHome()?this.screenWidth-32:this.panelWidth,radius:24,transition:canvasToolsTransition(),popupColor:menuBackground(this.appDark),backgroundBlurStyle:BlurStyle.NONE,enableArrow:false,autoCancel:true,focusable:true,mask:{color:Color.Transparent},onStateChange:(event)=>{if(!event.isVisible)this.dismissCompactTools('background');}})
@@ -2853,9 +2937,8 @@ struct Index {
           SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(12).fontColor([this.homeToolsOpen?AppDesign.onSelected(this.appDark):this.appMuted()]).rotate({angle:this.homeToolsOpen?180:0})
         }.width('100%').hitTestBehavior(HitTestMode.None)
       }.height(48).layoutWeight(1).padding({left:14,right:14})
-        .backgroundColor(this.homeToolsOpen?AppDesign.selected(this.appDark):(this.appDark?'#D82D2B27':'#E6F6F2E9'))
-        .backgroundBlurStyle(this.homeToolsOpen?BlurStyle.NONE:BlurStyle.COMPONENT_THICK)
-        .shadow({radius:16,color:this.appDark?'#44000000':'#16000000',offsetY:6})
+        .attributeModifier(this.homeToolsOpen?undefined:immersiveChrome(this.appDark,false))
+        .backgroundColor(this.homeToolsOpen?AppDesign.selected(this.appDark):Color.Transparent)
         .visualEffect(illuminatedPillLight(this.homeToolsOpen))
         .accessibilityText('展开图层工具 '+this.canvasName).onClick(()=>{this.refreshCanvasList();this.scheduleOpen=false;this.backgroundOpen=false;this.homeToolsOpen=!this.homeToolsOpen;})
       this.timingButton(48)
@@ -3092,8 +3175,6 @@ struct Index {
           Row({space:8}) {
             Button('编辑',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.EMPHASIZED}).layoutWeight(1).height(44).fontSize(14).fontWeight(FontWeight.Medium)
               .fontColor(AppDesign.onSelected(this.appDark)).backgroundColor(AppDesign.selected(this.appDark)).onClick(()=>this.openEditor(this.selectedId))
-            if(this.cardMap[this.selectedId]?.template) {Button(this.cardMap[this.selectedId].template?.fill?'缩回':'铺满',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
-              .layoutWeight(1).height(44).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl()).onClick(()=>this.toggleCanvasFill())}
             Button('更多',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).layoutWeight(1).height(44).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl())
               .accessibilityText('图层更多操作').bindMenu(this.layerActions())
               .bindSheet($$this.copyTargetOpen,this.copyTargets,{height:this.taskSheetHeight(),preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(520,this.screenWidth),showClose:false,dragBar:true,backgroundColor:sheetBackground(this.appDark)})
@@ -3543,7 +3624,7 @@ struct Index {
     Scroll() {Column({space:8}) {this.layerEntries()}.width('100%').padding({top:8,bottom:8,right:4})}
       .id('editorLayerStrip').width(this.editorWorkspace().layersW).height(this.previewPaneHeight()+(this.editorLandscape()?0:64)).scrollable(ScrollDirection.Vertical).align(Alignment.Top).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring).fadingEdge(true,{fadingEdgeLength:LengthMetrics.vp(10)})
   }
-  private capabilityHasEditableData():boolean {return cardCapabilities(this.preview).some(cap=>['countdown','anniversary','worldclock','agenda','timetable','album'].includes(cap.k));}
+  private capabilityHasEditableData():boolean {return cardCapabilities(this.preview).some(cap=>['countdown','anniversary','worldclock','agenda','timetable','album',WEATHER_KIND].includes(cap.k));}
   private editorTools():string[] {
     if(this.preview.template)return this.capabilityHasEditableData()?['模板','数据']:['模板'];
     return this.preview.capability?.k==='album'?['样式','封面与资料']:this.layerId==='capability'?(this.capabilityHasEditableData()?['样式','位置','颜色','数据']:['样式','位置','颜色']):this.layerId.length?(this.elementPreview.kind==='image'?['图片','位置']:['外观','位置','颜色']):['形状','底色'];
@@ -3983,6 +4064,9 @@ struct Index {
         TimeCapabilitySettings({cap:this.dataPreview()!,appDark:this.appDark,onUpdate:(next:CapBlock)=>this.updateExtraCapability(this.preview.id,next)})
       }
 
+      if(this.dataPreview()?.k===WEATHER_KIND) {
+        WeatherSettings({appDark:this.appDark,onChanged:()=>this.weatherChanged()})
+      }
       if(this.dataPreview()!==null && ['album','battery','agenda','timetable'].includes(this.dataPreview()!.k)) {
         CapabilitySettings({useMaterialLibrary:true,onChooseAlbum:()=>this.openMaterialLibrary(false,true),section:this.dataPreview()?.k==='timetable'?['display','courses','calendar'][this.editorSheetTab]:this.dataPreview()?.k==='album'?['library','metadata','rotation'][this.editorSheetTab]:'all',tick:this.tick,cap:this.dataPreview()!,cardId:this.preview.id,appDark:this.appDark,onReuseTimetable:(id:string)=>this.reuseTimetable(id),onUpdate:(id:string,next:CapBlock)=>this.updateExtraCapability(id,next)})
       }

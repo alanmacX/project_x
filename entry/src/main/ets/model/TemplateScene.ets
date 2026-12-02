@@ -1,5 +1,6 @@
 import { petTimetableColors, petTimetableScene } from './PetTimetableScene';
 import { petPortraitTint } from './PetStagePalette';
+import { weatherPointAt } from './WeatherData';
 import { portraitPhotoFrame, photoClockLayout, photoClockDepthAllowed } from './TemplatePhotoComposition';
 import { compositionDefinition, compositionOwner, compositionColors } from './CompositionCatalog';
 import { templatePhotoBox, templateSubjectBox } from './TemplatePhotoGeometry';
@@ -7,7 +8,7 @@ import { validDay } from './HolidayCalendar';
 import { activeAlbum, albumLibrary } from './AlbumRotation';
 import { FridgeCard, CapBlock, CanvasElement } from './CardSchema';
 import { ADAPTIVE_ALBUM_IDS, isPetTemplate } from './CardTemplate';
-import { petBatteryFace, petCountdownPerformance, petPoseSource, petDuetOffset } from './PetTemplatePerformance';
+import { petBatteryFace, petCountdownPerformance, petWeatherPerformance, petPoseSource, petDuetOffset } from './PetTemplatePerformance';
 import { deriveAlbumScheme } from './AlbumAdaptiveColor';
 import { calendarCells, progressOf, daysLeftOf } from './CapabilityCalendar';
 import { clockOffset, clockCity, lunarReading } from './TimeCapabilities';
@@ -1121,9 +1122,16 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
     else if (isPetTemplate(id)) {
         s.height = wide ? 150 : 300;
         const clock = id === 'pet-depth-clock';
-        const front = clock && personal.petForeground !== false;
-        const performance = clock ? undefined : petCountdownPerformance(left);
-        const offset = performance ? petDuetOffset(id, wide, performance.readout) : 0;
+        const weatherMode = id === 'pet-weather';
+        const front = (clock || weatherMode) && personal.petForeground !== false;
+        const snapshot = weatherMode ? (cap.weatherSnapshot ?? null) : null;
+        const point = snapshot ? weatherPointAt(snapshot, tick) : null;
+        const weatherCond = point?.condition ?? '';
+        const weatherPerf = weatherMode
+            ? petWeatherPerformance(weatherCond, point ? point.celsius : NaN, hour, !!snapshot)
+            : undefined;
+        const performance = weatherMode ? weatherPerf : (clock ? undefined : petCountdownPerformance(left));
+        const offset = (!weatherMode && performance) ? petDuetOffset(id, wide, performance.readout) : 0;
         const box = petTemplatePortraitBox(id, wide, offset), px = box.x, py = box.y, size = box.size;
         if (clock) {
             text(month + '月' + day + '日 · ' + shortWeek, 22, wide ? 117 : 20, wide ? 13 : 15, s.ink,
@@ -1134,6 +1142,23 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             clockDigits.font = 'digits';
             if (!front) clockDigits.layer = 2;
         }
+        if (weatherMode && weatherPerf) {
+            const cityLabel = snapshot?.city ? snapshot.city + (weatherCond ? ' · ' + weatherCond : '') : '本地天气';
+            if (wide) {
+                const deg = text(weatherPerf.readout, 16, 14, 94, s.ink, 174, 'left', 800);
+                deg.font = 'digits';
+                deg.h = 98;
+                if (!front) deg.layer = 2;
+                text(cityLabel, 20, 118, 14, s.ink, 136, 'left', 620).opacity = .84;
+            } else {
+                text(cityLabel, 20, 18, 15, s.ink, 260, 'center', 650).opacity = .86;
+                const deg = text(weatherPerf.readout, 16, 38, 118, s.ink, 268, 'center', 800);
+                deg.font = 'digits';
+                deg.h = 128;
+                if (!front) deg.layer = 2;
+                if (!snapshot) text('点此设置城市', 20, 268, 12, s.ink, 260, 'center', 500).opacity = .56;
+            }
+        }
         if (photo) {
             const face = performance?.pose ?? (!photo.depthEnabled && (hour < 6 || hour >= 22) ? 'sleep' : 'rest');
             const posed = petPoseSource(card.elements, face);
@@ -1143,7 +1168,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
                 portrait.fit = 'contain';
             }
         } else {
-            // The fallback is drawn after the clock too, so the depth preview does not depend on a file.
+            // The fallback is drawn after the clock/weather digits too, so depth preview works without a file.
             rect(px + size * .33, py + size * .16, size * .13, size * .37, s.accent, size * .065).angle = -16;
             rect(px + size * .54, py + size * .16, size * .13, size * .37, s.accent, size * .065).angle = 16;
             rect(px + size * .21, py + size * .38, size * .58, size * .44, s.accent, size * .21);
@@ -1152,7 +1177,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             rect(px + size * .565, py + size * .53, size * .055, size * .10, eyes, size * .025);
         }
 
-        if (performance) {
+        if (!weatherMode && performance) {
             const x = Math.max(9, (wide ? 131 : 132) + offset);
             const width = Math.min(152, 289 - x);
             const align = 'left';

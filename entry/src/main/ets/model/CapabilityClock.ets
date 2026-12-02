@@ -1,8 +1,13 @@
 import { CapBlock, FridgeCard } from './CardSchema';
+import { WEATHER_KIND, weatherPointAt } from './WeatherData';
 import { cardCapabilities } from './TemplateSources';
 /** Only advance a render dependency when its visible value can change. No timer per card. */
 export function capabilityRenderTick(cap:CapBlock|null,now:number):number {
   if(!cap)return 0;
+  if(cap.k===WEATHER_KIND){
+    const reading=cap.weatherSnapshot;
+    return reading?(now>=reading.expiresAt?reading.expiresAt:weatherPointAt(reading,now).at):cap.weatherSnapshot===null?0:now;
+  }
   if(['date','calendar','lunar','countdown','anniversary'].includes(cap.k)) {
     const date=new Date(now);date.setHours(0,0,0,0);return date.getTime();
   }

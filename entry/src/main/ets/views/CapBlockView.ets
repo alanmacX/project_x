@@ -12,6 +12,8 @@ import { holidayName, holidayMarker } from '../model/HolidayCalendar';
 import { CapBlock, typeLabel, contrastingInk } from '../model/CardSchema';
 import { capabilityMinimum, compactCapability, capabilityFits, boundedReadoutFont, capabilityVisualHeight } from '../model/CapabilityMetrics';
 import { TimetableCapability } from './TimetableCapability';
+import { WeatherCapability } from './WeatherCapability';
+import { WEATHER_KIND } from '../model/WeatherData';
 import { BatteryCapability } from './BatteryCapability';
 export { typeLabel } from '../model/CardSchema';
 export { daysLeftOf, calendarCells, progressOf } from '../model/CapabilityCalendar';
@@ -29,6 +31,7 @@ export struct CapabilityView {
   @Prop scaleFactor: number = 1;
   @Prop contentWidth: number = 150;
   @Prop contentHeight: number = 140;
+  @Prop widget:boolean=false;
   @Prop tick: number = 0;
   private compact(): boolean { return compactCapability(this.cap, this.contentWidth, this.contentHeight); }
   private calendarDate(): Date { const now = this.now(); return new Date(now.getFullYear(), now.getMonth() + (this.cap.calendarOffset ?? 0), 1); }
@@ -156,6 +159,8 @@ export struct CapabilityView {
             .fontSize((12 * this.unit()) + 'vp').fontColor(this.ink).textShadow(readingHalo(this.ink, this.unit(), this.readingHaloEnabled,this.cap.readingBlend))
         }.width('100%').justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Bottom)
         if (!this.compact()) { Text(this.cap.date || '设置日期').fontSize((10 * this.unit()) + 'vp').minFontScale(1).maxFontScale(1).fontColor(this.ink).textShadow(readingHalo(this.ink, this.unit(), this.readingHaloEnabled,this.cap.readingBlend)).opacity(this.readingHaloEnabled?1:0.6) }
+      } else if(this.cap.k===WEATHER_KIND) {
+        WeatherCapability({snapshot:this.cap.weatherSnapshot??null,widget:this.widget,tick:this.tick,ink:this.ink,unit:this.unit(),widthValue:this.contentWidth*this.scaleFactor,compact:this.compact()})
       } else if(this.cap.k==='battery') {
         BatteryCapability({cap:this.cap,ink:this.ink,readingHaloEnabled:this.readingHaloEnabled,contentBackingEnabled:this.contentBackingEnabled,backingTint:this.backingTint,backingEdge:this.backingEdge,backingProfile:this.backingProfile,backingLeft:this.backingLeft,backingGutter:this.backingGutter,scaleFactor:this.scaleFactor,unit:this.unit(),compact:this.compact()})
       } else if(this.cap.k==='timetable') {

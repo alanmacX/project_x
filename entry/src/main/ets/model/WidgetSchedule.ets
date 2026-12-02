@@ -3,6 +3,7 @@ import { LibraryPreferences } from './LibraryStorage';
 import { FridgeState } from './CardSchema';
 import { nextSceneBoundary } from './SceneSchedule';
 import { nextDataBoundary } from './CapabilityData';
+import { WEATHER_KIND, nextWeatherBoundary } from './WeatherData';
 import { cardCapabilities } from './TemplateSources';
 
 /** A boundary changes visible content; static artwork never spends timer quota. */
@@ -15,6 +16,7 @@ export function widgetBoundary(state:FridgeState,now:number):number {
       if(cap.k==='agenda'&&cap.agendaSource==='system')candidate=Math.min(candidate,now+15*60000);
       next=Math.min(next,candidate);
     }
+    else if(cap.k===WEATHER_KIND)next=Math.min(next,nextWeatherBoundary(cap.weatherSnapshot,now));
     else if(cap.k==='battery')next=Math.min(next,now+5*60000);
     else if(['dayprogress','yearprogress'].includes(cap.k))next=Math.min(next,Math.floor(now/(30*60000))*30*60000+30*60000);
     else if(['date','calendar','countdown','anniversary'].includes(cap.k)) {const midnight=new Date(now);midnight.setHours(24,0,0,0);next=Math.min(next,midnight.getTime());}
