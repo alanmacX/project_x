@@ -10,6 +10,7 @@ import { AddFormMenuItem, curves, SymbolGlyphModifier } from '@kit.ArkUI';
 import { formBindingData, formInfo } from '@kit.FormKit';
 import { common, Want } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { navigationChrome } from '../model/NavigationChrome';
 import { CREATION_DIMENSIONS } from '../model/CanvasSize';
 import { image } from '@kit.ImageKit';
@@ -462,6 +463,7 @@ export struct CanvasGallery {
         style: { options: { content: '添加到桌面' } },
         callback: (err: BusinessError, formId: string) => {
           if (err && err.code !== 0) {
+            hilog.error(0x0000, 'AddFormMenu', 'gallery add failed canvas=%{public}s code=%{public}d msg=%{public}s', item.id, err.code, err.message ?? '');
             const msg = err.code === 16501017 ? '桌面空间不足，请清理桌面后重试' : '添加失败，请在桌面双指捏合添加';
             this.getUIContext().getPromptAction().showToast({ message: msg });
             return;

@@ -2,7 +2,8 @@ import { loadPetArtwork, projectCurrentPet } from '../model/PetAppearanceHost';
 import { PetAppearanceArtwork, projectPetCard, followsPetSpace } from '../model/PetAppearanceProjection';
 import { WidgetFrameMetrics, widgetFrameMetrics } from '../model/WidgetFrameGeometry';
 import { rememberedGalleryPreview } from '../model/GalleryPreviewCache';
-import { selectWidgetCanvas } from '../model/WidgetRegistry';
+import { registerWidget, selectWidgetCanvas } from '../model/WidgetRegistry';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { SecondaryMenu } from '../views/SecondaryMenu';
 import { SpaceCollection, collectableCard } from '../model/SpaceCollection';
 import { SpaceObjectSheet } from '../views/SpaceObjectSheet';
@@ -565,9 +566,15 @@ struct Index {
       // save() captures the current document synchronously; disk persistence and
       // disposable previews must never gate returning to the retained gallery.
       const id=this.store.state.canvasId,saved=this.store.save(false),wasMounted=this.galleryMounted;
-      this.refreshCanvasList();this.galleryMounted=true;
-      if(!wasMounted){await this.waitGalleryFrame();if(!this.alive)return;}
-      const measuredAnchor=this.galleryController.anchor(id,false);
+      this.refreshCanvasList();
+      if((!wasMounted||!this.galleryController.preview(id))&&this.context){
+        await primeGalleryPreviews(this.context.cacheDir,this.canvasEntries.map((entry:CanvasEntry)=>entry.id));
+        if(!this.alive)return;
+      }
+      this.galleryMounted=true;
+      if(!wasMounted){await this.waitGalleryFrame();if(!this.alive)return;await this.waitGalleryFrame();if(!this.alive)return;}
+      let measuredAnchor=this.galleryController.anchor(id,false);
+      if(!measuredAnchor&&wasMounted){await this.waitGalleryFrame();if(!this.alive)return;measuredAnchor=this.galleryController.anchor(id,false);}
       if(measuredAnchor){this.galleryAnchor=measuredAnchor;this.galleryAnchorWidth=this.screenWidth;this.galleryAnchorHeight=this.screenHeight;}
       else if(this.galleryAnchor?.id!==id||this.galleryAnchorWidth!==this.screenWidth||this.galleryAnchorHeight!==this.screenHeight)this.galleryAnchor=null;
       await this.setGalleryPage(true);
@@ -640,12 +647,15 @@ struct Index {
       this.galleryTransitionTimer=-1;this.galleryReturnAnimating=false;this.galleryHeroSource='';this.galleryHeroId='';
     };
     this.galleryTransitionTimer=setTimeout(finish,CANVAS_PAGE_DURATION+160);
-    this.getUIContext().postFrameCallback(new PreparedTransition(()=>{
+    const runReturnMotion=(allowRetry:boolean):void=>{
       if(!this.alive||generation!==this.galleryTransitionGeneration||!this.galleryVisible)return;
       if(!shared){
         const late=this.galleryController.anchor(id,false);
         if(late&&galleryReturnTargetVisible(late,this.screenWidth,this.screenHeight,this.safeTop,this.safeBottom)){
           this.galleryAnchor=late;this.galleryAnchorWidth=this.screenWidth;this.galleryAnchorHeight=this.screenHeight;this.galleryHeroId=late.id;shared=true;
+        }else if(!late&&allowRetry){
+          this.getUIContext().postFrameCallback(new PreparedTransition(()=>runReturnMotion(false)));
+          return;
         }
       }
       if(shared){this.animateGalleryPreview(true,finish);}
@@ -658,7 +668,8 @@ struct Index {
           this.galleryHeroW=BOARD_W*this.boardScale*.98;this.galleryHeroH=this.boardHeight*.98;
         });
       }
-    }));
+    };
+    this.getUIContext().postFrameCallback(new PreparedTransition(()=>runReturnMotion(true)));
   }
   private async setGalleryPage(library: boolean): Promise<void> {
     if (this.galleryVisible === library) return;
@@ -863,13 +874,19 @@ struct Index {
   private async bindPinnedForm(canvasId: string, dimension: string, formId: string): Promise<void> {
     const context = this.context as common.UIAbilityContext | null;
     if (!context || !formId || !canvasId) return;
-    const dim = dimension === '2*2' || dimension === '2x2' ? '2*2' : (dimension === '2*4' || dimension === '2x4' ? '2*4' : '4*4');
+    const rawDim = dimension || (canvasId === this.store.state.canvasId && this.store.state.canvasAspect >= 1.5 ? '2*4' : '4*4');
+    const dim = rawDim === '2*2' || rawDim === '2x2' ? '2*2' : (rawDim === '2*4' || rawDim === '2x4' ? '2*4' : '4*4');
     try {
+      if (canvasId === this.store.state.canvasId) await this.store.save(false);
+      // AddFormMenuItem callback can fire before FridgeFormAbility.onAddForm finishes registering the form.
+      // registerWidget uses INSERT OR IGNORE, making cross-process registration idempotent.
+      await registerWidget(context, formId, dim);
       await selectWidgetCanvas(context, formId, canvasId, dim);
       await this.store.refreshWidgets();
       const title = this.canvasTitle(canvasId) || '画布';
       if (this.alive) this.getUIContext().getPromptAction().showToast({ message: '已将「' + title + '」添加到桌面' });
     } catch (e) {
+      hilog.error(0x0000, 'AddFormMenu', 'bindPinnedForm failed form=%{public}s canvas=%{public}s err=%{public}s', formId, canvasId, (e as Error).message);
       if (this.alive) this.templateError('桌面绑定未完成', e as Error);
     }
   }
@@ -939,11 +956,15 @@ struct Index {
         callback: (err: BusinessError, formId: string) => {
           this.canvasMoreOpen = false;
           if (err && err.code !== 0) {
+            hilog.error(0x0000, 'AddFormMenu', 'workspace add failed code=%{public}d msg=%{public}s', err.code, err.message ?? '');
             const msg = err.code === 16501017 ? '桌面空间不足，请清理桌面后重试' : '添加失败，请在桌面双指捏合添加';
             this.getUIContext().getPromptAction().showToast({ message: msg });
             return;
           }
-          if (formId) this.bindPinnedForm(this.store.state.canvasId, this.store.state.canvasDimension, formId);
+          if (formId) {
+            const dim = this.store.state.canvasDimension || (this.store.state.canvasAspect >= 1.5 ? '2*4' : '4*4');
+            this.bindPinnedForm(this.store.state.canvasId, dim, formId);
+          }
         }
       })
       MenuItem({ content: '分享画布' }).onClick(() => { this.canvasMoreOpen = false; this.shareCanvasById(this.store.state.canvasId); })

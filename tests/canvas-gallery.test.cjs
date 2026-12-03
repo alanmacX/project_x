@@ -49,7 +49,7 @@ const { Fixture } = execute(`class Fixture {
  getUIContext(){return {postFrameCallback:frame=>frame.start(),getComponentSnapshot:()=>({get:async()=>({release:async()=>{}})}),animateTo:(options,update)=>{update();options.onFinish();}};}
  ${methods}
  ${routeMethods}
-}exports.Fixture=Fixture;`, { calls, galleryReturnTargetVisible:model.galleryReturnTargetVisible, rememberedGalleryPreview:()=>null,BOARD_W:344,PreparedTransition:class{constructor(start){this.start=start;}}, CANVAS_PAGE_DURATION:execute(fs.readFileSync('entry/src/main/ets/model/CanvasPageMotion.ets','utf8')).CANVAS_PAGE_DURATION, Curve:{Friction:0}, setTimeout:fn=>{motionTimers.set(++motionTimerId,fn);return motionTimerId;}, clearTimeout:id=>motionTimers.delete(id), AppStorage: { setOrCreate: (key, value) => calls.push([key, value]) } });
+}exports.Fixture=Fixture;`, { calls, galleryReturnTargetVisible:model.galleryReturnTargetVisible, primeGalleryPreviews:async(dir,ids)=>{calls.push(['prime',dir,ids]);}, rememberedGalleryPreview:()=>null,BOARD_W:344,PreparedTransition:class{constructor(start){this.start=start;}}, CANVAS_PAGE_DURATION:execute(fs.readFileSync('entry/src/main/ets/model/CanvasPageMotion.ets','utf8')).CANVAS_PAGE_DURATION, Curve:{Friction:0}, setTimeout:fn=>{motionTimers.set(++motionTimerId,fn);return motionTimerId;}, clearTimeout:id=>motionTimers.delete(id), AppStorage: { setOrCreate: (key, value) => calls.push([key, value]) } });
 
 (async () => {
   const f = new Fixture();
@@ -92,6 +92,38 @@ const { Fixture } = execute(`class Fixture {
   assert.equal(hiddenDuringPreview.galleryVisible,true,'slow preview work cannot delay returning to the gallery');
   const widget = new Fixture(); widget.launchFromWidget = true; calls.length = 0; widget.widgetLaunchChanged();
   assert.deepEqual(calls, ['widget-route'], 'warm widget launch bypasses the library too');
+  const coldWidgetReturn = new Fixture();
+  const coldMotions = [];
+  let primedBeforeMount = false;
+  let visibleAnchorQueries = 0;
+  Object.assign(coldWidgetReturn, {
+    galleryVisible: false, galleryMounted: false, galleryAnchor: null,
+    screenWidth: 390, screenHeight: 800, safeTop: 36, safeBottom: 24,
+    boardLeft: 23, boardTop: 160, boardScale: 1, boardHeight: 344,
+    context: { cacheDir: '/cache' }, canvasEntries: [{ id: 'a', name: 'A' }],
+    galleryController: {
+      pausePreviews() {},
+      prepare: async () => {},
+      anchor: (id) => {
+        if (!coldWidgetReturn.galleryVisible) return null;
+        visibleAnchorQueries++;
+        return visibleAnchorQueries >= 2 ? { id, preview: 'file:///cache/gallery_v2_a.png', x: 16, y: 120, w: 172, h: 172 } : null;
+      },
+      previewReady: () => false,
+      preview: () => coldWidgetReturn.galleryMounted ? 'file:///cache/gallery_v2_a.png' : '',
+      resumePreviews() {}
+    }
+  });
+  coldWidgetReturn.getUIContext = () => ({
+    postFrameCallback: frame => { if (calls.some(c => Array.isArray(c) && c[0] === 'prime')) primedBeforeMount = true; frame.start(); },
+    animateTo: (options, update) => { const start = [coldWidgetReturn.galleryHeroX, coldWidgetReturn.galleryHeroY, coldWidgetReturn.galleryHeroW, coldWidgetReturn.galleryHeroH]; update(); coldMotions.push({ start, end: [coldWidgetReturn.galleryHeroX, coldWidgetReturn.galleryHeroY, coldWidgetReturn.galleryHeroW, coldWidgetReturn.galleryHeroH] }); options.onFinish(); }
+  });
+  calls.length = 0;
+  await coldWidgetReturn.showGallery();
+  assert.equal(primedBeforeMount, true, 'cold widget return primes gallery previews before measuring target tile');
+  assert.equal(coldWidgetReturn.galleryVisible, true);
+  assert.equal(coldMotions.length, 1, 'cold widget return animates back into the gallery tile instead of dropping animation');
+  assert.deepEqual(coldMotions[0].end, [16, 120, 172, 172], 'cold widget return flies directly into the measured tile rectangle');
   const motion = new Fixture(), completions = [];
   Object.assign(motion,{screenWidth:390,screenHeight:800,galleryAnchorWidth:390,galleryAnchorHeight:800,safeTop:36,safeBottom:24,boardLeft:23,boardTop:160,boardScale:1,boardHeight:344,galleryAnchor:{id:'a',preview:'file://canvas.png',x:16,y:120,w:172,h:172}});
   motion.getUIContext = () => ({ postFrameCallback:frame=>frame.start(),getComponentSnapshot:()=>({get:async()=>({release:async()=>{}})}),animateTo: (options, update) => { update(); completions.push(options.onFinish); } });
