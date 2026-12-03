@@ -1,6 +1,7 @@
 import { FridgeCard } from './CardSchema';
 import { isPetTemplate } from './CardTemplate';
 import { isDepthClockTemplate, isDepthSubjectTemplate } from './TemplatePhotoComposition';
+import { APPROVED_ALBUM_IDS } from './ApprovedAlbumScene';
 import { WEATHER_KIND } from './WeatherData';
 
 /**
@@ -61,6 +62,10 @@ export function templateEditorSchema(card: FridgeCard): TemplateEditorSchema {
     s.supportsClockInkToggle = id !== 'mix-memory';
     s.minPhotoZoom = (t.photoMode === 'photo' && id !== 'mix-memory') ? 1 : 0.4;
     s.paperLabel = id === 'mix-memory' ? '卡片底色' : '画报底色';
+  } else if (APPROVED_ALBUM_IDS.includes(id)) {
+    s.supportsPalette = false;
+    s.supportsPaper = true;
+    s.supportsInk = true;
   } else if (isSpaceClock) {
     s.supportsPalette = false;
     s.supportsPaper = false;

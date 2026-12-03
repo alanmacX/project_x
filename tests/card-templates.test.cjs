@@ -12,8 +12,11 @@ retired.push(...removed.map(row=>row[2]));
 const retainedIds=previous.filter(row=>!retired.includes(row[2])).map(row=>row[2]);
 const publicIds=Array.from(t.CARD_TEMPLATES,template=>template.id);
 const singles=t.CARD_TEMPLATES.filter(template=>template.kind!=='ensemble');
-assert.equal(singles.length,26);assert.equal(publicIds.length,29);
-assert.deepEqual(publicIds,retainedIds);
+const approvedIds=['album-sleeve-stage','album-ink'];
+assert.equal(singles.length,28);assert.equal(publicIds.length,31);
+assert.deepEqual(publicIds.filter(id=>!approvedIds.includes(id)),retainedIds);
+assert.deepEqual(publicIds.filter(id=>approvedIds.includes(id)),approvedIds);
+assert.equal(t.templateDefinition('album-ambient'),undefined);
 assert.deepEqual(Array.from(t.ALL_CARD_TEMPLATES,template=>template.id).filter(id=>!publicIds.includes(id)).sort(),retired.sort());
 assert.ok(t.CURATED_FEATURED_IDS.every(id=>publicIds.includes(id)));
 const authoring=JSON.parse(fs.readFileSync('skills/fridge-create/references/design-contract.json','utf8')).design.cardTemplates;
@@ -37,7 +40,7 @@ for(const item of t.ALL_CARD_TEMPLATES){
 const dial=f.makeTemplateCards('dial',1,()=>String(++id),now)[0],marks=r.cardTemplateScene(dial,now).marks,rects=marks.filter(m=>m.kind==='rect');assert.equal(rects.length,2);assert.equal(marks.filter(m=>m.kind==='text').length,0);assert.equal(rects[0].angle,48);assert.equal(rects[1].angle,304);assert.ok(rects.every(m=>m.end&&m.h>m.w));
 const photo=f.makeTemplateCards('portrait',1,()=>String(++id),now)[0],el=new s.CanvasElement();Object.assign(el,{kind:'image',src:'file:///photo.webp',depthForeground:'file:///subject.png',depthEnabled:true,depthSourceAspect:1});photo.elements=[el];photo.template.offsetY=.2;let scene=r.cardTemplateScene(photo,now);assert.ok(scene.marks.some(m=>m.layer===3&&m.src===el.depthForeground));photo.template.depth=false;assert.ok(!r.cardTemplateScene(photo,now).marks.some(m=>m.layer===3));
 const state=s.defaultState();state.cards=[new s.FridgeCard()];assert.equal(p.packageScene(JSON.stringify(state),'').version,1);assert.equal(s.normalizeState(state).cards[0].template,undefined);
-console.log('Native card templates: 29 selectable designs and 46 retired designs, 5 canvas ratios, round trips, palette axes, depth layering passed');
+console.log('Native card templates: 31 selectable designs and 46 retired designs, 5 canvas ratios, round trips, palette axes, depth layering passed');
 
 const modelRoot=require('node:path').resolve('entry/src/main/ets/model'),ts=require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript'),moduleCache=new Map();
 function nativeLoad(name){if(moduleCache.has(name))return moduleCache.get(name).exports;const mod={exports:{}};moduleCache.set(name,mod);const code=ts.transpileModule(fs.readFileSync(modelRoot+'/'+name+'.ets','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;vm.runInThisContext('(function(require,module,exports){'+code+'\n})')(key=>nativeLoad(key.replace('./','')),mod,mod.exports);return mod.exports;}
@@ -261,24 +264,24 @@ const timetable={k:'timetable',semester:'2026-08-31',courses:[
 for(const aspect of [1,2]){
  const card=f.makeTemplateCards('pet-timetable',aspect,()=> 'course-pet',now)[0];
  f.applyPetTemplatePortrait(card,'memory://profile',()=> 'profile');
- f.applyPetPoseAssets(card,[{pose:'cheer',src:'memory://cheer'}],()=> 'cheer');
- assert.ok(r.cardTemplateScene(card,CourseTick('09:42')).marks.some(mark=>mark.text==='导入课表'));
+ f.applyPetPoseAssets(card,[{pose:'cheer',src:'memory://cheer'},{pose:'sleep',src:'memory://sleep'}],()=> 'pose');
+ assert.ok(r.cardTemplateScene(card,CourseTick('09:42')).marks.some(mark=>mark.text==='还没导入课表'));
  card.capability=JSON.parse(JSON.stringify(timetable));
- let previous=-1;
- for(const [time,phase,title,note] of [['08:45','上课前','信息设计','15 分钟后上课'],['09:42','正在上课','信息设计','剩余 33 分钟'],['10:27','课间','人工智能与交互设计研究','8 分钟后上课'],['17:10','今天的课上完了','放学啦','明日 09:30 · 交互原型']]){
+ for(const [time,phase,title,rear,pose] of [
+  ['08:45','下一节','信息设计','人工智能与交互设计研究','cheer'],
+  ['09:42','本节','信息设计','人工智能与交互设计研究','profile'],
+  ['10:27','下一节','人工智能与交互设计研究','','cheer'],
+  ['17:10','明日第一节','交互原型','','sleep']
+ ]){
   const tick=CourseTick(time),scene=r.cardTemplateScene(card,tick),names=scene.marks.map(m=>m.text);
-  assert.ok(names.includes(phase)&&names.includes(title)&&names.includes(note),time+':'+names.join('|'));
-  const mark=scene.marks.find(m=>m.kind==='image'), zone=zoneModel.petTemplateActionZone(card,tick);
-  assert.equal(mark.src,time==='17:10'?'memory://cheer':'memory://profile');
-  assert.ok(mark.x>previous);previous=mark.x;
+  assert.ok(names.includes(phase)&&names.includes(title),time+':'+names.join('|'));
+  if(rear) assert.ok(names.includes(rear));
+  assert.equal(scene.marks.filter(m=>m.kind==='rect'&&m.r>0).length,rear?2:1,'rear ticket needs a subsequent lesson');
+  assert.ok(!names.some(n=>n.includes('分钟')));
+  const mark=scene.marks.find(m=>m.kind==='image'),zone=zoneModel.petTemplateActionZone(card,tick);
+  assert.equal(mark.src,'memory://'+pose);
   const x=(mark.x+mark.w/2)/scene.width*100;
   assert.ok(x>zone.xPct&&x<zone.xPct+zone.wPct);
-  assert.ok(scene.marks.some(m=>m.font==='PetCourseNumbers'));
-  if(aspect===1&&time!=='17:10'){
-   const room=scene.marks.find(m=>m.text===card.capability.courses.find(c=>c.name===title)?.room);
-   assert.ok(room.y+room.h<mark.y,'portrait must not cover the room label');
-  }
-  assert.equal(scene.marks.find(m=>m.text===title).font,'serif');
  }
  const holiday=CourseTick('09:42')+3*86400000;
  assert.ok(r.cardTemplateScene(card,holiday).marks.some(m=>m.text==='今天无课'));
@@ -294,12 +297,94 @@ for(const aspect of [1,2]){
      .map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
      .reduce((v,c,i)=>v+c*[.2126,.7152,.0722][i],0);
   }
-  for(const ink of [scene.ink,scene.accent,scene.marks.find(m=>m.text==='调课教室').color]){
-   const [a,b]=[luminance(scene.background),luminance(ink)].sort((a,b)=>b-a);
-   assert.ok((a+.05)/(b+.05)>=4.5,scene.background+' / '+ink);
+  for(const paper of scene.marks.filter(m=>m.kind==='rect'&&m.r>0).map(m=>m.color)){
+   const [a,b]=[luminance(paper),luminance(scene.ink)].sort((a,b)=>b-a);
+   assert.ok((a+.05)/(b+.05)>=4.5,paper+' / '+scene.ink);
   }
  }
  assert.equal(backgrounds.size,4);
 }
-console.log('PASS pet timetable: shared effective lessons, moving portrait/hit box, course phases, four palettes and contrast');
+console.log('PASS pet timetable: shared effective lessons, ticket layout/hit box, course phases, four palettes and contrast');
 console.log('PASS pet scenes: both aspect ratios, missing/local/Form assets, unknown/zero/full battery and local calendar days.');
+
+for (const aspect of [1, 2]) {
+ const card=f.makeTemplateCards('pet-weather',aspect,()=> 'weather',now)[0];
+ assert.ok(r.cardTemplateScene(card,now).marks.some(m=>m.text==='—'));
+ const cases=[['晴',11,'sunny'],['多云',9,'cloudy'],['小雨',6,'rain'],['小雪',-2,'snow']];
+ card.capability.weatherSnapshot={city:'杭州',condition:'晴',celsius:11,observedAt:now,forecast:
+  cases.map(([condition,celsius],i)=>({at:now+i*3600000,condition,celsius}))};
+ for(const [[condition,celsius,art],i] of cases.map((entry,i)=>[entry,i])){
+  const scene=r.cardTemplateScene(card,now+i*3600000);
+  assert.ok(scene.marks.some(m=>m.src==='fridge-weather:'+art));
+  assert.ok(scene.marks.some(m=>m.text===String(celsius).replace('-','−')+'°'));
+  assert.equal(scene.marks.some(m=>m.text==='杭州'),aspect===2);
+  assert.equal(scene.marks.some(m=>m.text===condition),aspect===2);
+ }
+}
+console.log('PASS approved pet weather: provider forecast transitions, four icon assets, sign, city/condition by aspect.');
+
+// The approved album layouts read the same cover/metadata; rotation swaps only the active source.
+const px=new Uint8Array(8*8*4);
+for(let y=0;y<8;y++)for(let x=0;x<8;x++){
+ const i=(y*8+x)*4;px[i]=y===0?255:0;px[i+1]=x===7?255:0;px[i+2]=y===7?255:0;px[i+3]=255;
+}
+const edges=Array.from(load('AlbumEdges').sampleAlbumEdges(px,8,8));
+assert.equal(edges.length,16);
+assert.equal(edges[0],'#ff0000');
+assert.equal(edges[5],'#00ff00');
+assert.equal(edges[8],'#0000ff');
+assert.equal(edges[13],'#000000');
+for(const template of approvedIds){
+ for(const aspect of [1,2]){
+  const c=f.makeTemplateCards(template,aspect,()=>template,now)[0];
+  c.capability={k:'album',albumCover:'file:///first.webp',albumBackground:'file:///wash.webp',title:'Ray of Light',artist:'Madonna',readingTint:'#5f8570',albumEdges:edges};
+  const scene=r.cardTemplateScene(c,now);
+  const cover=scene.marks.find(m=>m.src===c.capability.albumCover);
+  assert.equal(cover.fit,'contain');
+  assert.equal(scene.height,aspect===2?150:300);
+  assert.ok(scene.marks.some(m=>m.text==='Ray of Light'));
+  assert.ok(scene.marks.some(m=>m.text==='Madonna'));
+  assert.equal(cover.angle,template==='album-ink'?0:-7);
+  assert.deepEqual(Array.from(s.normalizeCapability(c.capability).albumEdges),edges);
+ }
+}
+console.log('PASS two approved album scenes: aspect availability, untouched cover geometry, metadata and cover sampling.');
+
+for (const aspect of [1,2]) {
+ const c=f.makeTemplateCards('pet-depth-clock',aspect,()=> 'room-clock',now)[0];
+ assert.ok(followers.followsPetClockRoom(c),'new depth clock follows the current space');
+ const prior={backdrop:'file:///old-room.png',foreground:'file:///old-actor.png'};
+ followers.setPetClockRoomAssets(c,prior);
+ const current=new followers.PetAppearanceArtwork();
+ current.roomSquare={backdrop:'file:///day-square.png',foreground:'file:///actor-square.png'};
+ current.roomWide={backdrop:'file:///night-wide.png',foreground:'file:///actor-wide.png'};
+ const saved=JSON.stringify(c);
+ const projected=followers.projectPetCard(c,current);
+ const expected=aspect===2?current.roomWide:current.roomSquare;
+ assert.equal(JSON.stringify(c),saved,'live room projection does not mutate persisted works');
+ assert.equal(followers.projectPetCard(projected,current),projected);
+ for (const front of [true,false]) for (const ink of ['', '#141820', '#BBBBBB']) {
+  projected.template.petForeground=front;projected.ink=ink;
+  const scene=r.cardTemplateScene(projected,now);
+  const bg=scene.marks.find(m=>m.src===expected.backdrop);
+  const fg=scene.marks.find(m=>m.src===expected.foreground);
+  const time=scene.marks.find(m=>m.kind==='text'&&/^\d{2}:\d{2}$/.test(m.text));
+  assert.equal(bg.layer,0);
+  assert.equal(bg.fit,'cover-host');
+  assert.equal(fg.layer,1);
+  assert.equal(fg.fit,'cover-host','both environment passes use the same viewport geometry');
+  assert.equal(time.layer,front?0:2);
+  const copies=scene.marks.filter(m=>m.kind==='text'&&m.text===time.text);
+  assert.equal(copies.length,1,'single clean time mark without hard horizontal clip seam');
+  assert.equal(time.font,'sans-serif');
+  assert.ok(time.shadowBlur>0);
+  assert.ok(!scene.marks.some(m=>m.kind==='rect'),'bound time has no background plate');
+  if(aspect===2) assert.ok(time.x+time.w>175,'wide time extends into the portrait zone');
+ }
+ const empty=new followers.PetAppearanceArtwork();
+ assert.equal(followers.projectPetCard(c,empty),c,'failed room update keeps the last good pair');
+ followers.usePetPhoto(projected);
+ assert.ok(!followers.followsPetClockRoom(projected));
+ assert.ok(!projected.elements.some(followers.isPetClockRoomElement));
+}
+console.log('PASS bound room clock: per-aspect live projection, last-good fallback, traditional digits and depth layers.');

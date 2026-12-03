@@ -31,10 +31,10 @@
     "htmlTemplateVersion": 1
   },
   "identity": {
-    "models": "9c23c4d3d756cc1e73253ae0414c27117a6df6732f4749906753397c2158748f",
-    "materials": "5822968c6687b4208c660dbb58b24d490b20e8cce2e1a83442d49fd5470a3c42",
-    "browserAdapter": "a0c09a87821d99c5b3b8e7cc0c8fc9fc7343b16ef846ab050d2b465c3a00ccda",
-    "nativeViews": "f9a174aad51473323e472fc44da40b1c572479009b20fa68a6dacecb3fd0019f"
+    "models": "fb82aaa0031c2584904121e2c9ccc9764f845be0e5d7129a64f85c6c4fb4b195",
+    "materials": "28a16371ea4689d49d0401d6e36731c63cbc355d7d7b52697f53ed6b1d068be2",
+    "browserAdapter": "ac87901ed6e531ca58f98c9044c1dbb2956e60400483bbc2db06d89de0ebfa4d",
+    "nativeViews": "ad65a3ffa80cf61abd45ddcf7bd5b5cdfa2f1906839eda4e8a5db13030650e92"
   },
   "coordinates": {
     "boardWidth": 344,
@@ -226,6 +226,22 @@
           ]
         },
         {
+          "id": "album-sleeve-stage",
+          "kind": "album",
+          "name": "唱片封套",
+          "sources": [
+            "album"
+          ]
+        },
+        {
+          "id": "album-ink",
+          "kind": "album",
+          "name": "对开",
+          "sources": [
+            "album"
+          ]
+        },
+        {
           "id": "album-sleeve",
           "kind": "album",
           "name": "唱片袋",
@@ -289,7 +305,7 @@
         {
           "id": "pet-timetable",
           "kind": "timetable",
-          "name": "小贴课表",
+          "name": "小贴课签",
           "sources": [
             "timetable"
           ]
@@ -864,6 +880,7 @@
       "albumId",
       "albumCover",
       "albumBackground",
+      "albumEdges",
       "albumSource",
       "readingBlend",
       "readingEdge",

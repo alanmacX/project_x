@@ -1,3 +1,4 @@
+import { normalizeAlbumEdgeColors } from './AlbumEdges';
 import { enforceSingleTemplateFill } from './TemplateFillPolicy';
 import { PetPlacement, normalizePetPlacement } from './PetProfile';
 import { unifyTemplateGroups } from './TemplateGroupMigration';
@@ -31,7 +32,7 @@ export class CapType {
 }
 export const CAPABILITIES: string[] = ['clock', 'date', 'calendar', 'countdown', 'anniversary', 'dayprogress', 'yearprogress', 'battery', 'agenda', 'timetable', 'worldclock', 'lunar', 'album', WEATHER_KIND];
 export interface AlbumCover {
-  id:string; cover:string; background:string; title:string; artist:string; tint?:string;
+  id:string; cover:string; background:string; title:string; artist:string; tint?:string; edges?:string[];
 }
 export interface CapBlock {
   k: string;
@@ -44,6 +45,7 @@ export interface CapBlock {
   albumId?: string;
   albumCover?: string;
   albumBackground?: string;
+  albumEdges?: string[];
   albumSource?: string;
   readingBlend?: string; // cloud | bare | badge | sticker | space | tag | dock; legacy paper/feather/scrim/halo retained
   readingEdge?: string;
@@ -391,6 +393,7 @@ export function normalizeCapability(raw: CapBlock): CapBlock {
     const local=(v:string|undefined):string=>typeof v==='string'&&(v.startsWith('file://')||v.startsWith('memory://'))?v:'';
     const hex=(v:string|undefined):string=>typeof v==='string'&&/^#[0-9a-fA-F]{6}$/.test(v)?v:'';
     cap.albumCover=local(raw.albumCover);cap.albumBackground=local(raw.albumBackground);
+    cap.albumEdges=normalizeAlbumEdgeColors(raw.albumEdges);
     cap.albumId=typeof raw.albumId==='string'?raw.albumId.slice(0,96):'';cap.albumSource=['local','musicbrainz'].includes(raw.albumSource??'')?raw.albumSource:'';
     cap.artist=typeof raw.artist==='string'?raw.artist.slice(0,160):'';
     cap.albumInset=ALBUM_INSET;
@@ -398,7 +401,7 @@ export function normalizeCapability(raw: CapBlock): CapBlock {
     cap.albumRotationMinutes=[60,180,360,1440].includes(raw.albumRotationMinutes??0)?raw.albumRotationMinutes:0;
     cap.albumRotationStart=bounded(raw.albumRotationStart??0,0,8640000000000000,0);
     const ids:string[]=[];
-    cap.albumItems=(Array.isArray(raw.albumItems)?raw.albumItems:[]).filter((a:AlbumCover)=>a!==null&&a!==undefined&&typeof a.id==='string'&&a.id.length>0&&!!local(a.cover)&&!!local(a.background)&&!ids.includes(a.id.slice(0,96))&&(ids.push(a.id.slice(0,96))>0)).slice(0,12).map((a:AlbumCover):AlbumCover=>({id:a.id.slice(0,96),cover:local(a.cover),background:local(a.background),title:typeof a.title==='string'?a.title.slice(0,160):'',artist:typeof a.artist==='string'?a.artist.slice(0,160):'',tint:hex(a.tint)||undefined}));
+    cap.albumItems=(Array.isArray(raw.albumItems)?raw.albumItems:[]).filter((a:AlbumCover)=>a!==null&&a!==undefined&&typeof a.id==='string'&&a.id.length>0&&!!local(a.cover)&&!!local(a.background)&&!ids.includes(a.id.slice(0,96))&&(ids.push(a.id.slice(0,96))>0)).slice(0,12).map((a:AlbumCover):AlbumCover=>({id:a.id.slice(0,96),cover:local(a.cover),background:local(a.background),title:typeof a.title==='string'?a.title.slice(0,160):'',artist:typeof a.artist==='string'?a.artist.slice(0,160):'',tint:hex(a.tint)||undefined,edges:normalizeAlbumEdgeColors(a.edges)}));
   }
   if (raw.k === 'worldclock') cap.zone = clockZone(typeof raw.zone === 'string' ? raw.zone : '');
   cap.readingOpacity=bounded(raw.readingOpacity??1,0,1,1);

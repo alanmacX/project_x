@@ -18,7 +18,11 @@ function releaseDecoder():void{
 }
 
 /** File assets are immutable/versioned. Forms and cache misses retain their normal source. */
-export function sceneImage(src:string):string|image.PixelMap {
+export function sceneImage(src:string):string|image.PixelMap|Resource {
+  if(src==='fridge-weather:sunny')return $rawfile('pet-weather-sunny.webp');
+  if(src==='fridge-weather:cloudy')return $rawfile('pet-weather-cloudy.webp');
+  if(src==='fridge-weather:rain')return $rawfile('pet-weather-rain.webp');
+  if(src==='fridge-weather:snow')return $rawfile('pet-weather-snow.webp');
   const entry=decoded.get(src);
   if(!entry)return src;
   decoded.delete(src);decoded.set(src,entry);return entry.pixel;

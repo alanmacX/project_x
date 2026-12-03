@@ -102,11 +102,14 @@
      const x=m.x+(m.align==='center'?m.w/2:m.align==='right'?m.w:0);
      shape=`<text dominant-baseline="text-before-edge" text-anchor="${m.align==='center'?'middle':m.align==='right'?'end':'start'}" font-size="${fit.fontSize}" font-weight="${wt}" font-family="${family}" fill="${m.color.slice(0,7)}" clip-path="url(#${key})"${flt}>`+fit.lines.map((line,row)=>`<tspan x="${x}" y="${m.y+row*fit.lineHeight}">${escape(line)}</tspan>`).join('')+'</text>';
     }
-    else if(m.kind==='image')shape=image(media(m.src),m.x,m.y,m.w,m.h,m.r,key,m.fit==='contain'?'xMidYMid meet':'xMidYMid slice');
+    else if(m.kind==='image'){
+     const host=m.fit==='cover-host';
+     shape=image(media(m.src),host?-ox/unit:m.x,host?-oy/unit:m.y,host?card.w/unit:m.w,host?card.h/unit:m.h,m.r,key,m.fit==='contain'?'xMidYMid meet':'xMidYMid slice');
+    }
     if(m.clipW>0&&m.clipH>0){defs+=`<clipPath id="${key}mc"><rect x="${m.clipX}" y="${m.clipY}" width="${m.clipW}" height="${m.clipH}"/></clipPath>`;shape=`<g clip-path="url(#${key}mc)">${shape}</g>`;}
     marks+=`<g opacity="${m.opacity}"${m.angle?` transform="rotate(${m.angle} ${m.x+m.w/2} ${m.y+m.h/2})"`:''}>${shape}</g>`;
    });out+=`<g transform="translate(${ox} ${oy}) scale(${unit})">${marks}</g>`;
-   if(layer===0&&/(paper|ledger|slips|sleeve|receipt)/.test(card.template.id)&&global.FridgeMaterials.template_paper)out+=`<image href="${global.FridgeMaterials.template_paper}" width="${card.w}" height="${card.h}" opacity=".09" preserveAspectRatio="xMidYMid slice"/>`;
+   if(layer===0&&/(paper|ledger|slips|sleeve$|receipt)/.test(card.template.id)&&global.FridgeMaterials.template_paper)out+=`<image href="${global.FridgeMaterials.template_paper}" width="${card.w}" height="${card.h}" opacity=".09" preserveAspectRatio="xMidYMid slice"/>`;
   }
   return `<defs>${defs}<clipPath id="${id}template"><rect width="${card.w}" height="${card.h}" rx="${card.template.fill||!scene.surface?0:schema.cardCornerRadius(card)}"/></clipPath></defs><g clip-path="url(#${id}template)">${out}</g>`;
  }
@@ -122,8 +125,9 @@
    const key='#'+namespace+'media'+index;assets.set(a.key,key);dimensions.set(key,pack.assetDimensions?.[a.key]||{width:1,height:1});
    assetDefs+=`<image id="${key.slice(1)}" href="data:image/${mime};base64,${a.data}" width="1" height="1" preserveAspectRatio="none"/>`;
   }
-  const media=ref=>assets.get(ref)||'';
+  const media=ref=>assets.get(ref)||(ref.startsWith('fridge-weather:')?global.FridgeMaterials[ref]:'')||'';
   let defs=assetDefs+(global.FridgeMaterials.template_digits?`<style>@font-face{font-family:TemplateDigits;src:url(${global.FridgeMaterials.template_digits})}</style>`:''),body=scene.background.mode==='transparent'?'':`<rect width="${width}" height="${height}" fill="${color(scene.background.color)}"/>`;
+  if(global.FridgeMaterials.album_newsreader&&scene.cards.some(card=>card.template?.id==='album-ink'))defs+=`<style>@font-face{font-family:AlbumNews;src:url(${global.FridgeMaterials.album_newsreader});font-weight:600}</style>`;
   if(global.FridgeMaterials.pet_course_numbers&&scene.cards.some(card=>card.template?.id==='pet-timetable'))defs+=`<style>@font-face{font-family:PetCourseNumbers;src:url(${global.FridgeMaterials.pet_course_numbers});font-weight:550}</style>`;
   if(scene.background.mode!=='transparent'&&scene.background.src&&scene.background.mode!=='solid'&&scene.background.mode!=='smart')body+=image(media(scene.background.src),0,0,width,height,0,namespace+'backdrop','xMidYMid slice');
   const background=body,cards=[];

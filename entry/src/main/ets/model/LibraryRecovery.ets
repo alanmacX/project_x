@@ -110,7 +110,7 @@ export function prepareDetachedRestoreState(rawJson: string): PreparedRestoreSta
         for (const album of card.capability.albumItems) {
           const cover = check(album.cover);
           const bg = album.background ? check(album.background) : '';
-          if (cover) cleanAlbums.push({ id: album.id, cover: cover, background: bg, title: album.title, artist: album.artist });
+          if (cover) cleanAlbums.push({ id: album.id, cover: cover, background: bg, title: album.title, artist: album.artist, tint: album.tint, edges: album.edges });
         }
         card.capability.albumItems = cleanAlbums;
       }

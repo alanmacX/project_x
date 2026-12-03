@@ -1,5 +1,5 @@
 import { isPetTemplate } from '../model/CardTemplate';
-import { prepareTemplateDigits, preparePetCourseFont } from '../model/TemplateFont';
+import { prepareTemplateDigits, preparePetCourseFont, prepareAlbumNewsFont } from '../model/TemplateFont';
 import { layoutTemplateText, TemplateTextLayout } from '../model/TemplateTextLayout';
 import { CapBlock, FridgeCard } from '../model/CardSchema';
 import { TemplateMark, TemplateScene, cardTemplateScene } from '../model/TemplateScene';
@@ -24,6 +24,7 @@ export struct TemplateSnapshot {
   aboutToAppear():void {
     this.digitsRegistered=prepareTemplateDigits(this.getUIContext());
     if(this.card.template?.id==='pet-timetable')preparePetCourseFont(this.getUIContext());
+    if(this.card.template?.id==='album-ink')prepareAlbumNewsFont(this.getUIContext());
     this.syncScene();
     this.playPetHop();
   }
@@ -64,6 +65,7 @@ export struct TemplateSnapshot {
   }
   private syncScene():void {
     if(this.card.template?.id==='pet-timetable')preparePetCourseFont(this.getUIContext());
+    if(this.card.template?.id==='album-ink')prepareAlbumNewsFont(this.getUIContext());
     this.textCache.clear();
     this.scene=cardTemplateScene(this.cardForScene(),this.tick);
   }
@@ -107,7 +109,7 @@ export struct TemplateSnapshot {
     this.textCache.set(m,result);return result;
   }
   private markKey(layer:number,idx:number,m:TemplateMark):string{
-    return String(layer)+'_'+String(idx)+'_'+m.kind+'_'+String(m.x)+'_'+String(m.y)+'_'+String(m.w)+'_'+String(m.h)+'_'+String(m.r)+'_'+String(m.clipX)+'_'+String(m.clipY)+'_'+String(m.clipW)+'_'+String(m.clipH)+'_'+String(m.start)+'_'+String(m.sweep)+'_'+String(m.stroke)+'_'+m.color+'_'+m.end+'_'+String(m.opacity)+'_'+String(m.angle)+'_'+m.text+'_'+m.src+'_'+String(this.scaleFactor);
+    return String(layer)+'_'+String(idx)+'_'+m.kind+'_'+String(m.x)+'_'+String(m.y)+'_'+String(m.w)+'_'+String(m.h)+'_'+String(m.r)+'_'+String(m.clipX)+'_'+String(m.clipY)+'_'+String(m.clipW)+'_'+String(m.clipH)+'_'+String(m.start)+'_'+String(m.sweep)+'_'+String(m.stroke)+'_'+m.color+'_'+m.end+'_'+String(m.opacity)+'_'+String(m.angle)+'_'+m.text+'_'+m.src+'_'+m.fit+'_'+String(this.scaleFactor);
   }
   @Builder
   mark(m:TemplateMark){
@@ -117,7 +119,10 @@ export struct TemplateSnapshot {
         .textAlign(m.align==='center'?TextAlign.Center:m.align==='right'?TextAlign.End:TextAlign.Start).width('100%').height(this.fitted(m).lineHeight*this.unit())},(value:string,index:number)=>String(index)+'_'+value+'_'+m.color+'_'+String(this.scaleFactor))}
         .width(m.w*this.unit()).height(m.h*this.unit()).clip(true).rotate({angle:m.angle}).position({x:this.x(m),y:this.y(m)})
     }else if(m.kind==='image'){
-      Image(sceneImage(m.src)).syncLoad(true).objectFit(m.fit==='contain'?ImageFit.Contain:ImageFit.Cover).width(m.w*this.unit()).height(m.h*this.unit()).position({x:this.x(m),y:this.y(m)})
+      Image(sceneImage(m.src)).syncLoad(true).objectFit(m.fit==='contain'?ImageFit.Contain:ImageFit.Cover)
+        .width(m.fit==='cover-host'?'100%':m.w*this.unit())
+        .height(m.fit==='cover-host'?'100%':m.h*this.unit())
+        .position(m.fit==='cover-host'?{x:0,y:0}:{x:this.x(m),y:this.y(m)})
         .translate({y:m.layer>0?this.petLift*m.h*this.unit():0})
         .scale({x:m.layer>0?2-this.petStretch:1,y:m.layer>0?this.petStretch:1})
         .rotate({angle:m.angle+(m.layer>0?this.petTilt:0)}).borderRadius(m.r*this.unit()).clip(m.r>0)
@@ -158,7 +163,7 @@ export struct TemplateSnapshot {
         }else{
           Stack({alignContent:Alignment.TopStart}){this.mark(m)}.width('100%').height('100%').opacity(m.opacity)
         }
-      },(m:TemplateMark,idx:number):string=>this.markKey(layer,idx,m));if(layer===0&&/(paper|ledger|slips|sleeve|receipt)/.test(this.card.template?.id??'')){Image($rawfile('template-paper.webp')).syncLoad(true).width('100%').height('100%').objectFit(ImageFit.Cover).opacity(.09)}},(layer:number):string=>String(layer)+'_'+String(this.scaleFactor))
+      },(m:TemplateMark,idx:number):string=>this.markKey(layer,idx,m));if(layer===0&&/(paper|ledger|slips|sleeve$|receipt)/.test(this.card.template?.id??'')){Image($rawfile('template-paper.webp')).syncLoad(true).width('100%').height('100%').objectFit(ImageFit.Cover).opacity(.09)}},(layer:number):string=>String(layer)+'_'+String(this.scaleFactor))
     }.width('100%').height('100%').clip(true).hitTestBehavior(HitTestMode.None)
   }
 }

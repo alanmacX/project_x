@@ -723,9 +723,10 @@ export class PetSoftware3D {
     pose.face = 'calm';
     pose.faceAmount = 0;
     const wide = viewportW / Math.max(1, viewportH) >= 1.5;
-    this.clockShotOverride = petClockSpaceShot(wide);
+    this.clockShotOverride = petClockSpaceShot(wide, state.world ?? 'room');
     try {
-      this.render(state, pose, viewportW, viewportH);
+      const full = this.render(state, pose, viewportW, viewportH);
+      full.release().catch(() => {});
       const roomOnly = new Uint32Array(this.roomPixels);
       const roomDepth = new Float32Array(this.roomDepth);
       // Backdrop: exact close-up 3D room/world without XiaoTie.

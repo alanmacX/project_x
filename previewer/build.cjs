@@ -28,6 +28,10 @@ materials.template_digits='data:font/ttf;base64,'+fs.readFileSync(path.resolve(r
 materials.pet_course_numbers='data:font/ttf;base64,'+fs.readFileSync(path.resolve(root,'../../resources/rawfile/pet-course-numbers.ttf')).toString('base64');
 materials.template_paper='data:image/webp;base64,'+fs.readFileSync(path.resolve(root,'../../resources/rawfile/template-paper.webp')).toString('base64');
 for(const name of fs.readdirSync(mediaRoot).filter(n=>/^(reading_|frame_).*\.png$/.test(n)).sort())materials[name.slice(0,-4)]='data:image/png;base64,'+fs.readFileSync(path.join(mediaRoot,name)).toString('base64');
+for(const state of ['sunny','cloudy','rain','snow']){
+ materials['fridge-weather:'+state]='data:image/webp;base64,'+fs.readFileSync(path.resolve(root,'../../resources/rawfile/pet-weather-'+state+'.webp')).toString('base64');
+}
+materials.album_newsreader='data:font/ttf;base64,'+fs.readFileSync(path.resolve(root,'../../resources/rawfile/album-newsreader.ttf')).toString('base64');
 const materialBundle='// Generated from the same offline app materials.\nglobalThis.FridgeMaterials='+JSON.stringify(materials)+';\n';
 const materialTarget=path.join(__dirname,'shared-materials.js');
 // Authoring metadata is an external release artifact, never an invented v1 package field.

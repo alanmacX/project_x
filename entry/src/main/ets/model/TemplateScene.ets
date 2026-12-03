@@ -1,3 +1,4 @@
+import { APPROVED_ALBUM_IDS, approvedAlbumColors, drawApprovedAlbum } from './ApprovedAlbumScene';
 import { petTimetableColors, petTimetableScene } from './PetTimetableScene';
 import { petPortraitTint } from './PetStagePalette';
 import { weatherPointAt } from './WeatherData';
@@ -8,13 +9,13 @@ import { validDay } from './HolidayCalendar';
 import { activeAlbum, albumLibrary } from './AlbumRotation';
 import { FridgeCard, CapBlock, CanvasElement } from './CardSchema';
 import { ADAPTIVE_ALBUM_IDS, isPetTemplate } from './CardTemplate';
-import { petBatteryFace, petCountdownPerformance, petWeatherPerformance, petPoseSource, petDuetOffset } from './PetTemplatePerformance';
+import { petBatteryFace, petCountdownPerformance, petPoseSource, petDuetOffset } from './PetTemplatePerformance';
 import { deriveAlbumScheme } from './AlbumAdaptiveColor';
 import { calendarCells, progressOf, daysLeftOf } from './CapabilityCalendar';
 import { clockOffset, clockCity, lunarReading } from './TimeCapabilities';
 import { agendaItems, timeText, semesterWeek, courseInstances } from './CapabilityData';
 import { weekLessons } from './TimetableLayout';
-import { TemplateMark, TemplateScene } from './TemplateSceneTypes';
+import { TemplateMark, TemplateScene, copyTemplateMark } from './TemplateSceneTypes';
 import { drawAppleWatchHands, drawNumeralsDuoPair, drawTactileTurntable } from './TemplateHorology';
 import { batteryLevel, batteryStatus, batteryTint, batteryRibbonPath, BATTERY_RING_START, BATTERY_RING_SWEEP } from './BatteryPresentation';
 import { petBatteryDial, petTemplatePortraitBox } from './TemplateActions';
@@ -36,8 +37,8 @@ export function ensureReadableInk(bg: string, ink: string): string {
     return cr >= 3.0 ? ink : templateContrastInk(bg);
 }
 
-export function templateColors(card: FridgeCard): string[] {
-    const base = presetTemplateColors(card).slice();
+export function templateColors(card: FridgeCard, tick: number = Date.now()): string[] {
+    const base = presetTemplateColors(card, tick).slice();
     const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
     const hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
     if (hasPaper) base[0] = card.paper;
@@ -46,9 +47,26 @@ export function templateColors(card: FridgeCard): string[] {
     return base;
 }
 
-function presetTemplateColors(card: FridgeCard): string[] {
+function weatherArtwork(condition: string): string {
+    if (condition.includes('雪')) return 'snow';
+    if (condition.includes('雨') || condition.includes('雷')) return 'rain';
+    return condition.includes('晴') ? 'sunny' : 'cloudy';
+}
+function presetTemplateColors(card: FridgeCard, tick: number): string[] {
     const id = card.template?.id ?? '', p = card.template?.palette ?? '';
     if (id === 'pet-timetable') return petTimetableColors(p);
+    if (APPROVED_ALBUM_IDS.includes(id)) return approvedAlbumColors(id, activeAlbum(card.capability ?? { k: 'album' }, tick));
+    if (id === 'pet-weather') {
+        if (p === 'cream') return ['#F2DCC3', '#382618', '#E3BC9A'];
+        if (p === 'cobalt') return ['#C9D9EE', '#203954', '#9DB4D7'];
+        if (p === 'ink') return ['#30394E', '#F4F4FB', '#20283E'];
+        const snapshot = card.capability?.weatherSnapshot;
+        const art = weatherArtwork(snapshot ? weatherPointAt(snapshot, tick).condition : '');
+        if (art === 'sunny') return ['#F5D49D', '#3B2B22', '#E9BD87'];
+        if (art === 'rain') return ['#BDCEDD', '#1A3041', '#A4BACF'];
+        if (art === 'snow') return ['#DCEAF4', '#223549', '#BFD5E5'];
+        return ['#E0E3EF', '#252C3C', '#C5CDE2'];
+    }
     const face = compositionDefinition(id) ?? compositionOwner(id);
     if (face) return compositionColors(face.id, p);
 
@@ -204,7 +222,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
     tick = Number.isFinite(tick)&&tick>0?tick:Date.now();
     if (card.template?.id === 'pet-timetable') return petTimetableScene(card,tick,card.w/Math.max(1,card.h)>=1.5);
     const composed=compositionScene(card,tick);if(composed)return composed;
-    const s = new TemplateScene(), colors = templateColors(card);
+    const s = new TemplateScene(), colors = templateColors(card, tick);
     s.background = colors[0];
     s.ink = colors[1];
     s.accent = colors[2];
@@ -237,6 +255,10 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
     /* ========================================================================
        Wave 1 · Wave 2 · Wave 3 · Wave 5 Curated High-Taste Templates (14)
        ======================================================================== */
+    if (APPROVED_ALBUM_IDS.includes(id)) {
+        drawApprovedAlbum(card, tick, s, wide);
+        return s;
+    }
     if (id === 'clock-flux') {
         s.height = wide ? 150 : 300;
         const tideRatio = Math.max(0.18, Math.min(0.82, 1 - dayP));
@@ -1163,19 +1185,51 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             }
         }
     }
+    else if (id === 'pet-weather') {
+        s.height = wide ? 150 : 300;
+        const snapshot = cap.weatherSnapshot;
+        const point = snapshot ? weatherPointAt(snapshot, tick) : null;
+        const artwork = weatherArtwork(point?.condition ?? '');
+        const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
+        if (personal.background !== 'smart') {
+            const wash = rect(0, 0, 300, s.height, s.background);
+            if (!hasPaper) wash.end = s.accent;
+            if (!hasPaper) {
+                const light = rect(0, 0, 300, s.height, '#FFFFFF54');
+                light.end = '#FFFFFF00'; light.radial = true; light.fx = .62; light.fy = .03;
+            }
+        }
+        const box = petTemplatePortraitBox(id, wide);
+        if (photo) {
+            const pet = image((wide ? petPoseSource(card.elements, 'cheer') : '') || photo.src,
+                box.x, box.y, box.size, box.size, 1);
+            if (pet) { pet.fit = 'contain'; pet.angle = wide ? 10 : -8; }
+        }
+        if (point) {
+            const icon = image('fridge-weather:' + artwork, wide ? 15 : 24, wide ? 55 : 17,
+                wide ? 36 : 44, wide ? 36 : 44, 2);
+            if (icon) icon.fit = 'contain';
+        }
+        const temp = point ? String(Math.round(point.celsius)).replace('-', '−') + '°' : '—';
+        const digit = text(temp, wide ? 57 : 24, wide ? 39 : 56, wide ? 68 : 92, s.ink,
+            wide ? 154 : 190, 'left', 650);
+        // Only the temperature changes depth. The weather icon stays above
+        // the portrait in both modes and outside the silhouette's read area.
+        digit.layer = personal.petForeground !== false ? 0 : 2;
+        if (wide || !point) {
+            const city = text(snapshot?.city || '设置城市', wide ? 18 : 23, wide ? 21 : 82,
+                wide ? 13 : 15, s.ink, wide ? 137 : 158, 'left', 650);
+            city.layer = 2;
+        }
+        if (wide && point?.condition) text(point.condition, 18, 116, 11, s.ink, 127, 'left', 550).layer = 2;
+        return s;
+    }
     else if (isPetTemplate(id)) {
         s.height = wide ? 150 : 300;
         const clock = id === 'pet-depth-clock';
-        const weatherMode = id === 'pet-weather';
-        const front = (clock || weatherMode) && personal.petForeground !== false;
-        const snapshot = weatherMode ? (cap.weatherSnapshot ?? null) : null;
-        const point = snapshot ? weatherPointAt(snapshot, tick) : null;
-        const weatherCond = point?.condition ?? '';
-        const weatherPerf = weatherMode
-            ? petWeatherPerformance(weatherCond, point ? point.celsius : NaN, hour, !!snapshot)
-            : undefined;
-        const performance = weatherMode ? weatherPerf : (clock ? undefined : petCountdownPerformance(left));
-        const offset = (!weatherMode && performance) ? petDuetOffset(id, wide, performance.readout) : 0;
+        const front = clock && personal.petForeground !== false;
+        const performance = clock ? undefined : petCountdownPerformance(left);
+        const offset = performance ? petDuetOffset(id, wide, performance.readout) : 0;
         const box = petTemplatePortraitBox(id, wide, offset), px = box.x, py = box.y, size = box.size;
         let hasMatchedSpace = false;
         if (clock) {
@@ -1189,50 +1243,35 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             hasMatchedSpace = !!roomBg && !!roomFg;
             if (roomBg) {
                 const bgImg = image(roomBg.src, 0, 0, 300, s.height, 0);
-                if (bgImg) bgImg.fit = 'cover';
-                // Soft readability veil over the upper clock area so numerals stay crisp in any lighting.
-                const veil = rect(0, 0, 300, wide ? 150 : 188, '#0E11166C', 0);
-                veil.end = '#0E111600';
-                veil.layer = 0;
+                if (bgImg) bgImg.fit = 'cover-host';
             }
             const customInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? card.ink : '';
             const clockColor = hasRoom ? (customInk || '#FFFFFF') : s.ink;
-            const dateLabel = text(month + '月' + day + '日 · ' + shortWeek, 22, wide ? 117 : 20, wide ? 13 : 15, clockColor,
-                wide ? 119 : 256, wide ? 'left' : 'center', 600);
+            const dateLabel = text(month + '月' + day + '日 · ' + shortWeek,
+                hasRoom ? (wide ? 22 : 22) : 22, hasRoom ? 20 : (wide ? 117 : 20),
+                wide ? 13 : 15, clockColor, hasRoom ? (wide ? 136 : 256) : (wide ? 123 : 222),
+                hasRoom && !wide ? 'center' : 'left', 600);
+            const clockDigits = text(hh + ':' + mm, hasRoom ? (wide ? 18 : 18) : (wide ? 20 : 14),
+                hasRoom ? (wide ? 44 : 42) : (wide ? 13 : 43),
+                hasRoom ? (wide ? 60 : 84) : (wide ? 78 : 99), clockColor,
+                hasRoom ? (wide ? 185 : 264) : (wide ? 255 : 272),
+                hasRoom && !wide ? 'center' : 'left', hasRoom ? 700 : 800);
+            if (!hasRoom) clockDigits.font = 'digits';
             if (hasRoom) {
-                dateLabel.shadowBlur = 10;
-                dateLabel.shadowY = 2;
-                dateLabel.shadowColor = '#00000080';
+                // Keep contrast on the glyphs with a soft ambient shadow; never mask the environment.
+                const shadow = templateContrastInk(clockColor) === '#FFFFFF' ? '#FFFFFF88' : '#00000066';
+                clockDigits.shadowBlur = 10; clockDigits.shadowY = 2; clockDigits.shadowColor = shadow;
+                dateLabel.shadowBlur = 5; dateLabel.shadowY = 1; dateLabel.shadowColor = shadow;
             }
-            // Let the silhouette cross the lower edge of the numerals; keep the date and the upper glyphs clear.
-            const clockDigits = text(hh + ':' + mm, wide ? 20 : 14, wide ? 13 : 43, wide ? 78 : 99, clockColor,
-                wide ? 255 : 272, wide ? 'left' : 'center', 800);
-            clockDigits.font = 'digits';
-            if (hasRoom) {
-                clockDigits.shadowBlur = 18;
-                clockDigits.shadowY = 4;
-                clockDigits.shadowColor = '#00000078';
+            if (!front) {
+                clockDigits.layer = 2;
+                if (hasRoom) dateLabel.layer = 2;
             }
-            if (!front) clockDigits.layer = 2;
             if (roomFg) {
-                const fgImg = image(roomFg.src, 0, 0, 300, s.height, front ? 3 : 1);
-                if (fgImg) fgImg.fit = 'cover';
-            }
-        }
-        if (weatherMode && weatherPerf) {
-            const cityLabel = snapshot?.city ? snapshot.city + (weatherCond ? ' · ' + weatherCond : '') : '点此设置城市';
-            if (wide) {
-                const deg = text(weatherPerf.readout, 16, 14, 94, s.ink, 174, 'left', 800);
-                deg.font = 'digits';
-                deg.h = 98;
-                if (!front) deg.layer = 2;
-                text(cityLabel, 20, 118, 14, s.ink, 136, 'left', 620).opacity = .84;
-            } else {
-                text(cityLabel, 20, 18, 15, s.ink, 260, 'center', 650).opacity = .86;
-                const deg = text(weatherPerf.readout, 16, 38, 118, s.ink, 268, 'center', 800);
-                deg.font = 'digits';
-                deg.h = 128;
-                if (!front) deg.layer = 2;
+                // Draw XiaoTie cleanly in front of the lower clock strokes (layer 1 > layer 0)
+                // without any hard rectangular clip line across the digits.
+                const fgImg = image(roomFg.src, 0, 0, 300, s.height, 1);
+                if (fgImg) fgImg.fit = 'cover-host';
             }
         }
         if (hasMatchedSpace) {
@@ -1255,7 +1294,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             rect(px + size * .565, py + size * .53, size * .055, size * .10, eyes, size * .025);
         }
 
-        if (!weatherMode && performance) {
+        if (performance) {
             const x = Math.max(9, (wide ? 131 : 132) + offset);
             const width = Math.min(152, 289 - x);
             const align = 'left';

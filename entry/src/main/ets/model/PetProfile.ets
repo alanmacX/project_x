@@ -277,6 +277,15 @@ export function petAppearanceKey(profile: PetProfile): string {
   return [profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear].join(':');
 }
 
+export function petClockRoomKey(profile: PetProfile, darkMode: boolean): string {
+  const dark = profile.roomLighting === 'night' || (profile.roomLighting === 'system' && darkMode);
+  const lamp = profile.lampConfigured ? profile.lampOn : dark;
+  return [petAppearanceKey(profile).replace(/:/g, '_'), profile.world, dark ? 'n' : 'd',
+    profile.lampVisible ? (lamp ? 'l1' : 'l0') : 'lx', profile.plantVisible ? 'p1' : 'p0',
+    profile.vinylVisible ? 'v1' : 'v0', profile.roomDetailsVisible ? 'r1' : 'r0',
+    String(profile.beachDecor), String(profile.beachPlay), String(profile.glasshouseDecor)].join('_');
+}
+
 export async function loadPetProfile(prefs: LibraryPreferences): Promise<PetProfile> {
   const raw = await prefs.get(PET_STORAGE_KEY, '') as string;
   if (!raw) return normalizePetProfile(null);

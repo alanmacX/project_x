@@ -1,3 +1,5 @@
+import { sampleAlbumEdges } from './AlbumEdges';
+import { imageColorRaster } from './BackgroundInputs';
 import { importAlbumCover } from './AlbumWorker';
 import { albumLibrary } from './AlbumRotation';
 import { CanvasElement, CapBlock, ElementBox } from './CardSchema';
@@ -10,6 +12,7 @@ import { extractSubject } from './SubjectShape';
 export class MaterialAsset {
   id:string=''; name:string=''; original:string=''; subject:string=''; aspect:number=1;
   photoSource:boolean=true;
+  albumEdges:string[]=[];
   albumCover:string=''; albumBackground:string=''; albumTitle:string=''; albumArtist:string=''; albumTint:string='';
   crop:ElementBox=new ElementBox(); category:string='照片'; tones:string[]=[];
 }
@@ -90,11 +93,11 @@ export class MaterialAssets {
       if(!album.cover)continue;
       let item=this.match(album.cover);
       if(!item){item=new MaterialAsset();item.id='album_'+Date.now()+'_'+this.items.length;item.original=album.cover;item.photoSource=false;item.aspect=1;item.crop.w=1;item.crop.h=1;this.items.push(item);}
-      const name=item.name||album.title||'专辑封面',tint=album.tint||item.albumTint;
+      const name=item.name||album.title||'专辑封面',tint=album.tint||item.albumTint,edges=album.edges?.length?album.edges:(item.albumEdges??[]);
       if(item.category==='专辑'&&item.name===name&&item.albumCover===album.cover&&item.albumBackground===album.background&&
-        item.albumTitle===album.title&&item.albumArtist===album.artist&&item.albumTint===tint)continue;
+        item.albumTitle===album.title&&item.albumArtist===album.artist&&item.albumTint===tint&&(item.albumEdges??[]).join()===edges.join())continue;
       item.category='专辑';item.name=name;item.albumCover=album.cover;item.albumBackground=album.background;
-      item.albumTitle=album.title;item.albumArtist=album.artist;item.albumTint=tint;changed=true;
+      item.albumTitle=album.title;item.albumArtist=album.artist;item.albumTint=tint;item.albumEdges=edges.slice();changed=true;
     }
     if(changed&&persistNow)this.save();
     return changed;
@@ -111,7 +114,13 @@ export class MaterialAssets {
   async prepareAlbum(item:MaterialAsset):Promise<void>{
     if(!item.albumCover||!item.albumBackground){
       const cap=JSON.parse(await taskpool.execute(new taskpool.Task(prepareMaterialAlbum,item.original,this.context!.filesDir)) as string) as CapBlock;
-      item.albumCover=cap.albumCover??'';item.albumBackground=cap.albumBackground??'';item.albumTint=cap.readingTint??'';
+      item.albumCover=cap.albumCover??'';item.albumBackground=cap.albumBackground??'';item.albumTint=cap.readingTint??'';item.albumEdges=cap.albumEdges??[];
+    }
+    if(!item.albumEdges?.length && item.albumCover.startsWith('file://')){
+      try{
+        const raster=await imageColorRaster(item.albumCover);
+        item.albumEdges=sampleAlbumEdges(raster.rgba,raster.width,raster.height);
+      }catch(_){/* legacy material keeps its existing cover-derived wash */}
     }
     await this.categorizeAlbum(item);
   }

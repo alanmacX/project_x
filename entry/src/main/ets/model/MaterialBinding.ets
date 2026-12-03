@@ -20,13 +20,13 @@ export function bindMaterialPhoto(card:FridgeCard,item:MaterialAsset,subject:boo
   if(card.template){card.template.photoMode=card.template.photoMode==='subject'&&item.subject?'subject':'photo';card.template.photoFraming=card.template.photoMode==='photo'?'cover':'fit';card.template.zoom=1;card.template.offsetX=0;card.template.offsetY=0;card.template.depth=!!item.subject;}
 }
 export function materialAlbumCover(item:MaterialAsset):AlbumCover{
-  return {id:item.id,cover:item.albumCover||item.original,background:item.albumBackground||'',title:item.albumTitle||'',artist:item.albumArtist||'',tint:item.albumTint||undefined};
+  return {id:item.id,cover:item.albumCover||item.original,background:item.albumBackground||'',title:item.albumTitle||'',artist:item.albumArtist||'',tint:item.albumTint||undefined,edges:item.albumEdges};
 }
 export function bindMaterialAlbum(card:FridgeCard,index:number,item:MaterialAsset):boolean{
   const old=cardCapabilities(card)[index];if(old?.k!=='album')return false;
   const album=materialAlbumCover(item),items=albumLibrary(old),found=items.findIndex((a:AlbumCover):boolean=>a.id===album.id||a.cover===album.cover);
   if(found<0&&items.length>=12)return false;
-  if(found>=0){album.id=items[found].id;album.title=items[found].title;album.artist=items[found].artist;if(!album.tint)album.tint=items[found].tint;items[found]=album;}else items.push(album);
+  if(found>=0){album.id=items[found].id;album.title=items[found].title;album.artist=items[found].artist;if(!album.tint)album.tint=items[found].tint;if(!album.edges?.length)album.edges=items[found].edges;items[found]=album;}else items.push(album);
   const next=selectAlbum(old,album);next.albumItems=items;next.albumSource='local';
   return replaceCardCapability(card,old,next);
 }

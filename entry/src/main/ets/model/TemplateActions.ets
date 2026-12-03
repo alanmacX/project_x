@@ -27,7 +27,7 @@ export function petTemplatePortraitBox(id: string, wide: boolean, offset: number
   if (id === 'pet-depth-clock') {
     box.x = wide ? 150 : 48; box.y = wide ? 53 : 86; box.size = wide ? 96 : 204;
   } else if (id === 'pet-weather') {
-    box.x = wide ? 144 : 54; box.y = wide ? 2 : 104; box.size = wide ? 148 : 192;
+    box.x = wide ? 141 : 47; box.y = wide ? 5 : 82; box.size = wide ? 144 : 211;
   } else {
     box.x = wide ? 14 : 14; box.y = wide ? 9 : 66; box.size = wide ? 141 : 153;
   }
@@ -86,8 +86,10 @@ export function petTemplateActionZone(card: FridgeCard, tick: number = Date.now(
   const unit=Math.min(card.w/300,card.h/sceneH);
   const x=(card.w-300*unit)/2+box.x*unit,y=(card.h-sceneH*unit)/2+box.y*unit;
   // The top of the portrait box includes transparent pixels and clock digits.
-  return {key:card.id+'_pet_hop',operation:'petTemplateHop',xPct:(x+box.size*unit*.08)/card.w*100,
-    yPct:(y+box.size*unit*.26)/card.h*100,wPct:box.size*unit*.84/card.w*100,hPct:box.size*unit*.70/card.h*100,label:'逗小贴跳一下'};
+  const left = Math.max(0, x + box.size * unit * .08), right = Math.min(card.w, x + box.size * unit * .92);
+  const top = Math.max(0, y + box.size * unit * .26), bottom = Math.min(card.h, y + box.size * unit * .96);
+  return {key:card.id+'_pet_hop',operation:'petTemplateHop',xPct:left/card.w*100,
+    yPct:top/card.h*100,wPct:(right-left)/card.w*100,hPct:(bottom-top)/card.h*100,label:'逗小贴跳一下'};
 }
 
 export function civilDateKey(ms: number): string {

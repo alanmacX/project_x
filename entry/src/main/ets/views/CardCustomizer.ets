@@ -1,7 +1,7 @@
 import { PET_COURSE_PALETTE_NAMES } from '../model/PetTimetableScene';
 import { TemplateEditorSchema, templateEditorSchema } from '../model/TemplateEditorSchema';
 import { PetAppearanceArtwork, followsPetSpace, replacePetArtwork } from '../model/PetAppearanceProjection';
-import { PetClockSpaceFiles } from '../model/PetThumbnailCache';
+import { isPetClockRoomElement, PetClockSpaceFiles, setPetClockRoomAssets } from '../model/PetAppearanceProjection';
 import { isPetTemplate } from '../model/CardTemplate';
 import { SecondaryMenu } from './SecondaryMenu';
 import { HdsNavigation, HdsNavigationTitleMode, IconStyleMode, TextStyleMode } from '@kit.UIDesignKit';
@@ -126,6 +126,8 @@ export struct CardCustomizer {
     this.entranceChrome = this.entranceRunning ? 0 : 1;
     this.entranceVisible = !this.entranceRunning;
     this.initialize();
+    if (this.face.template?.id === 'pet-depth-clock' && this.face.template.petBackdrop === 'space' &&
+      !this.face.elements.some(isPetClockRoomElement)) this.togglePetBackdrop(true);
     this.minutePulse.start();
   }
 
@@ -426,7 +428,11 @@ export struct CardCustomizer {
     if (!this.face.template) {
       return this.contentAvailable() ? ['shape', 'color', 'content'] : ['shape', 'color'];
     }
-    return this.contentAvailable() ? ['content', 'color'] : ['color'];
+    const schema = this.editorSchema();
+    const hasColor = schema.supportsPalette || schema.supportsPaper || schema.supportsInk || schema.supportsFilmTone;
+    const kinds: string[] = this.contentAvailable() ? ['content'] : [];
+    if (hasColor || !kinds.length) kinds.push('color');
+    return kinds;
   }
 
   private editorTabLabels(): string[] {
@@ -434,7 +440,7 @@ export struct CardCustomizer {
       return this.contentAvailable() ? ['外形', '材质', '内容'] : ['外形', '材质'];
     }
     const colorLabel = this.photoTemplate() ? '色调' : '色彩';
-    return this.contentAvailable() ? [this.contentTabLabel(), colorLabel] : [colorLabel];
+    return this.editorTabKinds().map((kind: string): string => kind === 'content' ? this.contentTabLabel() : colorLabel);
   }
 
   private activeTabKind(): string {
@@ -454,7 +460,7 @@ export struct CardCustomizer {
     if (this.busy || !this.face.template || this.face.template.id !== 'pet-depth-clock') return;
     if (!useSpace) {
       this.face.template.petBackdrop = undefined;
-      this.face.elements = this.face.elements.filter((e: CanvasElement): boolean => e.text !== 'pet-room-backdrop' && e.text !== 'pet-room-foreground');
+      this.face.elements = this.face.elements.filter((e: CanvasElement): boolean => !isPetClockRoomElement(e));
       this.publishFace();
       return;
     }
@@ -466,23 +472,7 @@ export struct CardCustomizer {
       if (!this.alive || owner !== this.face.id || this.face.template?.id !== 'pet-depth-clock') return;
       if (!files.backdrop || !files.foreground) { this.toast('暂时无法生成小贴空间场景'); return; }
       this.face.template.petBackdrop = 'space';
-      const rest = this.face.elements.filter((e: CanvasElement): boolean => e.text !== 'pet-room-backdrop' && e.text !== 'pet-room-foreground');
-      const bg = new CanvasElement();
-      bg.id = 'pet-room-bg-' + Date.now();
-      bg.kind = 'image';
-      bg.text = 'pet-room-backdrop';
-      bg.src = files.backdrop;
-      bg.w = 1;
-      bg.h = 1;
-      const fg = new CanvasElement();
-      fg.id = 'pet-room-fg-' + Date.now();
-      fg.kind = 'image';
-      fg.text = 'pet-room-foreground';
-      fg.src = files.foreground;
-      fg.w = 1;
-      fg.h = 1;
-      rest.push(bg, fg);
-      this.face.elements = rest;
+      setPetClockRoomAssets(this.face, files);
       this.publishFace();
     } catch (_) {
       if (this.alive) this.toast('暂时无法生成小贴空间场景');
@@ -569,7 +559,8 @@ export struct CardCustomizer {
           background: item.albumBackground || item.albumCover || item.original,
           title: item.albumTitle || '',
           artist: item.albumArtist || '',
-          tint: item.albumTint || ''
+          tint: item.albumTint || '',
+          edges: item.albumEdges
         });
       }
       this.assets = this.library.items.slice();
@@ -1733,7 +1724,7 @@ export struct CardCustomizer {
             }
           })
           SettingsSegmented({
-            labels: ['纯色底', '小贴空间'],
+            labels: ['纯色底', '跟随小贴空间'],
             selectedIndex: this.face.template.petBackdrop === 'space' ? 1 : 0,
             appDark: this.appDark,
             onSelect: (index: number) => {
@@ -1981,7 +1972,7 @@ export struct CardCustomizer {
         /* 4c. Clean Segmented Depth + Weather Settings for pet-weather */
         Column({ space: 10 }) {
           SettingsSegmented({
-            labels: ['穿插景深', '温度在前'],
+            labels: ['小贴在前', '温度在前'],
             selectedIndex: this.face.template.petForeground !== false ? 0 : 1,
             appDark: this.appDark,
             onSelect: (index: number) => {

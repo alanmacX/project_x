@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const ts=require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript');
 const source=fs.readFileSync('entry/src/main/ets/pages/Index.ets','utf8');
 const method=source.slice(source.indexOf('  private renderPetCard('),source.indexOf('  private render(): void {'));
-const context={exports:{},depthRenderCards:cards=>cards,cardRenderSnapshot:c=>c.view,projectPetCard:c=>c,followsPetSpace:()=>false};
+const context={exports:{},depthRenderCards:cards=>cards,cardRenderSnapshot:c=>c.view,projectPetCard:c=>c,followsPetSpace:()=>false,followsPetClockRoom:()=>false};
 vm.runInNewContext(ts.transpileModule('class Fixture{depthSceneIds=[];depthSceneMap={};cards=[];cardMap={};cardIds=[];store={state:{cards:[]}};timedScene=null;petBoardProjection=new WeakMap();'+method+'}exports.Fixture=Fixture;',{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText,context);
 const f=new context.exports.Fixture();f.store.state.cards=Array.from({length:20},(_,i)=>({view:{id:String(i),w:100}}));f.renderBoard();
 const cards=f.cards,map=f.cardMap,ids=f.cardIds,unchanged=cards[4];f.store.state.cards[7].view={id:'7',w:120};f.renderBoard();

@@ -112,6 +112,7 @@ exports.offsetTemplatePath = offsetTemplatePath;
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.cardTemplateScene = exports.templatePhoto = exports.templateContrastInk = exports.templateColors = exports.ensureReadableInk = exports.TemplateScene = exports.TemplateMark = void 0;
+const ApprovedAlbumScene_1 = require("./ApprovedAlbumScene");
 const PetTimetableScene_1 = require("./PetTimetableScene");
 const PetStagePalette_1 = require("./PetStagePalette");
 const WeatherData_1 = require("./WeatherData");
@@ -150,8 +151,8 @@ function ensureReadableInk(bg, ink) {
     return cr >= 3.0 ? ink : templateContrastInk(bg);
 }
 exports.ensureReadableInk = ensureReadableInk;
-function templateColors(card) {
-    const base = presetTemplateColors(card).slice();
+function templateColors(card, tick = Date.now()) {
+    const base = presetTemplateColors(card, tick).slice();
     const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
     const hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
     if (hasPaper)
@@ -163,10 +164,36 @@ function templateColors(card) {
     return base;
 }
 exports.templateColors = templateColors;
-function presetTemplateColors(card) {
+function weatherArtwork(condition) {
+    if (condition.includes('雪'))
+        return 'snow';
+    if (condition.includes('雨') || condition.includes('雷'))
+        return 'rain';
+    return condition.includes('晴') ? 'sunny' : 'cloudy';
+}
+function presetTemplateColors(card, tick) {
     const id = card.template?.id ?? '', p = card.template?.palette ?? '';
     if (id === 'pet-timetable')
         return (0, PetTimetableScene_1.petTimetableColors)(p);
+    if (ApprovedAlbumScene_1.APPROVED_ALBUM_IDS.includes(id))
+        return (0, ApprovedAlbumScene_1.approvedAlbumColors)(id, (0, AlbumRotation_1.activeAlbum)(card.capability ?? { k: 'album' }, tick));
+    if (id === 'pet-weather') {
+        if (p === 'cream')
+            return ['#F2DCC3', '#382618', '#E3BC9A'];
+        if (p === 'cobalt')
+            return ['#C9D9EE', '#203954', '#9DB4D7'];
+        if (p === 'ink')
+            return ['#30394E', '#F4F4FB', '#20283E'];
+        const snapshot = card.capability?.weatherSnapshot;
+        const art = weatherArtwork(snapshot ? (0, WeatherData_1.weatherPointAt)(snapshot, tick).condition : '');
+        if (art === 'sunny')
+            return ['#F5D49D', '#3B2B22', '#E9BD87'];
+        if (art === 'rain')
+            return ['#BDCEDD', '#1A3041', '#A4BACF'];
+        if (art === 'snow')
+            return ['#DCEAF4', '#223549', '#BFD5E5'];
+        return ['#E0E3EF', '#252C3C', '#C5CDE2'];
+    }
     const face = (0, CompositionCatalog_1.compositionDefinition)(id) ?? (0, CompositionCatalog_1.compositionOwner)(id);
     if (face)
         return (0, CompositionCatalog_1.compositionColors)(face.id, p);
@@ -361,7 +388,7 @@ function cardTemplateScene(card, tick) {
     const composed = (0, CompositionScene_1.compositionScene)(card, tick);
     if (composed)
         return composed;
-    const s = new TemplateSceneTypes_1.TemplateScene(), colors = templateColors(card);
+    const s = new TemplateSceneTypes_1.TemplateScene(), colors = templateColors(card, tick);
     s.background = colors[0];
     s.ink = colors[1];
     s.accent = colors[2];
@@ -410,6 +437,10 @@ function cardTemplateScene(card, tick) {
     /* ========================================================================
        Wave 1 · Wave 2 · Wave 3 · Wave 5 Curated High-Taste Templates (14)
        ======================================================================== */
+    if (ApprovedAlbumScene_1.APPROVED_ALBUM_IDS.includes(id)) {
+        (0, ApprovedAlbumScene_1.drawApprovedAlbum)(card, tick, s, wide);
+        return s;
+    }
     if (id === 'clock-flux') {
         s.height = wide ? 150 : 300;
         const tideRatio = Math.max(0.18, Math.min(0.82, 1 - dayP));
@@ -1558,19 +1589,56 @@ function cardTemplateScene(card, tick) {
             }
         }
     }
+    else if (id === 'pet-weather') {
+        s.height = wide ? 150 : 300;
+        const snapshot = cap.weatherSnapshot;
+        const point = snapshot ? (0, WeatherData_1.weatherPointAt)(snapshot, tick) : null;
+        const artwork = weatherArtwork(point?.condition ?? '');
+        const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
+        if (personal.background !== 'smart') {
+            const wash = rect(0, 0, 300, s.height, s.background);
+            if (!hasPaper)
+                wash.end = s.accent;
+            if (!hasPaper) {
+                const light = rect(0, 0, 300, s.height, '#FFFFFF54');
+                light.end = '#FFFFFF00';
+                light.radial = true;
+                light.fx = .62;
+                light.fy = .03;
+            }
+        }
+        const box = (0, TemplateActions_1.petTemplatePortraitBox)(id, wide);
+        if (photo) {
+            const pet = image((wide ? (0, PetTemplatePerformance_1.petPoseSource)(card.elements, 'cheer') : '') || photo.src, box.x, box.y, box.size, box.size, 1);
+            if (pet) {
+                pet.fit = 'contain';
+                pet.angle = wide ? 10 : -8;
+            }
+        }
+        if (point) {
+            const icon = image('fridge-weather:' + artwork, wide ? 15 : 24, wide ? 55 : 17, wide ? 36 : 44, wide ? 36 : 44, 2);
+            if (icon)
+                icon.fit = 'contain';
+        }
+        const temp = point ? String(Math.round(point.celsius)).replace('-', '−') + '°' : '—';
+        const digit = text(temp, wide ? 57 : 24, wide ? 39 : 56, wide ? 68 : 92, s.ink, wide ? 154 : 190, 'left', 650);
+        // Only the temperature changes depth. The weather icon stays above
+        // the portrait in both modes and outside the silhouette's read area.
+        digit.layer = personal.petForeground !== false ? 0 : 2;
+        if (wide || !point) {
+            const city = text(snapshot?.city || '设置城市', wide ? 18 : 23, wide ? 21 : 82, wide ? 13 : 15, s.ink, wide ? 137 : 158, 'left', 650);
+            city.layer = 2;
+        }
+        if (wide && point?.condition)
+            text(point.condition, 18, 116, 11, s.ink, 127, 'left', 550).layer = 2;
+        return s;
+    }
     else if ((0, CardTemplate_1.isPetTemplate)(id)) {
         s.height = wide ? 150 : 300;
         const clock = id === 'pet-depth-clock';
-        const weatherMode = id === 'pet-weather';
-        const front = (clock || weatherMode) && personal.petForeground !== false;
-        const snapshot = weatherMode ? (cap.weatherSnapshot ?? null) : null;
-        const point = snapshot ? (0, WeatherData_1.weatherPointAt)(snapshot, tick) : null;
-        const weatherCond = point?.condition ?? '';
-        const weatherPerf = weatherMode
-            ? (0, PetTemplatePerformance_1.petWeatherPerformance)(weatherCond, point ? point.celsius : NaN, hour, !!snapshot)
-            : undefined;
-        const performance = weatherMode ? weatherPerf : (clock ? undefined : (0, PetTemplatePerformance_1.petCountdownPerformance)(left));
-        const offset = (!weatherMode && performance) ? (0, PetTemplatePerformance_1.petDuetOffset)(id, wide, performance.readout) : 0;
+        const front = clock && personal.petForeground !== false;
+        const performance = clock ? undefined : (0, PetTemplatePerformance_1.petCountdownPerformance)(left);
+        const offset = performance ? (0, PetTemplatePerformance_1.petDuetOffset)(id, wide, performance.readout) : 0;
         const box = (0, TemplateActions_1.petTemplatePortraitBox)(id, wide, offset), px = box.x, py = box.y, size = box.size;
         let hasMatchedSpace = false;
         if (clock) {
@@ -1585,53 +1653,35 @@ function cardTemplateScene(card, tick) {
             if (roomBg) {
                 const bgImg = image(roomBg.src, 0, 0, 300, s.height, 0);
                 if (bgImg)
-                    bgImg.fit = 'cover';
-                // Soft readability veil over the upper clock area so numerals stay crisp in any lighting.
-                const veil = rect(0, 0, 300, wide ? 150 : 188, '#0E11166C', 0);
-                veil.end = '#0E111600';
-                veil.layer = 0;
+                    bgImg.fit = 'cover-host';
             }
             const customInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? card.ink : '';
             const clockColor = hasRoom ? (customInk || '#FFFFFF') : s.ink;
-            const dateLabel = text(month + '月' + day + '日 · ' + shortWeek, 22, wide ? 117 : 20, wide ? 13 : 15, clockColor, wide ? 119 : 256, wide ? 'left' : 'center', 600);
+            const dateLabel = text(month + '月' + day + '日 · ' + shortWeek, hasRoom ? (wide ? 22 : 22) : 22, hasRoom ? 20 : (wide ? 117 : 20), wide ? 13 : 15, clockColor, hasRoom ? (wide ? 136 : 256) : (wide ? 123 : 222), hasRoom && !wide ? 'center' : 'left', 600);
+            const clockDigits = text(hh + ':' + mm, hasRoom ? (wide ? 18 : 18) : (wide ? 20 : 14), hasRoom ? (wide ? 44 : 42) : (wide ? 13 : 43), hasRoom ? (wide ? 60 : 84) : (wide ? 78 : 99), clockColor, hasRoom ? (wide ? 185 : 264) : (wide ? 255 : 272), hasRoom && !wide ? 'center' : 'left', hasRoom ? 700 : 800);
+            if (!hasRoom)
+                clockDigits.font = 'digits';
             if (hasRoom) {
-                dateLabel.shadowBlur = 10;
-                dateLabel.shadowY = 2;
-                dateLabel.shadowColor = '#00000080';
+                // Keep contrast on the glyphs with a soft ambient shadow; never mask the environment.
+                const shadow = templateContrastInk(clockColor) === '#FFFFFF' ? '#FFFFFF88' : '#00000066';
+                clockDigits.shadowBlur = 10;
+                clockDigits.shadowY = 2;
+                clockDigits.shadowColor = shadow;
+                dateLabel.shadowBlur = 5;
+                dateLabel.shadowY = 1;
+                dateLabel.shadowColor = shadow;
             }
-            // Let the silhouette cross the lower edge of the numerals; keep the date and the upper glyphs clear.
-            const clockDigits = text(hh + ':' + mm, wide ? 20 : 14, wide ? 13 : 43, wide ? 78 : 99, clockColor, wide ? 255 : 272, wide ? 'left' : 'center', 800);
-            clockDigits.font = 'digits';
-            if (hasRoom) {
-                clockDigits.shadowBlur = 18;
-                clockDigits.shadowY = 4;
-                clockDigits.shadowColor = '#00000078';
-            }
-            if (!front)
+            if (!front) {
                 clockDigits.layer = 2;
+                if (hasRoom)
+                    dateLabel.layer = 2;
+            }
             if (roomFg) {
-                const fgImg = image(roomFg.src, 0, 0, 300, s.height, front ? 3 : 1);
+                // Draw XiaoTie cleanly in front of the lower clock strokes (layer 1 > layer 0)
+                // without any hard rectangular clip line across the digits.
+                const fgImg = image(roomFg.src, 0, 0, 300, s.height, 1);
                 if (fgImg)
-                    fgImg.fit = 'cover';
-            }
-        }
-        if (weatherMode && weatherPerf) {
-            const cityLabel = snapshot?.city ? snapshot.city + (weatherCond ? ' · ' + weatherCond : '') : '点此设置城市';
-            if (wide) {
-                const deg = text(weatherPerf.readout, 16, 14, 94, s.ink, 174, 'left', 800);
-                deg.font = 'digits';
-                deg.h = 98;
-                if (!front)
-                    deg.layer = 2;
-                text(cityLabel, 20, 118, 14, s.ink, 136, 'left', 620).opacity = .84;
-            }
-            else {
-                text(cityLabel, 20, 18, 15, s.ink, 260, 'center', 650).opacity = .86;
-                const deg = text(weatherPerf.readout, 16, 38, 118, s.ink, 268, 'center', 800);
-                deg.font = 'digits';
-                deg.h = 128;
-                if (!front)
-                    deg.layer = 2;
+                    fgImg.fit = 'cover-host';
             }
         }
         if (hasMatchedSpace) {
@@ -1655,7 +1705,7 @@ function cardTemplateScene(card, tick) {
             rect(px + size * .38, py + size * .53, size * .055, size * .10, eyes, size * .025);
             rect(px + size * .565, py + size * .53, size * .055, size * .10, eyes, size * .025);
         }
-        if (!weatherMode && performance) {
+        if (performance) {
             const x = Math.max(9, (wide ? 131 : 132) + offset);
             const width = Math.min(152, 289 - x);
             const align = 'left';
@@ -1700,217 +1750,770 @@ function cardTemplateScene(card, tick) {
 exports.cardTemplateScene = cardTemplateScene;
 
 },
+"ApprovedAlbumScene":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.drawApprovedAlbum = exports.approvedAlbumColors = exports.APPROVED_ALBUM_IDS = void 0;
+const AlbumRotation_1 = require("./AlbumRotation");
+const AlbumAdaptiveColor_1 = require("./AlbumAdaptiveColor");
+const AlbumEdges_1 = require("./AlbumEdges");
+const TemplateSceneTypes_1 = require("./TemplateSceneTypes");
+exports.APPROVED_ALBUM_IDS = ['album-sleeve-stage', 'album-ink'];
+function approvedAlbumColors(id, album) {
+    const scheme = (0, AlbumAdaptiveColor_1.deriveAlbumScheme)(album.tint || '#527478');
+    if (id === 'album-ink')
+        return [scheme.lightSurface, scheme.lightInk, scheme.posterBg];
+    return [scheme.darkSurface, scheme.darkInk, scheme.lightSurface];
+}
+exports.approvedAlbumColors = approvedAlbumColors;
+function drawApprovedAlbum(card, tick, s, wide) {
+    const id = card.template?.id ?? '';
+    const album = (0, AlbumRotation_1.activeAlbum)(card.capability ?? { k: 'album' }, tick);
+    s.height = wide ? 150 : 300;
+    const add = (kind, x, y, w, h, color) => {
+        const m = new TemplateSceneTypes_1.TemplateMark();
+        m.kind = kind;
+        m.x = x;
+        m.y = y;
+        m.w = w;
+        m.h = h;
+        m.color = color;
+        s.marks.push(m);
+        return m;
+    };
+    const art = (x, y, size, angle) => {
+        if (!album.cover)
+            return;
+        const mark = add('image', x, y, size, size, s.ink);
+        mark.src = album.cover;
+        mark.layer = 1;
+        mark.fit = 'contain';
+        mark.angle = angle;
+    };
+    const label = (value, x, y, w, h, size, lines, font, weight) => {
+        if (!value)
+            return;
+        const m = add('text', x, y, w, h, s.ink);
+        m.text = value;
+        m.size = size;
+        m.lines = lines;
+        m.font = font;
+        m.weight = weight;
+    };
+    const title = album.title.trim(), artist = album.artist.trim();
+    const artOnly = !!album.cover && !title && !artist;
+    const veryLong = title.length > 22;
+    if (id === 'album-ink') {
+        const scheme = (0, AlbumAdaptiveColor_1.deriveAlbumScheme)(album.tint || '#527478');
+        const foldScheme = (0, AlbumAdaptiveColor_1.deriveAlbumScheme)((0, AlbumEdges_1.normalizeAlbumEdgeColors)(album.edges)[1] || album.tint || '#B28865');
+        const stock = add('path', 0, 0, 300, s.height, s.accent);
+        stock.path = wide ? 'M 0 0 L 147 0 L 129 150 L 0 150 Z' : 'M 0 0 L 300 0 L 300 171 L 0 210 Z';
+        const fold = add('path', 0, 0, 300, s.height, foldScheme.accentBg === scheme.posterBg ? scheme.lightSub : foldScheme.accentBg);
+        fold.path = wide ? 'M 117 0 L 147 0 L 129 150 L 87 150 Z' : 'M 0 0 L 91.5 0 L 91.5 198 L 0 210 Z';
+        if (wide) {
+            stock.w = 147;
+            fold.w = 147;
+        }
+        else {
+            stock.h = 210;
+            fold.h = 210;
+            fold.w = 91.5;
+        }
+        if (!album.cover) {
+            stock.opacity = .25;
+            fold.opacity = .25;
+            label('选择本地封面', wide ? 161 : 21, wide ? 90 : 237, wide ? 118 : 254, 28, 17, 1, 'sans-serif', 550);
+            return;
+        }
+        art(artOnly ? (wide ? 89 : 42) : wide ? 15 : 91.5, artOnly ? (wide ? 14 : 38) : wide ? 14 : 15, artOnly && !wide ? 216 : wide ? 121 : 190, 0);
+        const headlineFont = /^[\u0000-\u024F\u2000-\u206F]*$/.test(title) ? 'AlbumNews' : 'serif';
+        const titleY = wide ? 25 : 212;
+        label(title, wide ? 160 : 21, titleY, wide ? 122 : 257, wide ? 81 : 52, veryLong ? (wide ? 22 : 28) : wide ? 38 : 43, wide ? 3 : 2, headlineFont, 600);
+        label(artist, wide ? 161 : 22, title ? (wide ? 113 : 270) : (wide ? 92 : 245), wide ? 120 : 255, wide ? 18 : 22, wide ? 13 : 16, 1, 'sans-serif', 530);
+        return;
+    }
+    const shelf = add('path', 0, wide ? 112 : 205, 300, wide ? 38 : 95, '#08090B38');
+    shelf.path = wide ? 'M 0 126 L 300 112 L 300 150 L 0 150 Z' : 'M 0 223 L 300 205 L 300 300 L 0 300 Z';
+    const size = wide ? 111 : artOnly ? 205 : veryLong ? 160 : 174;
+    const ax = wide ? (artOnly ? 95 : 165) : (300 - size) / 2, ay = wide ? 17 : artOnly ? 42 : 20;
+    const cover = add('rect', ax + 3, ay + 1, size + 3, size + 1, s.accent);
+    cover.r = 3;
+    cover.angle = -7;
+    cover.shadowBlur = 17;
+    cover.shadowY = 9;
+    cover.shadowColor = '#00000055';
+    art(ax, ay, size, -7);
+    label(album.cover ? title : '选择本地封面', wide ? 21 : 26, wide ? 31 : 207, wide ? 126 : 248, wide ? 67 : 55, album.cover ? wide ? 24 : 28 : 17, wide ? 3 : 2, 'sans-serif', 630);
+    label(album.cover ? artist : '', wide ? 21 : 26, title ? (wide ? 104 : 269) : (wide ? 66 : 230), wide ? 126 : 247, wide ? 20 : 22, wide ? 12 : 16, 1, 'sans-serif', 480);
+}
+exports.drawApprovedAlbum = drawApprovedAlbum;
+
+},
+"AlbumRotation":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.selectAlbum = exports.nextAlbumBoundary = exports.activeAlbum = exports.albumLibrary = void 0;
+/** Elapsed wall time, not timer counts: app, widget and reopened app agree. */
+function albumLibrary(cap) {
+    const items = (cap.albumItems ?? []).slice();
+    if (cap.albumCover && !items.some(a => a.cover === cap.albumCover))
+        items.unshift({ id: cap.albumId || cap.albumCover, cover: cap.albumCover, background: cap.albumBackground ?? '', title: cap.title ?? '', artist: cap.artist ?? '', tint: cap.readingTint || undefined, edges: cap.albumEdges });
+    return items.slice(0, 12);
+}
+exports.albumLibrary = albumLibrary;
+function activeAlbum(cap, now = Date.now()) {
+    const items = albumLibrary(cap);
+    if (!items.length)
+        return { id: '', cover: '', background: '', title: '', artist: '', tint: cap.readingTint || undefined };
+    const base = Math.max(0, items.findIndex(a => a.id === cap.albumId));
+    const period = (cap.albumRotationMinutes ?? 0) * 60000, start = cap.albumRotationStart ?? 0;
+    const steps = period > 0 && start > 0 ? Math.floor(Math.max(0, now - start) / period) : 0;
+    return items[(base + steps) % items.length];
+}
+exports.activeAlbum = activeAlbum;
+function nextAlbumBoundary(cap, now) {
+    const period = (cap.albumRotationMinutes ?? 0) * 60000, start = cap.albumRotationStart ?? 0;
+    return period > 0 && start > 0 && albumLibrary(cap).length > 1 ? start + (Math.floor(Math.max(0, now - start) / period) + 1) * period : Infinity;
+}
+exports.nextAlbumBoundary = nextAlbumBoundary;
+function selectAlbum(cap, album, now = Date.now()) {
+    const next = JSON.parse(JSON.stringify(cap));
+    next.albumItems = albumLibrary(cap);
+    next.albumId = album.id;
+    next.albumCover = album.cover;
+    next.albumBackground = album.background;
+    next.title = album.title;
+    next.artist = album.artist;
+    if (album.tint)
+        next.readingTint = album.tint;
+    next.albumEdges = album.edges?.slice() ?? [];
+    next.albumRotationStart = now;
+    return next;
+}
+exports.selectAlbum = selectAlbum;
+
+},
+"AlbumAdaptiveColor":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.deriveAlbumScheme = exports.AlbumAdaptiveScheme = void 0;
+const BackgroundPalette_1 = require("./BackgroundPalette");
+class AlbumAdaptiveScheme {
+    constructor() {
+        this.posterBg = '#2855BC';
+        this.posterInk = '#FFFFFF';
+        this.accentBg = '#1D4ED8';
+        this.accentInk = '#FFFFFF';
+        this.lightSurface = '#F3F4F8';
+        this.lightCard = '#FFFFFF';
+        this.lightInk = '#14171F';
+        this.lightSub = '#2855BC';
+        this.darkSurface = '#12151E';
+        this.darkCard = '#1D2230';
+        this.darkInk = '#F5F7FA';
+        this.darkSub = '#93C5FD';
+    }
+}
+exports.AlbumAdaptiveScheme = AlbumAdaptiveScheme;
+function wcagInk(hex) {
+    const r = parseInt(hex.slice(1, 3), 16) / 255;
+    const g = parseInt(hex.slice(3, 5), 16) / 255;
+    const b = parseInt(hex.slice(5, 7), 16) / 255;
+    const lin = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    return lum > 0.34 ? '#14161D' : '#FFFFFF';
+}
+/** Pure perceptual CIELAB derivation from the album's sampled swatch (zero frame-time image reads). */
+function deriveAlbumScheme(seedHex) {
+    const valid = /^#[0-9a-fA-F]{6}$/.test(seedHex) ? seedHex : '#2855BC';
+    const lab = (0, BackgroundPalette_1.colorLab)(valid);
+    const chroma = Math.hypot(lab.a, lab.b);
+    const boost = chroma > 4 ? Math.min(62, Math.max(36, chroma * 1.28)) / chroma : 0;
+    const a = lab.a * boost;
+    const b = lab.b * boost;
+    const out = new AlbumAdaptiveScheme();
+    out.posterBg = chroma > 4
+        ? (0, BackgroundPalette_1.labColor)({ l: Math.max(34, Math.min(64, lab.l)), a: a, b: b })
+        : '#243B6B';
+    out.posterInk = wcagInk(out.posterBg);
+    out.accentBg = chroma > 4
+        ? (0, BackgroundPalette_1.labColor)({ l: Math.max(42, Math.min(70, lab.l * 1.06)), a: a * 1.08, b: b * 1.08 })
+        : '#2E5BFF';
+    out.accentInk = wcagInk(out.accentBg);
+    out.lightSurface = (0, BackgroundPalette_1.labColor)({ l: 93.5, a: lab.a * 0.16, b: lab.b * 0.16 });
+    out.lightCard = '#FFFFFF';
+    out.lightInk = '#14161D';
+    out.lightSub = chroma > 6 ? (0, BackgroundPalette_1.labColor)({ l: 38, a: a * 0.85, b: b * 0.85 }) : '#475569';
+    out.darkSurface = (0, BackgroundPalette_1.labColor)({ l: 13.5, a: lab.a * 0.22, b: lab.b * 0.22 });
+    out.darkCard = (0, BackgroundPalette_1.labColor)({ l: 21.5, a: lab.a * 0.24, b: lab.b * 0.24 });
+    out.darkInk = '#F6F8FB';
+    out.darkSub = chroma > 6 ? (0, BackgroundPalette_1.labColor)({ l: 78, a: a * 0.65, b: b * 0.65 }) : '#CBD5E1';
+    return out;
+}
+exports.deriveAlbumScheme = deriveAlbumScheme;
+
+},
+"BackgroundPalette":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.canvasBlendPixels = exports.blendPixels = exports.reduceBackgroundAnchors = exports.fluidBase = exports.smartTone = exports.combineColors = exports.backgroundTone = exports.representativeColor = exports.representativePalette = exports.representativeSwatches = exports.labColor = exports.colorLab = void 0;
+function linear(c) { return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }
+function encoded(c) { return Math.max(0, Math.min(255, Math.round(255 * (c <= .0031308 ? 12.92 * c : 1.055 * Math.max(0, c) ** (1 / 2.4) - .055)))); }
+function colorLab(hex) {
+    const r = linear(parseInt(hex.slice(1, 3), 16) / 255), g = linear(parseInt(hex.slice(3, 5), 16) / 255), b = linear(parseInt(hex.slice(5, 7), 16) / 255);
+    const f = (v) => v > .008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
+    const x = f((r * .4124564 + g * .3575761 + b * .1804375) / .95047), y = f(r * .2126729 + g * .7151522 + b * .072175), z = f((r * .0193339 + g * .119192 + b * .9503041) / 1.08883);
+    return { l: 116 * y - 16, a: 500 * (x - y), b: 200 * (y - z) };
+}
+exports.colorLab = colorLab;
+function labRGB(lab) {
+    const y = (lab.l + 16) / 116, x = y + lab.a / 500, z = y - lab.b / 200;
+    const f = (v) => v ** 3 > .008856 ? v ** 3 : (v - 16 / 116) / 7.787;
+    const X = f(x) * .95047, Y = f(y), Z = f(z) * 1.08883;
+    return [encoded(X * 3.2404542 - Y * 1.5371385 - Z * .4985314), encoded(-X * .969266 + Y * 1.8760108 + Z * .041556), encoded(X * .0556434 - Y * .2040259 + Z * 1.0572252)];
+}
+function labColor(lab) { return '#' + labRGB(lab).map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(); }
+exports.labColor = labColor;
+function distance(a, b) { return (a.l - b.l) ** 2 + (a.a - b.a) ** 2 + (a.b - b.b) ** 2; }
+/** Alpha-weighted perceptual clusters: transparent padding and white margins do not vote. */
+function representativeSwatches(rgba, premultiplied = false, limit = 3, areaWeighted = false) {
+    const bins = new Map();
+    for (let i = 0; i < rgba.length; i += 4) {
+        const alpha = rgba[i + 3] / 255;
+        if (alpha < (areaWeighted ? .1 : .35))
+            continue;
+        const scale = premultiplied ? 1 / alpha : 1;
+        const r = Math.min(255, rgba[i] * scale), g = Math.min(255, rgba[i + 1] * scale), b = Math.min(255, rgba[i + 2] * scale);
+        const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255, light = (r + g + b) / 765;
+        if (!areaWeighted && (light > .97 || light < .035))
+            continue;
+        const key = (Math.round(r / 24) << 10) | (Math.round(g / 24) << 5) | Math.round(b / 24);
+        const weight = areaWeighted ? alpha : alpha * (.2 + chroma) * (.45 + Math.min(light, 1 - light));
+        const previous = bins.get(key);
+        if (previous !== undefined)
+            previous.weight += weight;
+        else
+            bins.set(key, { color: '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''), weight: weight });
+    }
+    const points = Array.from(bins.values()).sort((a, b) => b.weight - a.weight).slice(0, 96);
+    if (points.length === 0)
+        return [{ color: '#C5C1B8', weight: 1 }];
+    const labs = points.map((p) => colorLab(p.color)), centres = [labs[0]];
+    for (let c = 1; c < Math.min(limit, labs.length); c++) {
+        let best = 0, score = -1;
+        for (let i = 0; i < labs.length; i++) {
+            const d = Math.min(...centres.map((p) => distance(p, labs[i]))) * Math.sqrt(points[i].weight);
+            if (d > score) {
+                score = d;
+                best = i;
+            }
+        }
+        centres.push(labs[best]);
+    }
+    let weights = [];
+    for (let pass = 0; pass < 5; pass++) {
+        weights = centres.map(() => 0);
+        const sums = centres.map(() => ({ l: 0, a: 0, b: 0 }));
+        for (let i = 0; i < labs.length; i++) {
+            let at = 0, best = Infinity;
+            for (let c = 0; c < centres.length; c++) {
+                const d = distance(labs[i], centres[c]);
+                if (d < best) {
+                    best = d;
+                    at = c;
+                }
+            }
+            const w = points[i].weight;
+            weights[at] += w;
+            sums[at].l += labs[i].l * w;
+            sums[at].a += labs[i].a * w;
+            sums[at].b += labs[i].b * w;
+        }
+        for (let c = 0; c < centres.length; c++)
+            if (weights[c] > 0)
+                centres[c] = { l: sums[c].l / weights[c], a: sums[c].a / weights[c], b: sums[c].b / weights[c] };
+    }
+    const total = weights.reduce((sum, w) => sum + w, 0);
+    return centres.map((c, i) => ({ color: labColor(c), weight: weights[i] / Math.max(total, .001) }))
+        .filter((p) => p.weight > .005).sort((a, b) => b.weight - a.weight);
+}
+exports.representativeSwatches = representativeSwatches;
+function representativePalette(rgba, premultiplied = false) {
+    return representativeSwatches(rgba, premultiplied).map((p) => p.color);
+}
+exports.representativePalette = representativePalette;
+function representativeColor(rgba, premultiplied = false) { return representativePalette(rgba, premultiplied)[0]; }
+exports.representativeColor = representativeColor;
+/** Quiet colour wash, not a saturated average or a harsh complementary colour. */
+function backgroundTone(color) {
+    const lab = colorLab(color), c = Math.hypot(lab.a, lab.b), scale = c > 0 ? Math.min(14, c * .28) / c : 0;
+    return labColor({ l: 91, a: lab.a * scale, b: lab.b * scale + .8 });
+}
+exports.backgroundTone = backgroundTone;
+function combineColors(colors) {
+    let total = 0, l = 0, a = 0, b = 0;
+    for (const p of colors) {
+        const lab = colorLab(p.color), c = Math.hypot(lab.a, lab.b), w = p.weight * (.15 + Math.min(c, 50) / 50);
+        l += lab.l * w;
+        a += lab.a * w;
+        b += lab.b * w;
+        total += w;
+    }
+    return total > 0 ? labColor({ l: l / total, a: a / total, b: b / total }) : '#C5C1B8';
+}
+exports.combineColors = combineColors;
+function smartTone(colors) {
+    if (colors.length === 0)
+        return '#F2F1EE';
+    let total = 0, a = 0, b = 0;
+    for (const p of colors) {
+        const lab = colorLab(p.color), c = Math.hypot(lab.a, lab.b), w = p.weight * (.25 + Math.min(c, 50) / 50);
+        a += lab.a * w;
+        b += lab.b * w;
+        total += w;
+    }
+    return backgroundTone(labColor({ l: 65, a: a / Math.max(total, .001), b: b / Math.max(total, .001) }));
+}
+exports.smartTone = smartTone;
+/** The historical renderer uses the dominant source colour as its foundation. */
+function fluidBase(colors) {
+    return colors.slice().sort((a, b) => b.weight - a.weight)[0]?.color ?? '#C5C1B8';
+}
+exports.fluidBase = fluidBase;
+/** Bounded weighted colour/spatial quantization. A top-N cut discards quieter hues
+ * entirely when several similarly coloured subjects occupy the canvas. Preserve
+ * their colour mass instead, while distant same-colour subjects retain a fold. */
+function reduceBackgroundAnchors(points, limit = 6) {
+    const source = points.filter((p) => p.weight > 0).slice().sort((a, b) => b.weight - a.weight);
+    if (source.length <= limit)
+        return source;
+    const labs = source.map((p) => colorLab(p.color));
+    const metric = (i, j) => distance(labs[i], labs[j]) + 225 * ((source[i].x - source[j].x) ** 2 + (source[i].y - source[j].y) ** 2);
+    const chosen = [0];
+    while (chosen.length < limit) {
+        let best = -1, score = -1;
+        for (let i = 0; i < source.length; i++) {
+            if (chosen.includes(i))
+                continue;
+            const value = source[i].weight * Math.min(...chosen.map((j) => metric(i, j)));
+            if (value > score) {
+                best = i;
+                score = value;
+            }
+        }
+        if (best < 0)
+            break;
+        chosen.push(best);
+    }
+    const result = chosen.map(() => ({ x: 0, y: 0, color: '', weight: 0 }));
+    const sums = chosen.map(() => ({ l: 0, a: 0, b: 0 }));
+    for (let i = 0; i < source.length; i++) {
+        let at = 0, best = Infinity;
+        for (let j = 0; j < chosen.length; j++) {
+            const d = metric(i, chosen[j]);
+            if (d < best) {
+                best = d;
+                at = j;
+            }
+        }
+        const p = source[i], out = result[at], lab = labs[i];
+        out.weight += p.weight;
+        out.x += p.x * p.weight;
+        out.y += p.y * p.weight;
+        sums[at].l += lab.l * p.weight;
+        sums[at].a += lab.a * p.weight;
+        sums[at].b += lab.b * p.weight;
+    }
+    return result.map((p, i) => ({
+        x: p.x / Math.max(p.weight, 1e-12), y: p.y / Math.max(p.weight, 1e-12), color: labColor({ l: sums[i].l / Math.max(p.weight, 1e-12), a: sums[i].a / Math.max(p.weight, 1e-12), b: sums[i].b / Math.max(p.weight, 1e-12) }), weight: p.weight
+    })).filter((p) => p.weight > 0).sort((a, b) => b.weight - a.weight);
+}
+exports.reduceBackgroundAnchors = reduceBackgroundAnchors;
+/** FluidGradient port: solid radial cores, source-over base, Overlay light folds, final blur.
+ * Adapted from Cindori/FluidGradient (MIT); see THIRD_PARTY_NOTICES.md. A deterministic pose is
+ * rendered off-thread so FormKit, preview and exported artwork share identical pixels.
+ */
+function blendPixels(anchors, base, width, height) {
+    return renderFluidPixels(anchors, base, width, height, false);
+}
+exports.blendPixels = blendPixels;
+function renderFluidPixels(anchors, base, width, height, canvas) {
+    const bytes = new Uint8Array(width * height * 4);
+    const rgb = (hex) => [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255];
+    const fields = anchors.slice().sort((a, b) => {
+        if (canvas) {
+            const ca = colorLab(a.color), cb = colorLab(b.color), na = Math.hypot(ca.a, ca.b) < 16, nb = Math.hypot(cb.a, cb.b) < 16;
+            if (na !== nb)
+                return na ? -1 : 1;
+        }
+        return b.weight - a.weight || (canvas ? a.color.localeCompare(b.color) : 0);
+    });
+    const foundation = canvas && fields.length > 0 ? combineColors(fields) : fields.length > 0 ? fluidBase(fields) : base;
+    const foundationLab = colorLab(foundation);
+    const neutral = rgb(canvas ? labColor({ l: Math.max(78, foundationLab.l), a: foundationLab.a, b: foundationLab.b }) : foundation), maxWeight = Math.max(.001, ...fields.map((p) => p.weight));
+    const colors = fields.map((p) => {
+        if (!canvas)
+            return rgb(p.color);
+        const lab = colorLab(p.color), neutralField = Math.hypot(lab.a, lab.b) < 16;
+        const light = neutralField ? Math.max(76, lab.l) : Math.max(lab.l, 72 - (72 - lab.l) * .3);
+        return rgb(labColor({ l: light, a: lab.a, b: lab.b }));
+    });
+    const profiles = fields.map((p, k) => {
+        const relative = p.weight / maxWeight, radius = canvas ? .24 + .25 * Math.pow(relative, .25) : .3 + .45 * ((k * 7 + 3) % 11) / 10;
+        const ry = radius * Math.max(width / height, 1) * (canvas ? .85 + .25 * ((k * 5 + 1) % 7) / 6 : .65 + .9 * ((k * 5 + 1) % 7) / 6);
+        const lab = colorLab(p.color), neutralField = canvas && Math.hypot(lab.a, lab.b) < 16;
+        return { radius: radius, ry: ry, opacity: canvas ? (neutralField ? .38 : .55 + .4 * Math.pow(relative, .3)) : .95 * Math.pow(relative, .75), hx: Math.max(0, Math.min(1, p.x + (canvas ? .07 : .28) * Math.sin(k * 2.4 + 1))), hy: Math.max(0, Math.min(1, p.y + (canvas ? .06 : .24) * Math.cos(k * 1.7 + 1))) };
+    });
+    const core = (r) => r <= .9 ? 1 : r >= 1 ? 0 : 1 - (r - .9) / .1;
+    const overlay = (b, h) => b < .5 ? 2 * b * h : 1 - 2 * (1 - b) * (1 - h);
+    // Artwork supplies source positions; the canvas profile moves its colour fields
+    // into exposed space. An independently displaced highlight supplies light folds.
+    for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++) {
+            const nx = x / Math.max(1, width - 1), ny = y / Math.max(1, height - 1);
+            const out = neutral.slice(), high = [0, 0, 0];
+            let alpha = 0;
+            for (let k = 0; k < fields.length; k++) {
+                const p = fields[k], profile = profiles[k], radius = profile.radius, ry = profile.ry, opacity = profile.opacity;
+                const a = core(Math.hypot((nx - p.x) / radius, (ny - p.y) / ry)) * opacity;
+                for (let c = 0; c < 3; c++)
+                    out[c] = colors[k][c] * a + out[c] * (1 - a);
+                const hx = profile.hx, hy = profile.hy;
+                const ha = core(Math.hypot((nx - hx) / (radius * .85), (ny - hy) / (ry * .85))) * opacity * (canvas ? .55 : 1);
+                for (let c = 0; c < 3; c++)
+                    high[c] = colors[k][c] * ha + high[c] * (1 - ha);
+                alpha = ha + alpha * (1 - ha);
+            }
+            const i = (y * width + x) * 4;
+            for (let c = 0; c < 3; c++) {
+                const mixed = alpha > 0 ? out[c] * (1 - alpha) + overlay(out[c], high[c] / alpha) * alpha : out[c];
+                bytes[i + c] = Math.round(255 * (canvas && mixed < out[c] ? out[c] + (mixed - out[c]) * .2 : mixed));
+            }
+            bytes[i + 3] = 255;
+        }
+    // Separable blur on the generated colour field, not on card artwork. O(pixels), off UI thread.
+    const radius = Math.max(2, Math.round(canvas ? Math.min(width, height) * .09 : Math.pow(Math.min(width, height), .75))), span = radius * 2 + 1;
+    let input = bytes;
+    for (let pass = 0; pass < 3; pass++) {
+        const horizontalBytes = new Uint8Array(bytes.length), output = new Uint8Array(bytes.length);
+        for (let y = 0; y < height; y++)
+            for (let c = 0; c < 3; c++) {
+                let sum = 0;
+                for (let k = -radius; k <= radius; k++)
+                    sum += input[(y * width + Math.max(0, Math.min(width - 1, k))) * 4 + c];
+                for (let x = 0; x < width; x++) {
+                    horizontalBytes[(y * width + x) * 4 + c] = Math.round(sum / span);
+                    sum += input[(y * width + Math.min(width - 1, x + radius + 1)) * 4 + c] - input[(y * width + Math.max(0, x - radius)) * 4 + c];
+                }
+            }
+        for (let x = 0; x < width; x++)
+            for (let c = 0; c < 3; c++) {
+                let sum = 0;
+                for (let k = -radius; k <= radius; k++)
+                    sum += horizontalBytes[(Math.max(0, Math.min(height - 1, k)) * width + x) * 4 + c];
+                for (let y = 0; y < height; y++) {
+                    output[(y * width + x) * 4 + c] = Math.round(sum / span);
+                    sum += horizontalBytes[(Math.min(height - 1, y + radius + 1) * width + x) * 4 + c] - horizontalBytes[(Math.max(0, y - radius) * width + x) * 4 + c];
+                }
+            }
+        for (let i = 3; i < output.length; i += 4)
+            output[i] = 255;
+        input = output;
+    }
+    return input;
+}
+/** Canvas keeps the layered FluidGradient language, with bounded visual support
+ * for minority hues. Album backgrounds continue to use their historical profile. */
+function canvasBlendPixels(anchors, base, width, height) {
+    return renderFluidPixels(anchors, base, width, height, true);
+}
+exports.canvasBlendPixels = canvasBlendPixels;
+
+},
+"AlbumEdges":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.sampleAlbumEdges = exports.normalizeAlbumEdgeColors = void 0;
+/** Four evenly spaced cover-edge samples of each side, top/right/bottom/left. */
+function normalizeAlbumEdgeColors(colors) {
+    if (!Array.isArray(colors) || colors.length !== 16 ||
+        !colors.every((c) => typeof c === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c)))
+        return [];
+    return colors.slice();
+}
+exports.normalizeAlbumEdgeColors = normalizeAlbumEdgeColors;
+function sampleAlbumEdges(rgba, width, height) {
+    if (width < 1 || height < 1 || rgba.length < width * height * 4)
+        return [];
+    const colors = [];
+    const hex = (n) => ('0' + Math.round(n).toString(16)).slice(-2);
+    for (let side = 0; side < 4; side++) {
+        const horizontal = side === 0 || side === 2;
+        const length = horizontal ? width : height, depth = horizontal ? height : width;
+        const thickness = Math.max(1, Math.round(depth * .055));
+        for (let index = 0; index < 4; index++) {
+            const start = Math.floor(index * length / 4);
+            const end = Math.min(length, Math.max(start + 1, Math.ceil((index + 1) * length / 4)));
+            let r = 0, g = 0, b = 0, weight = 0;
+            for (let i = start; i < end; i++)
+                for (let j = 0; j < thickness; j++) {
+                    const normal = side === 1 || side === 2 ? depth - 1 - j : j;
+                    const p = 4 * (horizontal ? normal * width + i : i * width + normal);
+                    const alpha = rgba[p + 3] / 255;
+                    r += rgba[p] * alpha;
+                    g += rgba[p + 1] * alpha;
+                    b += rgba[p + 2] * alpha;
+                    weight += alpha;
+                }
+            colors.push(weight ? '#' + hex(r / weight) + hex(g / weight) + hex(b / weight) : '#323638');
+        }
+    }
+    return colors;
+}
+exports.sampleAlbumEdges = sampleAlbumEdges;
+
+},
+"TemplateSceneTypes":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.copyTemplateMark = exports.TemplateScene = exports.TemplateMark = void 0;
+class TemplateMark {
+    constructor() {
+        this.kind = 'rect';
+        this.x = 0;
+        this.y = 0;
+        this.w = 0;
+        this.h = 0;
+        this.r = 0;
+        this.clipX = 0;
+        this.clipY = 0;
+        this.clipW = 0;
+        this.clipH = 0;
+        this.color = '#222823';
+        this.end = '';
+        this.radial = false;
+        this.fx = 0.5;
+        this.fy = 0.5;
+        this.shadowBlur = 0;
+        this.shadowY = 0;
+        this.shadowColor = '';
+        this.path = '';
+        this.angle = 0;
+        this.opacity = 1;
+        this.text = '';
+        this.lines = 1;
+        this.size = 16;
+        this.weight = 400;
+        this.align = 'left';
+        this.font = 'sans-serif';
+        this.start = 0;
+        this.sweep = 360;
+        this.stroke = 0;
+        this.layer = 0;
+        this.src = '';
+        this.fit = 'cover';
+    }
+}
+exports.TemplateMark = TemplateMark;
+class TemplateScene {
+    constructor() {
+        this.width = 300;
+        this.height = 300;
+        this.surface = true;
+        this.marks = [];
+        this.background = '#F1EDE3';
+        this.ink = '#30362D';
+        this.accent = '#B6593D';
+    }
+}
+exports.TemplateScene = TemplateScene;
+function copyTemplateMark(source) {
+    const mark = new TemplateMark();
+    mark.kind = source.kind;
+    mark.x = source.x;
+    mark.y = source.y;
+    mark.w = source.w;
+    mark.h = source.h;
+    mark.r = source.r;
+    mark.clipX = source.clipX;
+    mark.clipY = source.clipY;
+    mark.clipW = source.clipW;
+    mark.clipH = source.clipH;
+    mark.color = source.color;
+    mark.end = source.end;
+    mark.radial = source.radial;
+    mark.fx = source.fx;
+    mark.fy = source.fy;
+    mark.shadowBlur = source.shadowBlur;
+    mark.shadowY = source.shadowY;
+    mark.shadowColor = source.shadowColor;
+    mark.path = source.path;
+    mark.angle = source.angle;
+    mark.opacity = source.opacity;
+    mark.text = source.text;
+    mark.lines = source.lines;
+    mark.size = source.size;
+    mark.weight = source.weight;
+    mark.align = source.align;
+    mark.font = source.font;
+    mark.start = source.start;
+    mark.sweep = source.sweep;
+    mark.stroke = source.stroke;
+    mark.layer = source.layer;
+    mark.src = source.src;
+    mark.fit = source.fit;
+    return mark;
+}
+exports.copyTemplateMark = copyTemplateMark;
+
+},
 "PetTimetableScene":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.petTimetableScene = exports.petLessonPosition = exports.PetLessonPosition = exports.petTimetableColors = exports.PET_COURSE_PALETTE_NAMES = void 0;
 const CapabilityData_1 = require("./CapabilityData");
-const TimetableLayout_1 = require("./TimetableLayout");
 const TemplateSceneTypes_1 = require("./TemplateSceneTypes");
 const PetTemplatePerformance_1 = require("./PetTemplatePerformance");
-exports.PET_COURSE_PALETTE_NAMES = ['松墨', '暖纸', '暮蓝', '深梅'];
-const PINE = { background: '#1D2A23', ink: '#F6F0DF', accent: '#F1AB6E', soft: '#BCCBBC',
-    rule: '#617669', future: '#9EA980', elapsed: '#64826C', fill: '#FFD39A' };
-const PAPER = { background: '#F2E8D3', ink: '#302A21', accent: '#9E411E', soft: '#575044',
-    rule: '#A2977B', future: '#8B9361', elapsed: '#AAA181', fill: '#CA7145' };
-const BLUE = { background: '#1F3047', ink: '#FCF1DE', accent: '#F1BD7C', soft: '#C5D4E5',
-    rule: '#687D96', future: '#7DA0BD', elapsed: '#5F7D95', fill: '#FFDB9E' };
-const PLUM = { background: '#332438', ink: '#FFF0E3', accent: '#F4ABA1', soft: '#DFCBDB',
-    rule: '#896B89', future: '#AA8FA6', elapsed: '#816680', fill: '#FED4BC' };
-function courseColors(palette) {
-    return palette === 'cream' ? PAPER : palette === 'cobalt' ? BLUE : palette === 'ink' ? PLUM : PINE;
+exports.PET_COURSE_PALETTE_NAMES = ['随课程', '暖纸', '暮蓝', '深梅'];
+const CLASS = { background: '#DCE6CB', ink: '#252E25', stock: '#F7F2E0', rear: '#BFCF96' };
+const NEXT = { background: '#EDD7B5', ink: '#34291F', stock: '#F9EFDC', rear: '#DEC098' };
+const OFF = { background: '#303C53', ink: '#292636', stock: '#DDD9E4', rear: '#A6A6BF' };
+const BLUE = { background: '#3B5073', ink: '#26334C', stock: '#E3E8F0', rear: '#AFBFD8' };
+const PLUM = { background: '#564357', ink: '#36263A', stock: '#F0E6EF', rear: '#D0B8CA' };
+function courseColors(palette, phase) {
+    if (palette === 'cream')
+        return NEXT;
+    if (palette === 'cobalt')
+        return BLUE;
+    if (palette === 'ink')
+        return PLUM;
+    return phase === 'class' ? CLASS : phase === 'next' ? NEXT : OFF;
 }
-function petTimetableColors(palette) {
-    const colors = courseColors(palette);
-    return [colors.background, colors.ink, colors.accent];
+function petTimetableColors(palette, phase = 'class') {
+    const colors = courseColors(palette, phase);
+    return [colors.background, colors.ink, colors.stock];
 }
 exports.petTimetableColors = petTimetableColors;
 class PetLessonPosition {
     constructor() {
-        this.phase = '';
+        this.phase = 'off';
         this.kind = '';
         this.lesson = undefined;
         this.next = undefined;
-        this.lessons = [];
-        this.note = '';
-        this.railX = 0;
-        this.railY = 0;
-        this.railWidth = 0;
-        this.first = 0;
-        this.last = 1;
+        this.caption = '';
+        this.emptyTitle = '';
+        this.pose = 'sleep';
         this.pointerX = 0;
         this.pointerY = 0;
         this.pointerSize = 0;
-    }
-    track(minute) {
-        return this.railX + Math.max(0, Math.min(1, (minute - this.first) / (this.last - this.first))) * this.railWidth;
     }
 }
 exports.PetLessonPosition = PetLessonPosition;
 function petLessonPosition(cap, tick, wide) {
     const p = new PetLessonPosition();
-    const lessons = (0, CapabilityData_1.coursesOnDay)(cap, tick);
-    p.lessons = lessons;
-    p.railX = wide ? 177 : 29;
-    p.railY = wide ? 105 : 252;
-    p.railWidth = wide ? 99 : 242;
-    const active = lessons.find(item => item.start <= tick && tick < item.end);
-    const next = lessons.find(item => item.start > tick);
+    const today = (0, CapabilityData_1.coursesOnDay)(cap, tick);
+    const active = today.find(item => item.start <= tick && tick < item.end);
+    const upcoming = today.find(item => item.start > tick);
     if (active) {
         p.kind = 'class';
-        p.phase = '正在上课';
+        p.phase = 'class';
+        p.caption = '本节';
         p.lesson = active;
-        p.next = next;
-        p.note = '剩余 ' + String(Math.ceil((active.end - tick) / 60000)) + ' 分钟';
+        p.next = upcoming;
+        p.pose = 'rest';
     }
-    else if (next) {
-        p.kind = lessons.some(item => item.end <= tick) ? 'break' : 'before';
-        p.phase = p.kind === 'break' ? '课间' : '上课前';
-        p.lesson = next;
-        p.note = String(Math.ceil((next.start - tick) / 60000)) + ' 分钟后上课';
+    else if (upcoming) {
+        p.kind = 'next';
+        p.phase = 'next';
+        p.caption = '下一节';
+        p.lesson = upcoming;
+        p.next = today.find(item => item.start > upcoming.start);
+        p.pose = 'cheer';
     }
-    else if (lessons.length) {
-        p.kind = 'done';
-        p.phase = '今天的课上完了';
+    else if (!(cap.courses ?? []).length) {
+        p.kind = 'setup';
+        p.emptyTitle = '还没导入课表';
+    }
+    else {
         const tomorrow = new Date(tick);
         tomorrow.setDate(tomorrow.getDate() + 1);
-        p.next = (0, CapabilityData_1.coursesOnDay)(cap, tomorrow.getTime())[0];
+        p.lesson = (0, CapabilityData_1.coursesOnDay)(cap, tomorrow.getTime())[0];
+        if (p.lesson)
+            p.caption = '明日第一节';
+        p.kind = today.length ? 'done' : 'empty';
+        p.emptyTitle = today.length ? '今日下课' : (0, CapabilityData_1.teachingDayLabel)(cap, tick) || '今天无课';
     }
-    else {
-        p.kind = (cap.courses ?? []).length ? 'empty' : 'setup';
-    }
-    if (lessons.length) {
-        p.first = Math.max(0, Math.floor(((0, TimetableLayout_1.minuteOf)(lessons[0].start) - 25) / 30) * 30);
-        p.last = Math.max(p.first + 30, Math.min(1440, Math.ceil((lessons.reduce((v, e) => Math.max(v, (0, TimetableLayout_1.minuteOf)(e.end)), p.first) + 20) / 30) * 30));
-        p.pointerSize = wide ? 36 : 54;
-        p.pointerX = p.track((0, TimetableLayout_1.minuteOf)(tick)) - p.pointerSize / 2;
-        p.pointerY = p.railY - p.pointerSize - (wide ? 3 : 5);
-    }
-    else {
-        p.pointerSize = wide ? 79 : 104;
-        p.pointerX = wide ? 184 : 157;
-        p.pointerY = wide ? 46 : 149;
-    }
+    p.pointerSize = wide ? 76 : 103;
+    p.pointerX = wide ? 204 : 179;
+    p.pointerY = wide ? 6 : 5;
     return p;
 }
 exports.petLessonPosition = petLessonPosition;
 function petTimetableScene(card, tick, wide) {
-    const scene = new TemplateSceneTypes_1.TemplateScene(), base = courseColors(card.template?.palette ?? '');
-    const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
-    const hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
-    const bg = hasPaper ? card.paper : base.background;
-    const bgLight = parseInt(bg.slice(1, 3), 16) * 0.2126 + parseInt(bg.slice(3, 5), 16) * 0.7152 + parseInt(bg.slice(5, 7), 16) * 0.0722 > 155;
-    const baseInkLight = parseInt(base.ink.slice(1, 3), 16) * 0.2126 + parseInt(base.ink.slice(3, 5), 16) * 0.7152 + parseInt(base.ink.slice(5, 7), 16) * 0.0722 > 155;
-    const ink = hasInk ? card.ink : (hasPaper && bgLight === baseInkLight ? (bgLight ? '#26312A' : '#F6F0DF') : base.ink);
-    const adaptInk = hasInk || (hasPaper && bgLight === baseInkLight);
-    const c = {
-        background: bg,
-        ink,
-        accent: base.accent,
-        soft: adaptInk ? ink + 'AA' : base.soft,
-        rule: adaptInk ? ink + '26' : base.rule,
-        future: base.future,
-        elapsed: base.elapsed,
-        fill: base.fill
-    };
-    scene.height = wide ? 150 : 300;
-    scene.background = c.background;
-    scene.ink = c.ink;
-    scene.accent = c.accent;
+    const scene = new TemplateSceneTypes_1.TemplateScene();
     const cap = card.capability ?? { k: 'timetable' };
     const p = petLessonPosition(cap, tick, wide);
+    const c = courseColors(card.template?.palette ?? '', p.phase);
+    const paperOverride = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
+    const inkOverride = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
+    scene.height = wide ? 150 : 300;
+    scene.background = paperOverride ? card.paper : c.background;
+    // The readout is printed on the fixed light ticket stock, not on the custom board color.
+    scene.ink = inkOverride ? card.ink : c.ink;
+    scene.accent = c.stock;
     const add = (kind, x, y, w, h, color) => {
-        const mark = new TemplateSceneTypes_1.TemplateMark();
-        mark.kind = kind;
-        mark.x = x;
-        mark.y = y;
-        mark.w = w;
-        mark.h = h;
-        mark.color = color;
-        scene.marks.push(mark);
-        return mark;
+        const m = new TemplateSceneTypes_1.TemplateMark();
+        m.kind = kind;
+        m.x = x;
+        m.y = y;
+        m.w = w;
+        m.h = h;
+        m.color = color;
+        scene.marks.push(m);
+        return m;
     };
-    const text = (word, x, y, w, size, color, font = 'sans-serif', align = 'left', weight = 500) => {
-        const mark = add('text', x, y, w, Math.min(size * 1.27, scene.height - y), color);
-        mark.text = word;
-        mark.size = size;
-        mark.font = font;
-        mark.align = align;
-        mark.weight = weight;
-        return mark;
-    };
-    const line = (x, y, toX, toY, color, stroke) => {
-        add('line', x, y, toX, toY, color).stroke = stroke;
-    };
-    const block = (x, y, w, h, color) => {
-        if (w > 0)
-            add('rect', x, y, w, h, color).r = h / 2;
-    };
-    const d = new Date(tick), label = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()] + ' · ' + String(d.getMonth() + 1) + '月' + String(d.getDate()) + '日';
-    const headerY = wide ? 12 : 17, left = wide ? 15 : 21, mainWidth = wide ? 138 : 258;
-    text(label, left, headerY, 120, wide ? 9.5 : 12, c.soft);
-    text((0, CapabilityData_1.timeText)(tick), 216, headerY - 2, 300 - left - 216, wide ? 13 : 17, c.ink, 'PetCourseNumbers', 'right', 550);
-    line(left, wide ? 31 : 41, 300 - left, wide ? 31 : 41, c.rule, .8);
-    if (p.phase)
-        text(p.phase, left, wide ? 46 : 60, wide ? 120 : 152, wide ? 10 : 14, c.accent, 'sans-serif', 'left', 650);
-    const title = p.lesson?.title ?? (p.kind === 'done' ? '放学啦' : p.kind === 'setup' ? '导入课表' : '今天无课');
-    const name = text(title, left, wide ? (p.phase ? 64 : 54) : (p.phase ? 83 : 74), mainWidth, wide ? 26 : 39, c.ink, 'serif', 'left', 650);
-    if (p.lesson) {
-        name.lines = 2;
-        name.h = wide ? 47 : 68;
+    if (card.template?.background !== 'smart') {
+        const board = add('rect', 0, 0, 300, scene.height, scene.background);
+        board.end = paperOverride ? '' : c.rear;
     }
+    const text = (value, x, y, w, h, size, weight) => {
+        const m = add('text', x, y, w, h, scene.ink);
+        m.text = value;
+        m.size = size;
+        m.weight = weight;
+    };
+    const ticket = (x, y, w, h, fill, angle) => {
+        const m = add('rect', x, y, w, h, fill);
+        m.r = wide ? 10 : 14;
+        m.angle = angle;
+        m.shadowBlur = wide ? 5 : 7;
+        m.shadowY = 3;
+        m.shadowColor = '#00000055';
+    };
+    if (p.next) {
+        ticket(wide ? 49 : 34, wide ? 49 : 138, wide ? 228 : 247, wide ? 87 : 136, c.rear, wide ? 4 : 5);
+        text((0, CapabilityData_1.timeText)(p.next.start), wide ? 71 : 60, wide ? 117 : 248, wide ? 42 : 54, wide ? 17 : 20, wide ? 12 : 15, 740);
+        text(p.next.title, wide ? 122 : 124, wide ? 118 : 249, wide ? 140 : 138, wide ? 17 : 20, wide ? 11 : 14, 640);
+    }
+    const left = wide ? 36 : 44;
+    const width = wide ? 163 : 212;
+    ticket(wide ? 20 : 22, wide ? 21 : 74, wide ? 226 : 256, wide ? (p.next ? 92 : 105) : (p.next ? 160 : 181), c.stock, 0);
+    if (p.caption)
+        text(p.caption, left, wide ? 32 : 99, width, wide ? 15 : 20, wide ? 11 : 15, 690);
+    text(p.lesson?.title ?? p.emptyTitle, left, wide ? (p.caption ? 49 : 61) : (p.caption ? 126 : 141), width, wide ? 29 : 42, wide ? 22 : 31, 710);
     if (p.lesson) {
-        text((0, CapabilityData_1.timeText)(p.lesson.start) + '–' + (0, CapabilityData_1.timeText)(p.lesson.end), left, wide ? 113 : 154, wide ? 95 : 126, wide ? 9.5 : 13, c.ink, 'PetCourseNumbers');
+        text((0, CapabilityData_1.timeText)(p.lesson.start) + '–' + (0, CapabilityData_1.timeText)(p.lesson.end), left, wide ? 82 : 176, wide ? 86 : 104, wide ? 17 : 23, wide ? 13 : 17, 690);
         if (p.lesson.location)
-            text(p.lesson.location, left, wide ? 127 : 174, mainWidth, wide ? 9.5 : 13, c.soft);
-        text(p.note, wide ? 177 : left + 69, wide ? 49 : 62, wide ? 107 : 183, wide ? 9 : 11.5, c.soft);
-    }
-    else if (p.kind === 'done' && p.next) {
-        text('明日 ' + (0, CapabilityData_1.timeText)(p.next.start) + ' · ' + p.next.title, left, wide ? 106 : 146, mainWidth, wide ? 10 : 13, c.soft);
-    }
-    else if (p.kind === 'setup') {
-        text('从内容细节添加课程', left, wide ? 93 : 140, mainWidth, wide ? 10 : 13, c.soft);
-    }
-    if (p.lessons.length) {
-        if (wide)
-            line(162, 43, 162, 139, c.rule, .8);
-        line(p.railX, p.railY, p.railX + p.railWidth, p.railY, c.rule, 1);
-        for (const item of p.lessons) {
-            const a = p.track((0, TimetableLayout_1.minuteOf)(item.start)), b = p.track((0, TimetableLayout_1.minuteOf)(item.end));
-            const isLive = item === p.lesson && p.kind === 'class';
-            block(a, p.railY - (wide ? 2.5 : 4), b - a, wide ? 5 : 8, item.end <= tick ? c.elapsed : isLive ? c.accent : c.future);
-            if (isLive)
-                block(a, p.railY - (wide ? 2.5 : 4), p.track((0, TimetableLayout_1.minuteOf)(tick)) - a, wide ? 5 : 8, c.fill);
-        }
-        const steps = wide ? 3 : 5;
-        let previousX = -100;
-        for (let i = 0; i < steps; i++) {
-            const raw = p.first + (p.last - p.first) * i / (steps - 1), minute = Math.round(raw / 30) * 30;
-            const x = p.track(minute);
-            if (x - previousX < (wide ? 23 : 35))
-                continue;
-            previousX = x;
-            const label = String(Math.floor(minute / 60)) + ':' + ('0' + String(minute % 60)).slice(-2);
-            line(x, p.railY + (wide ? 5 : 8), x, p.railY + (wide ? 8 : 12), c.rule, .9);
-            text(label, x - (wide ? 9 : 15), p.railY + (wide ? 11 : 17), wide ? 18 : 30, wide ? 6.8 : 10, c.soft, 'PetCourseNumbers', 'center', 500);
-        }
-        const pin = p.pointerX + p.pointerSize / 2;
-        line(pin, p.railY - (wide ? 7 : 12), pin, p.railY + (wide ? 3 : 5), c.ink, 1.5);
-        if (p.kind !== 'done' && p.next)
-            text('下一节 ' + (0, CapabilityData_1.timeText)(p.next.start) + (wide ? '' : '  ' + p.next.title), wide ? 177 : left, wide ? 134 : 283, wide ? 106 : 245, wide ? 9.4 : 12, c.soft);
-        else if (wide)
-            text(p.kind === 'done' ? '今日课程已结束' : '今日 ' + String(p.lessons.length) + ' 节课', 177, 134, 106, 9.4, c.soft);
+            text(p.lesson.location, wide ? 126 : 154, wide ? 83 : 178, wide ? 101 : 101, wide ? 16 : 20, wide ? 11 : 14, 610);
     }
     const main = card.elements.find(element => element.kind === 'image' && element.src.length > 0);
-    const src = (0, PetTemplatePerformance_1.petPoseSource)(card.elements, p.kind === 'done' ? 'cheer' : p.kind === 'class' ? 'peek' : 'rest') || (main?.src ?? '');
+    const src = (0, PetTemplatePerformance_1.petPoseSource)(card.elements, p.pose) || (main?.src ?? '');
     if (src) {
-        const mark = add('image', p.pointerX, p.pointerY, p.pointerSize, p.pointerSize, c.ink);
-        mark.src = src;
-        mark.layer = 1;
-        mark.fit = 'contain';
-    }
-    else if (p.lessons.length) {
-        block(p.pointerX + p.pointerSize / 2 - 4, p.railY - 8, 8, 8, c.accent);
+        const m = add('image', p.pointerX, p.pointerY, p.pointerSize, p.pointerSize, scene.ink);
+        m.src = src;
+        m.layer = 3;
+        m.fit = 'contain';
+        m.angle = p.phase === 'off' ? 21 : p.phase === 'next' ? 16 : 10;
     }
     return scene;
 }
@@ -2103,49 +2706,6 @@ function mergeCapabilityResult(current, result) {
     return next;
 }
 exports.mergeCapabilityResult = mergeCapabilityResult;
-
-},
-"AlbumRotation":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.selectAlbum = exports.nextAlbumBoundary = exports.activeAlbum = exports.albumLibrary = void 0;
-/** Elapsed wall time, not timer counts: app, widget and reopened app agree. */
-function albumLibrary(cap) {
-    const items = (cap.albumItems ?? []).slice();
-    if (cap.albumCover && !items.some(a => a.cover === cap.albumCover))
-        items.unshift({ id: cap.albumId || cap.albumCover, cover: cap.albumCover, background: cap.albumBackground ?? '', title: cap.title ?? '', artist: cap.artist ?? '', tint: cap.readingTint || undefined });
-    return items.slice(0, 12);
-}
-exports.albumLibrary = albumLibrary;
-function activeAlbum(cap, now = Date.now()) {
-    const items = albumLibrary(cap);
-    if (!items.length)
-        return { id: '', cover: '', background: '', title: '', artist: '', tint: cap.readingTint || undefined };
-    const base = Math.max(0, items.findIndex(a => a.id === cap.albumId));
-    const period = (cap.albumRotationMinutes ?? 0) * 60000, start = cap.albumRotationStart ?? 0;
-    const steps = period > 0 && start > 0 ? Math.floor(Math.max(0, now - start) / period) : 0;
-    return items[(base + steps) % items.length];
-}
-exports.activeAlbum = activeAlbum;
-function nextAlbumBoundary(cap, now) {
-    const period = (cap.albumRotationMinutes ?? 0) * 60000, start = cap.albumRotationStart ?? 0;
-    return period > 0 && start > 0 && albumLibrary(cap).length > 1 ? start + (Math.floor(Math.max(0, now - start) / period) + 1) * period : Infinity;
-}
-exports.nextAlbumBoundary = nextAlbumBoundary;
-function selectAlbum(cap, album, now = Date.now()) {
-    const next = JSON.parse(JSON.stringify(cap));
-    next.albumItems = albumLibrary(cap);
-    next.albumId = album.id;
-    next.albumCover = album.cover;
-    next.albumBackground = album.background;
-    next.title = album.title;
-    next.artist = album.artist;
-    if (album.tint)
-        next.readingTint = album.tint;
-    next.albumRotationStart = now;
-    return next;
-}
-exports.selectAlbum = selectAlbum;
 
 },
 "TimeCapabilities":function(require,module,exports){
@@ -2414,237 +2974,6 @@ function holidayFileDates(text) {
 exports.holidayFileDates = holidayFileDates;
 
 },
-"TimetableLayout":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.visibleLessonCount = exports.minuteOf = exports.weekLessons = exports.weekStart = exports.WeekLesson = exports.briefHeight = exports.lessonContext = exports.lessonRowHeight = exports.briefColumns = exports.timetableCapacity = exports.BRIEF_HEADER_HEIGHT = exports.LESSON_CELL_HEIGHT = exports.LESSON_MIN_WIDTH = void 0;
-const CapabilityData_1 = require("./CapabilityData");
-exports.LESSON_MIN_WIDTH = 104;
-exports.LESSON_CELL_HEIGHT = 32;
-exports.BRIEF_HEADER_HEIGHT = 18;
-const counts = new Map();
-class CapacityRecord {
-    constructor() {
-        this.semester = '';
-        this.courses = undefined;
-        this.days = undefined;
-        this.changes = undefined;
-        this.holidays = undefined;
-        this.skipHolidays = true;
-        this.count = 1;
-    }
-}
-const identities = new WeakMap();
-function remember(cap, count) {
-    const record = new CapacityRecord();
-    record.semester = cap.semester ?? '';
-    record.courses = cap.courses;
-    record.days = cap.teachingDays;
-    record.changes = cap.courseChanges;
-    record.holidays = cap.holidayDates;
-    record.skipHolidays = cap.skipHolidays !== false;
-    record.count = count;
-    identities.set(cap, record);
-    return count;
-}
-/** Reserve the busiest day across the semester and explicit transfers, not just today's count. */
-function timetableCapacity(cap) {
-    const identity = identities.get(cap);
-    if (identity && identity.semester === (cap.semester ?? '') && identity.courses === cap.courses && identity.days === cap.teachingDays && identity.changes === cap.courseChanges && identity.holidays === cap.holidayDates && identity.skipHolidays === (cap.skipHolidays !== false))
-        return identity.count;
-    const key = JSON.stringify([cap.semester, cap.courses, cap.teachingDays, cap.courseChanges, cap.holidayDates, cap.skipHolidays !== false]);
-    const cached = counts.get(key);
-    if (cached !== undefined)
-        return remember(cap, cached);
-    let maximum = 1;
-    for (let week = 1; week <= 60; week++) {
-        const days = [0, 0, 0, 0, 0, 0, 0];
-        for (const c of cap.courses ?? [])
-            if ((0, CapabilityData_1.courseInWeek)(c, week))
-                days[c.day - 1]++;
-        maximum = Math.max(maximum, ...days);
-    }
-    const dates = (cap.teachingDays ?? []).map((d) => d.date).concat((cap.courseChanges ?? []).map((d) => d.targetDate)).filter((d) => d.length > 0);
-    for (const date of Array.from(new Set(dates)))
-        maximum = Math.max(maximum, (0, CapabilityData_1.coursesOnDay)(cap, new Date(date + 'T12:00:00').getTime()).length);
-    if (counts.size >= 64)
-        counts.clear();
-    counts.set(key, maximum);
-    return remember(cap, maximum);
-}
-exports.timetableCapacity = timetableCapacity;
-function briefColumns(width) { return width >= 312 ? 3 : width >= 208 ? 2 : 1; }
-exports.briefColumns = briefColumns;
-/** Extra height buys readable title/room lines, never a larger copy of the same tile. */
-function lessonRowHeight(height, count, columns) {
-    const available = (height - exports.BRIEF_HEADER_HEIGHT) / Math.ceil(Math.max(1, count) / Math.max(1, columns));
-    return available >= 60 ? 60 : available >= 48 ? 48 : exports.LESSON_CELL_HEIGHT;
-}
-exports.lessonRowHeight = lessonRowHeight;
-function lessonContext(event, now) {
-    if (event.start > now) {
-        const minutes = Math.ceil((event.start - now) / 60000);
-        return minutes < 60 ? '距上课 ' + minutes + ' 分钟' : '课程时长 ' + Math.round((event.end - event.start) / 60000) + ' 分钟';
-    }
-    return event.end > now ? '剩余 ' + Math.ceil((event.end - now) / 60000) + ' 分钟' : '';
-}
-exports.lessonContext = lessonContext;
-function briefHeight(count, columns) { return exports.BRIEF_HEADER_HEIGHT + Math.ceil(Math.max(1, count) / columns) * exports.LESSON_CELL_HEIGHT; }
-exports.briefHeight = briefHeight;
-class WeekLesson {
-    constructor() {
-        this.event = { id: '', title: '', start: 0, end: 0, location: '', allDay: false };
-        this.day = 1;
-        this.lane = 0;
-        this.lanes = 1;
-    }
-}
-exports.WeekLesson = WeekLesson;
-function weekStart(semester, week) {
-    const start = new Date(semester + 'T12:00:00');
-    start.setDate(start.getDate() + (week - 1) * 7);
-    return start.getTime();
-}
-exports.weekStart = weekStart;
-/** Same effective calendar engine as the widget; overlapping courses get separate lanes. */
-function weekLessons(cap, week) {
-    const start = weekStart(cap.semester ?? '', week);
-    if (isNaN(start))
-        return [];
-    const out = [];
-    for (let day = 1; day <= 7; day++) {
-        const date = new Date(start);
-        date.setDate(date.getDate() + day - 1);
-        const events = (0, CapabilityData_1.coursesOnDay)(cap, date.getTime());
-        let cluster = [], ends = [], clusterEnd = 0;
-        for (const event of events) {
-            if (event.start >= clusterEnd) {
-                for (const item of cluster)
-                    item.lanes = ends.length;
-                cluster = [];
-                ends = [];
-            }
-            let lane = ends.findIndex((end) => end <= event.start);
-            if (lane < 0)
-                lane = ends.length;
-            ends[lane] = event.end;
-            clusterEnd = Math.max(clusterEnd, event.end);
-            const item = new WeekLesson();
-            item.event = event;
-            item.day = day;
-            item.lane = lane;
-            cluster.push(item);
-            out.push(item);
-        }
-        for (const item of cluster)
-            item.lanes = ends.length;
-    }
-    return out;
-}
-exports.weekLessons = weekLessons;
-function minuteOf(time) { const d = new Date(time); return d.getHours() * 60 + d.getMinutes(); }
-exports.minuteOf = minuteOf;
-/** Only whole lesson tiles enter the visible grid; source courses remain untouched. */
-function visibleLessonCount(height, count, columns) {
-    return Math.min(Math.max(0, count), Math.max(0, Math.floor((height - exports.BRIEF_HEADER_HEIGHT) / exports.LESSON_CELL_HEIGHT)) * Math.max(1, columns));
-}
-exports.visibleLessonCount = visibleLessonCount;
-
-},
-"TemplateSceneTypes":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.copyTemplateMark = exports.TemplateScene = exports.TemplateMark = void 0;
-class TemplateMark {
-    constructor() {
-        this.kind = 'rect';
-        this.x = 0;
-        this.y = 0;
-        this.w = 0;
-        this.h = 0;
-        this.r = 0;
-        this.clipX = 0;
-        this.clipY = 0;
-        this.clipW = 0;
-        this.clipH = 0;
-        this.color = '#222823';
-        this.end = '';
-        this.radial = false;
-        this.fx = 0.5;
-        this.fy = 0.5;
-        this.shadowBlur = 0;
-        this.shadowY = 0;
-        this.shadowColor = '';
-        this.path = '';
-        this.angle = 0;
-        this.opacity = 1;
-        this.text = '';
-        this.lines = 1;
-        this.size = 16;
-        this.weight = 400;
-        this.align = 'left';
-        this.font = 'sans-serif';
-        this.start = 0;
-        this.sweep = 360;
-        this.stroke = 0;
-        this.layer = 0;
-        this.src = '';
-        this.fit = 'cover';
-    }
-}
-exports.TemplateMark = TemplateMark;
-class TemplateScene {
-    constructor() {
-        this.width = 300;
-        this.height = 300;
-        this.surface = true;
-        this.marks = [];
-        this.background = '#F1EDE3';
-        this.ink = '#30362D';
-        this.accent = '#B6593D';
-    }
-}
-exports.TemplateScene = TemplateScene;
-function copyTemplateMark(source) {
-    const mark = new TemplateMark();
-    mark.kind = source.kind;
-    mark.x = source.x;
-    mark.y = source.y;
-    mark.w = source.w;
-    mark.h = source.h;
-    mark.r = source.r;
-    mark.clipX = source.clipX;
-    mark.clipY = source.clipY;
-    mark.clipW = source.clipW;
-    mark.clipH = source.clipH;
-    mark.color = source.color;
-    mark.end = source.end;
-    mark.radial = source.radial;
-    mark.fx = source.fx;
-    mark.fy = source.fy;
-    mark.shadowBlur = source.shadowBlur;
-    mark.shadowY = source.shadowY;
-    mark.shadowColor = source.shadowColor;
-    mark.path = source.path;
-    mark.angle = source.angle;
-    mark.opacity = source.opacity;
-    mark.text = source.text;
-    mark.lines = source.lines;
-    mark.size = source.size;
-    mark.weight = source.weight;
-    mark.align = source.align;
-    mark.font = source.font;
-    mark.start = source.start;
-    mark.sweep = source.sweep;
-    mark.stroke = source.stroke;
-    mark.layer = source.layer;
-    mark.src = source.src;
-    mark.fit = source.fit;
-    return mark;
-}
-exports.copyTemplateMark = copyTemplateMark;
-
-},
 "PetTemplatePerformance":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -2662,13 +2991,13 @@ exports.isLocalPetPortrait = isLocalPetPortrait;
 exports.PET_COUNTDOWN_POSES = ['peek', 'cheer', 'lookback'];
 exports.PET_WEATHER_POSES = ['lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
 exports.PET_WIDGET_POSES = ['peek', 'cheer', 'lookback', 'sleep', 'lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
-const PET_COURSE_POSES = ['peek', 'cheer'];
+const PET_COURSE_POSES = ['cheer', 'sleep'];
 const PET_BATTERY_POSES = ['cheer', 'lookback', 'sleep'];
 const PET_CLOCK_POSES = ['sleep'];
 function petTemplatePoses(id) {
     return id === 'pet-countdown' ? exports.PET_COUNTDOWN_POSES : id === 'pet-timetable' ? PET_COURSE_POSES :
         id === 'pet-battery' ? PET_BATTERY_POSES : id === 'pet-depth-clock' ? PET_CLOCK_POSES :
-            id === 'pet-weather' ? exports.PET_WEATHER_POSES : [];
+            id === 'pet-weather' ? ['cheer'] : [];
 }
 exports.petTemplatePoses = petTemplatePoses;
 function petWeatherPerformance(condition, celsius, hour, hasSnapshot) {
@@ -3658,6 +3987,7 @@ exports.autoFramePhotoDepth = autoFramePhotoDepth;
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.normalizeCapability = exports.contrastingInk = exports.serializeDoorCards = exports.serializeFaceCards = exports.normalizeState = exports.normalizeElement = exports.localImageSource = exports.normalizeBox = exports.bounded = exports.defaultState = exports.cardCornerRadius = exports.shapeRadius = exports.materialColors = exports.typeLabel = exports.FridgeState = exports.normalizeBackground = exports.CanvasBackground = exports.BackgroundAnchor = exports.DoorState = exports.FridgeCard = exports.CanvasElement = exports.PhotoDepthCrop = exports.ElementBox = exports.CAPABILITIES = exports.CapType = exports.MIN_SUBJECT_EDGE = exports.ALBUM_CARD_CORNER_RADIUS = exports.ALBUM_CORNER_RADIUS = exports.ALBUM_INSET = exports.RECT_CORNER_RADIUS = exports.MIN_CARD_EDGE = exports.BOARD_H = exports.BOARD_W = void 0;
+const AlbumEdges_1 = require("./AlbumEdges");
 const TemplateFillPolicy_1 = require("./TemplateFillPolicy");
 const PetProfile_1 = require("./PetProfile");
 const TemplateGroupMigration_1 = require("./TemplateGroupMigration");
@@ -4125,6 +4455,7 @@ function normalizeCapability(raw) {
         const hex = (v) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : '';
         cap.albumCover = local(raw.albumCover);
         cap.albumBackground = local(raw.albumBackground);
+        cap.albumEdges = (0, AlbumEdges_1.normalizeAlbumEdgeColors)(raw.albumEdges);
         cap.albumId = typeof raw.albumId === 'string' ? raw.albumId.slice(0, 96) : '';
         cap.albumSource = ['local', 'musicbrainz'].includes(raw.albumSource ?? '') ? raw.albumSource : '';
         cap.artist = typeof raw.artist === 'string' ? raw.artist.slice(0, 160) : '';
@@ -4133,7 +4464,7 @@ function normalizeCapability(raw) {
         cap.albumRotationMinutes = [60, 180, 360, 1440].includes(raw.albumRotationMinutes ?? 0) ? raw.albumRotationMinutes : 0;
         cap.albumRotationStart = bounded(raw.albumRotationStart ?? 0, 0, 8640000000000000, 0);
         const ids = [];
-        cap.albumItems = (Array.isArray(raw.albumItems) ? raw.albumItems : []).filter((a) => a !== null && a !== undefined && typeof a.id === 'string' && a.id.length > 0 && !!local(a.cover) && !!local(a.background) && !ids.includes(a.id.slice(0, 96)) && (ids.push(a.id.slice(0, 96)) > 0)).slice(0, 12).map((a) => ({ id: a.id.slice(0, 96), cover: local(a.cover), background: local(a.background), title: typeof a.title === 'string' ? a.title.slice(0, 160) : '', artist: typeof a.artist === 'string' ? a.artist.slice(0, 160) : '', tint: hex(a.tint) || undefined }));
+        cap.albumItems = (Array.isArray(raw.albumItems) ? raw.albumItems : []).filter((a) => a !== null && a !== undefined && typeof a.id === 'string' && a.id.length > 0 && !!local(a.cover) && !!local(a.background) && !ids.includes(a.id.slice(0, 96)) && (ids.push(a.id.slice(0, 96)) > 0)).slice(0, 12).map((a) => ({ id: a.id.slice(0, 96), cover: local(a.cover), background: local(a.background), title: typeof a.title === 'string' ? a.title.slice(0, 160) : '', artist: typeof a.artist === 'string' ? a.artist.slice(0, 160) : '', tint: hex(a.tint) || undefined, edges: (0, AlbumEdges_1.normalizeAlbumEdgeColors)(a.edges) }));
     }
     if (raw.k === 'worldclock')
         cap.zone = (0, TimeCapabilities_1.clockZone)(typeof raw.zone === 'string' ? raw.zone : '');
@@ -4363,7 +4694,7 @@ exports.compositionLayout = compositionLayout;
 "PetProfile":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.petBodyMesh = exports.savePetProfile = exports.loadPetProfile = exports.petAppearanceKey = exports.interactWithPet = exports.recordPetBondEvent = exports.petBondStage = exports.petPoseFrame = exports.resolvePetAction = exports.normalizePetPlacement = exports.normalizePetProfile = exports.petPaletteById = exports.PET_PALETTES = exports.PET_SPECIES_LIST = exports.PetPlacement = exports.PetProfile = exports.PET_STORAGE_KEY = void 0;
+exports.petBodyMesh = exports.savePetProfile = exports.loadPetProfile = exports.petClockRoomKey = exports.petAppearanceKey = exports.interactWithPet = exports.recordPetBondEvent = exports.petBondStage = exports.petPoseFrame = exports.resolvePetAction = exports.normalizePetPlacement = exports.normalizePetProfile = exports.petPaletteById = exports.PET_PALETTES = exports.PET_SPECIES_LIST = exports.PetPlacement = exports.PetProfile = exports.PET_STORAGE_KEY = void 0;
 const PetWorld_1 = require("./PetWorld");
 exports.PET_STORAGE_KEY = 'fridge_pet_profile_v1';
 class PetProfile {
@@ -4638,6 +4969,15 @@ function petAppearanceKey(profile) {
     return [profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear].join(':');
 }
 exports.petAppearanceKey = petAppearanceKey;
+function petClockRoomKey(profile, darkMode) {
+    const dark = profile.roomLighting === 'night' || (profile.roomLighting === 'system' && darkMode);
+    const lamp = profile.lampConfigured ? profile.lampOn : dark;
+    return [petAppearanceKey(profile).replace(/:/g, '_'), profile.world, dark ? 'n' : 'd',
+        profile.lampVisible ? (lamp ? 'l1' : 'l0') : 'lx', profile.plantVisible ? 'p1' : 'p0',
+        profile.vinylVisible ? 'v1' : 'v0', profile.roomDetailsVisible ? 'r1' : 'r0',
+        String(profile.beachDecor), String(profile.beachPlay), String(profile.glasshouseDecor)].join('_');
+}
+exports.petClockRoomKey = petClockRoomKey;
 async function loadPetProfile(prefs) {
     const raw = await prefs.get(exports.PET_STORAGE_KEY, '');
     if (!raw)
@@ -4874,6 +5214,8 @@ exports.ALL_CARD_TEMPLATES = [
     { "id": "album-standby", "kind": "album", "name": "黑胶电台", "sources": ["album"] },
     { "id": "album-record", "kind": "album", "name": "唱片", "sources": ["album"] },
     { "id": "album-cover", "kind": "album", "name": "封面", "sources": ["album"] },
+    { "id": "album-sleeve-stage", "kind": "album", "name": "唱片封套", "sources": ["album"] },
+    { "id": "album-ink", "kind": "album", "name": "对开", "sources": ["album"] },
     { "id": "album-sleeve", "kind": "album", "name": "唱片袋", "sources": ["album"] },
     { "id": "mix-nightstand", "kind": "ensemble", "name": "床头夜光", "sources": ["clock", "agenda", "battery"] },
     { "id": "mix-duo", "kind": "ensemble", "name": "双栏看板", "sources": ["clock", "countdown", "calendar"] },
@@ -4886,7 +5228,7 @@ exports.ALL_CARD_TEMPLATES = [
     { "id": "pet-depth-clock", "kind": "clock", "name": "小贴景深", "sources": ["clock"] },
     { "id": "pet-battery", "kind": "battery", "name": "小贴电量", "sources": ["battery"] },
     { "id": "pet-countdown", "kind": "countdown", "name": "小贴倒数", "sources": ["countdown"] },
-    { "id": "pet-timetable", "kind": "timetable", "name": "小贴课表", "sources": ["timetable"] },
+    { "id": "pet-timetable", "kind": "timetable", "name": "小贴课签", "sources": ["timetable"] },
     { "id": "pet-weather", "kind": "weatherLocal", "name": "小贴天气", "sources": ["weatherLocal"] }
 ];
 // Retired designs are no longer offered, but saved canvases, Forms, and imports still resolve them.
@@ -4920,7 +5262,7 @@ function normalizeCardTemplate(raw) {
     return { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: typeof raw.depthGrid === 'string' && /^[0-9a-f]{256}$/i.test(raw.depthGrid) ? raw.depthGrid.toLowerCase() : undefined, clockPosition: ['top-left', 'top', 'top-right', 'bottom-left', 'bottom', 'bottom-right'].includes(raw.clockPosition ?? '') ? raw.clockPosition : 'top', clockAuto: raw.clockAuto === true, clockInk: ['#FFFFFF', '#202222'].includes(raw.clockInk ?? '') ? raw.clockInk : '', photoFraming: raw.photoFraming === 'cover' ? 'cover' : 'fit', photoMode: raw.photoMode === 'photo' ? 'photo' : 'subject', background: raw.background === 'smart' ? 'smart' : 'template', sources: sources, version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, petAppearance: isPetTemplate(raw.id) && (raw.petAppearance === 'space' || raw.petAppearance === 'photo') ? raw.petAppearance : undefined, petBackdrop: raw.id === 'pet-depth-clock' && raw.petBackdrop === 'space' ? 'space' : undefined, petForeground: (raw.id === 'pet-depth-clock' || raw.id === 'pet-weather') && raw.petForeground === false ? false : undefined, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) };
 }
 exports.normalizeCardTemplate = normalizeCardTemplate;
-function newCardTemplate(id) { const cover = id === 'portrait-magazine' || id === 'mix-portrait' || id === 'anniversary-photo'; return { photoMode: cover ? 'photo' : 'subject', photoFraming: cover ? 'cover' : 'fit', background: 'template', version: 1, id, palette: '', fill: false, depth: true, petAppearance: isPetTemplate(id) ? 'space' : undefined, zoom: 1, offsetX: 0, offsetY: 0 }; }
+function newCardTemplate(id) { const cover = id === 'portrait-magazine' || id === 'mix-portrait' || id === 'anniversary-photo'; return { photoMode: cover ? 'photo' : 'subject', photoFraming: cover ? 'cover' : 'fit', background: 'template', version: 1, id, palette: '', fill: false, depth: true, petAppearance: isPetTemplate(id) ? 'space' : undefined, petBackdrop: id === 'pet-depth-clock' ? 'space' : undefined, zoom: 1, offsetX: 0, offsetY: 0 }; }
 exports.newCardTemplate = newCardTemplate;
 function copyCardTemplate(raw, includeSources = true) { return raw ? { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: raw.depthGrid, clockPosition: raw.clockPosition, clockAuto: raw.clockAuto, clockInk: raw.clockInk, photoFraming: raw.photoFraming, photoMode: raw.photoMode, background: raw.background, sources: includeSources && raw.sources ? JSON.parse(JSON.stringify(raw.sources)) : undefined, version: raw.version, id: raw.id, palette: raw.palette, fill: raw.fill, depth: raw.depth, petForeground: raw.petForeground, petAppearance: raw.petAppearance, petBackdrop: raw.petBackdrop, zoom: raw.zoom, offsetX: raw.offsetX, offsetY: raw.offsetY } : undefined; }
 exports.copyCardTemplate = copyCardTemplate;
@@ -5130,343 +5472,6 @@ function templateSubjectBox(photo, frame) {
 exports.templateSubjectBox = templateSubjectBox;
 
 },
-"AlbumAdaptiveColor":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.deriveAlbumScheme = exports.AlbumAdaptiveScheme = void 0;
-const BackgroundPalette_1 = require("./BackgroundPalette");
-class AlbumAdaptiveScheme {
-    constructor() {
-        this.posterBg = '#2855BC';
-        this.posterInk = '#FFFFFF';
-        this.accentBg = '#1D4ED8';
-        this.accentInk = '#FFFFFF';
-        this.lightSurface = '#F3F4F8';
-        this.lightCard = '#FFFFFF';
-        this.lightInk = '#14171F';
-        this.lightSub = '#2855BC';
-        this.darkSurface = '#12151E';
-        this.darkCard = '#1D2230';
-        this.darkInk = '#F5F7FA';
-        this.darkSub = '#93C5FD';
-    }
-}
-exports.AlbumAdaptiveScheme = AlbumAdaptiveScheme;
-function wcagInk(hex) {
-    const r = parseInt(hex.slice(1, 3), 16) / 255;
-    const g = parseInt(hex.slice(3, 5), 16) / 255;
-    const b = parseInt(hex.slice(5, 7), 16) / 255;
-    const lin = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-    const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-    return lum > 0.34 ? '#14161D' : '#FFFFFF';
-}
-/** Pure perceptual CIELAB derivation from the album's sampled swatch (zero frame-time image reads). */
-function deriveAlbumScheme(seedHex) {
-    const valid = /^#[0-9a-fA-F]{6}$/.test(seedHex) ? seedHex : '#2855BC';
-    const lab = (0, BackgroundPalette_1.colorLab)(valid);
-    const chroma = Math.hypot(lab.a, lab.b);
-    const boost = chroma > 4 ? Math.min(62, Math.max(36, chroma * 1.28)) / chroma : 0;
-    const a = lab.a * boost;
-    const b = lab.b * boost;
-    const out = new AlbumAdaptiveScheme();
-    out.posterBg = chroma > 4
-        ? (0, BackgroundPalette_1.labColor)({ l: Math.max(34, Math.min(64, lab.l)), a: a, b: b })
-        : '#243B6B';
-    out.posterInk = wcagInk(out.posterBg);
-    out.accentBg = chroma > 4
-        ? (0, BackgroundPalette_1.labColor)({ l: Math.max(42, Math.min(70, lab.l * 1.06)), a: a * 1.08, b: b * 1.08 })
-        : '#2E5BFF';
-    out.accentInk = wcagInk(out.accentBg);
-    out.lightSurface = (0, BackgroundPalette_1.labColor)({ l: 93.5, a: lab.a * 0.16, b: lab.b * 0.16 });
-    out.lightCard = '#FFFFFF';
-    out.lightInk = '#14161D';
-    out.lightSub = chroma > 6 ? (0, BackgroundPalette_1.labColor)({ l: 38, a: a * 0.85, b: b * 0.85 }) : '#475569';
-    out.darkSurface = (0, BackgroundPalette_1.labColor)({ l: 13.5, a: lab.a * 0.22, b: lab.b * 0.22 });
-    out.darkCard = (0, BackgroundPalette_1.labColor)({ l: 21.5, a: lab.a * 0.24, b: lab.b * 0.24 });
-    out.darkInk = '#F6F8FB';
-    out.darkSub = chroma > 6 ? (0, BackgroundPalette_1.labColor)({ l: 78, a: a * 0.65, b: b * 0.65 }) : '#CBD5E1';
-    return out;
-}
-exports.deriveAlbumScheme = deriveAlbumScheme;
-
-},
-"BackgroundPalette":function(require,module,exports){
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.canvasBlendPixels = exports.blendPixels = exports.reduceBackgroundAnchors = exports.fluidBase = exports.smartTone = exports.combineColors = exports.backgroundTone = exports.representativeColor = exports.representativePalette = exports.representativeSwatches = exports.labColor = exports.colorLab = void 0;
-function linear(c) { return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }
-function encoded(c) { return Math.max(0, Math.min(255, Math.round(255 * (c <= .0031308 ? 12.92 * c : 1.055 * Math.max(0, c) ** (1 / 2.4) - .055)))); }
-function colorLab(hex) {
-    const r = linear(parseInt(hex.slice(1, 3), 16) / 255), g = linear(parseInt(hex.slice(3, 5), 16) / 255), b = linear(parseInt(hex.slice(5, 7), 16) / 255);
-    const f = (v) => v > .008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
-    const x = f((r * .4124564 + g * .3575761 + b * .1804375) / .95047), y = f(r * .2126729 + g * .7151522 + b * .072175), z = f((r * .0193339 + g * .119192 + b * .9503041) / 1.08883);
-    return { l: 116 * y - 16, a: 500 * (x - y), b: 200 * (y - z) };
-}
-exports.colorLab = colorLab;
-function labRGB(lab) {
-    const y = (lab.l + 16) / 116, x = y + lab.a / 500, z = y - lab.b / 200;
-    const f = (v) => v ** 3 > .008856 ? v ** 3 : (v - 16 / 116) / 7.787;
-    const X = f(x) * .95047, Y = f(y), Z = f(z) * 1.08883;
-    return [encoded(X * 3.2404542 - Y * 1.5371385 - Z * .4985314), encoded(-X * .969266 + Y * 1.8760108 + Z * .041556), encoded(X * .0556434 - Y * .2040259 + Z * 1.0572252)];
-}
-function labColor(lab) { return '#' + labRGB(lab).map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(); }
-exports.labColor = labColor;
-function distance(a, b) { return (a.l - b.l) ** 2 + (a.a - b.a) ** 2 + (a.b - b.b) ** 2; }
-/** Alpha-weighted perceptual clusters: transparent padding and white margins do not vote. */
-function representativeSwatches(rgba, premultiplied = false, limit = 3, areaWeighted = false) {
-    const bins = new Map();
-    for (let i = 0; i < rgba.length; i += 4) {
-        const alpha = rgba[i + 3] / 255;
-        if (alpha < (areaWeighted ? .1 : .35))
-            continue;
-        const scale = premultiplied ? 1 / alpha : 1;
-        const r = Math.min(255, rgba[i] * scale), g = Math.min(255, rgba[i + 1] * scale), b = Math.min(255, rgba[i + 2] * scale);
-        const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255, light = (r + g + b) / 765;
-        if (!areaWeighted && (light > .97 || light < .035))
-            continue;
-        const key = (Math.round(r / 24) << 10) | (Math.round(g / 24) << 5) | Math.round(b / 24);
-        const weight = areaWeighted ? alpha : alpha * (.2 + chroma) * (.45 + Math.min(light, 1 - light));
-        const previous = bins.get(key);
-        if (previous !== undefined)
-            previous.weight += weight;
-        else
-            bins.set(key, { color: '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''), weight: weight });
-    }
-    const points = Array.from(bins.values()).sort((a, b) => b.weight - a.weight).slice(0, 96);
-    if (points.length === 0)
-        return [{ color: '#C5C1B8', weight: 1 }];
-    const labs = points.map((p) => colorLab(p.color)), centres = [labs[0]];
-    for (let c = 1; c < Math.min(limit, labs.length); c++) {
-        let best = 0, score = -1;
-        for (let i = 0; i < labs.length; i++) {
-            const d = Math.min(...centres.map((p) => distance(p, labs[i]))) * Math.sqrt(points[i].weight);
-            if (d > score) {
-                score = d;
-                best = i;
-            }
-        }
-        centres.push(labs[best]);
-    }
-    let weights = [];
-    for (let pass = 0; pass < 5; pass++) {
-        weights = centres.map(() => 0);
-        const sums = centres.map(() => ({ l: 0, a: 0, b: 0 }));
-        for (let i = 0; i < labs.length; i++) {
-            let at = 0, best = Infinity;
-            for (let c = 0; c < centres.length; c++) {
-                const d = distance(labs[i], centres[c]);
-                if (d < best) {
-                    best = d;
-                    at = c;
-                }
-            }
-            const w = points[i].weight;
-            weights[at] += w;
-            sums[at].l += labs[i].l * w;
-            sums[at].a += labs[i].a * w;
-            sums[at].b += labs[i].b * w;
-        }
-        for (let c = 0; c < centres.length; c++)
-            if (weights[c] > 0)
-                centres[c] = { l: sums[c].l / weights[c], a: sums[c].a / weights[c], b: sums[c].b / weights[c] };
-    }
-    const total = weights.reduce((sum, w) => sum + w, 0);
-    return centres.map((c, i) => ({ color: labColor(c), weight: weights[i] / Math.max(total, .001) }))
-        .filter((p) => p.weight > .005).sort((a, b) => b.weight - a.weight);
-}
-exports.representativeSwatches = representativeSwatches;
-function representativePalette(rgba, premultiplied = false) {
-    return representativeSwatches(rgba, premultiplied).map((p) => p.color);
-}
-exports.representativePalette = representativePalette;
-function representativeColor(rgba, premultiplied = false) { return representativePalette(rgba, premultiplied)[0]; }
-exports.representativeColor = representativeColor;
-/** Quiet colour wash, not a saturated average or a harsh complementary colour. */
-function backgroundTone(color) {
-    const lab = colorLab(color), c = Math.hypot(lab.a, lab.b), scale = c > 0 ? Math.min(14, c * .28) / c : 0;
-    return labColor({ l: 91, a: lab.a * scale, b: lab.b * scale + .8 });
-}
-exports.backgroundTone = backgroundTone;
-function combineColors(colors) {
-    let total = 0, l = 0, a = 0, b = 0;
-    for (const p of colors) {
-        const lab = colorLab(p.color), c = Math.hypot(lab.a, lab.b), w = p.weight * (.15 + Math.min(c, 50) / 50);
-        l += lab.l * w;
-        a += lab.a * w;
-        b += lab.b * w;
-        total += w;
-    }
-    return total > 0 ? labColor({ l: l / total, a: a / total, b: b / total }) : '#C5C1B8';
-}
-exports.combineColors = combineColors;
-function smartTone(colors) {
-    if (colors.length === 0)
-        return '#F2F1EE';
-    let total = 0, a = 0, b = 0;
-    for (const p of colors) {
-        const lab = colorLab(p.color), c = Math.hypot(lab.a, lab.b), w = p.weight * (.25 + Math.min(c, 50) / 50);
-        a += lab.a * w;
-        b += lab.b * w;
-        total += w;
-    }
-    return backgroundTone(labColor({ l: 65, a: a / Math.max(total, .001), b: b / Math.max(total, .001) }));
-}
-exports.smartTone = smartTone;
-/** The historical renderer uses the dominant source colour as its foundation. */
-function fluidBase(colors) {
-    return colors.slice().sort((a, b) => b.weight - a.weight)[0]?.color ?? '#C5C1B8';
-}
-exports.fluidBase = fluidBase;
-/** Bounded weighted colour/spatial quantization. A top-N cut discards quieter hues
- * entirely when several similarly coloured subjects occupy the canvas. Preserve
- * their colour mass instead, while distant same-colour subjects retain a fold. */
-function reduceBackgroundAnchors(points, limit = 6) {
-    const source = points.filter((p) => p.weight > 0).slice().sort((a, b) => b.weight - a.weight);
-    if (source.length <= limit)
-        return source;
-    const labs = source.map((p) => colorLab(p.color));
-    const metric = (i, j) => distance(labs[i], labs[j]) + 225 * ((source[i].x - source[j].x) ** 2 + (source[i].y - source[j].y) ** 2);
-    const chosen = [0];
-    while (chosen.length < limit) {
-        let best = -1, score = -1;
-        for (let i = 0; i < source.length; i++) {
-            if (chosen.includes(i))
-                continue;
-            const value = source[i].weight * Math.min(...chosen.map((j) => metric(i, j)));
-            if (value > score) {
-                best = i;
-                score = value;
-            }
-        }
-        if (best < 0)
-            break;
-        chosen.push(best);
-    }
-    const result = chosen.map(() => ({ x: 0, y: 0, color: '', weight: 0 }));
-    const sums = chosen.map(() => ({ l: 0, a: 0, b: 0 }));
-    for (let i = 0; i < source.length; i++) {
-        let at = 0, best = Infinity;
-        for (let j = 0; j < chosen.length; j++) {
-            const d = metric(i, chosen[j]);
-            if (d < best) {
-                best = d;
-                at = j;
-            }
-        }
-        const p = source[i], out = result[at], lab = labs[i];
-        out.weight += p.weight;
-        out.x += p.x * p.weight;
-        out.y += p.y * p.weight;
-        sums[at].l += lab.l * p.weight;
-        sums[at].a += lab.a * p.weight;
-        sums[at].b += lab.b * p.weight;
-    }
-    return result.map((p, i) => ({
-        x: p.x / Math.max(p.weight, 1e-12), y: p.y / Math.max(p.weight, 1e-12), color: labColor({ l: sums[i].l / Math.max(p.weight, 1e-12), a: sums[i].a / Math.max(p.weight, 1e-12), b: sums[i].b / Math.max(p.weight, 1e-12) }), weight: p.weight
-    })).filter((p) => p.weight > 0).sort((a, b) => b.weight - a.weight);
-}
-exports.reduceBackgroundAnchors = reduceBackgroundAnchors;
-/** FluidGradient port: solid radial cores, source-over base, Overlay light folds, final blur.
- * Adapted from Cindori/FluidGradient (MIT); see THIRD_PARTY_NOTICES.md. A deterministic pose is
- * rendered off-thread so FormKit, preview and exported artwork share identical pixels.
- */
-function blendPixels(anchors, base, width, height) {
-    return renderFluidPixels(anchors, base, width, height, false);
-}
-exports.blendPixels = blendPixels;
-function renderFluidPixels(anchors, base, width, height, canvas) {
-    const bytes = new Uint8Array(width * height * 4);
-    const rgb = (hex) => [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255];
-    const fields = anchors.slice().sort((a, b) => {
-        if (canvas) {
-            const ca = colorLab(a.color), cb = colorLab(b.color), na = Math.hypot(ca.a, ca.b) < 16, nb = Math.hypot(cb.a, cb.b) < 16;
-            if (na !== nb)
-                return na ? -1 : 1;
-        }
-        return b.weight - a.weight || (canvas ? a.color.localeCompare(b.color) : 0);
-    });
-    const foundation = canvas && fields.length > 0 ? combineColors(fields) : fields.length > 0 ? fluidBase(fields) : base;
-    const foundationLab = colorLab(foundation);
-    const neutral = rgb(canvas ? labColor({ l: Math.max(78, foundationLab.l), a: foundationLab.a, b: foundationLab.b }) : foundation), maxWeight = Math.max(.001, ...fields.map((p) => p.weight));
-    const colors = fields.map((p) => {
-        if (!canvas)
-            return rgb(p.color);
-        const lab = colorLab(p.color), neutralField = Math.hypot(lab.a, lab.b) < 16;
-        const light = neutralField ? Math.max(76, lab.l) : Math.max(lab.l, 72 - (72 - lab.l) * .3);
-        return rgb(labColor({ l: light, a: lab.a, b: lab.b }));
-    });
-    const profiles = fields.map((p, k) => {
-        const relative = p.weight / maxWeight, radius = canvas ? .24 + .25 * Math.pow(relative, .25) : .3 + .45 * ((k * 7 + 3) % 11) / 10;
-        const ry = radius * Math.max(width / height, 1) * (canvas ? .85 + .25 * ((k * 5 + 1) % 7) / 6 : .65 + .9 * ((k * 5 + 1) % 7) / 6);
-        const lab = colorLab(p.color), neutralField = canvas && Math.hypot(lab.a, lab.b) < 16;
-        return { radius: radius, ry: ry, opacity: canvas ? (neutralField ? .38 : .55 + .4 * Math.pow(relative, .3)) : .95 * Math.pow(relative, .75), hx: Math.max(0, Math.min(1, p.x + (canvas ? .07 : .28) * Math.sin(k * 2.4 + 1))), hy: Math.max(0, Math.min(1, p.y + (canvas ? .06 : .24) * Math.cos(k * 1.7 + 1))) };
-    });
-    const core = (r) => r <= .9 ? 1 : r >= 1 ? 0 : 1 - (r - .9) / .1;
-    const overlay = (b, h) => b < .5 ? 2 * b * h : 1 - 2 * (1 - b) * (1 - h);
-    // Artwork supplies source positions; the canvas profile moves its colour fields
-    // into exposed space. An independently displaced highlight supplies light folds.
-    for (let y = 0; y < height; y++)
-        for (let x = 0; x < width; x++) {
-            const nx = x / Math.max(1, width - 1), ny = y / Math.max(1, height - 1);
-            const out = neutral.slice(), high = [0, 0, 0];
-            let alpha = 0;
-            for (let k = 0; k < fields.length; k++) {
-                const p = fields[k], profile = profiles[k], radius = profile.radius, ry = profile.ry, opacity = profile.opacity;
-                const a = core(Math.hypot((nx - p.x) / radius, (ny - p.y) / ry)) * opacity;
-                for (let c = 0; c < 3; c++)
-                    out[c] = colors[k][c] * a + out[c] * (1 - a);
-                const hx = profile.hx, hy = profile.hy;
-                const ha = core(Math.hypot((nx - hx) / (radius * .85), (ny - hy) / (ry * .85))) * opacity * (canvas ? .55 : 1);
-                for (let c = 0; c < 3; c++)
-                    high[c] = colors[k][c] * ha + high[c] * (1 - ha);
-                alpha = ha + alpha * (1 - ha);
-            }
-            const i = (y * width + x) * 4;
-            for (let c = 0; c < 3; c++) {
-                const mixed = alpha > 0 ? out[c] * (1 - alpha) + overlay(out[c], high[c] / alpha) * alpha : out[c];
-                bytes[i + c] = Math.round(255 * (canvas && mixed < out[c] ? out[c] + (mixed - out[c]) * .2 : mixed));
-            }
-            bytes[i + 3] = 255;
-        }
-    // Separable blur on the generated colour field, not on card artwork. O(pixels), off UI thread.
-    const radius = Math.max(2, Math.round(canvas ? Math.min(width, height) * .09 : Math.pow(Math.min(width, height), .75))), span = radius * 2 + 1;
-    let input = bytes;
-    for (let pass = 0; pass < 3; pass++) {
-        const horizontalBytes = new Uint8Array(bytes.length), output = new Uint8Array(bytes.length);
-        for (let y = 0; y < height; y++)
-            for (let c = 0; c < 3; c++) {
-                let sum = 0;
-                for (let k = -radius; k <= radius; k++)
-                    sum += input[(y * width + Math.max(0, Math.min(width - 1, k))) * 4 + c];
-                for (let x = 0; x < width; x++) {
-                    horizontalBytes[(y * width + x) * 4 + c] = Math.round(sum / span);
-                    sum += input[(y * width + Math.min(width - 1, x + radius + 1)) * 4 + c] - input[(y * width + Math.max(0, x - radius)) * 4 + c];
-                }
-            }
-        for (let x = 0; x < width; x++)
-            for (let c = 0; c < 3; c++) {
-                let sum = 0;
-                for (let k = -radius; k <= radius; k++)
-                    sum += horizontalBytes[(Math.max(0, Math.min(height - 1, k)) * width + x) * 4 + c];
-                for (let y = 0; y < height; y++) {
-                    output[(y * width + x) * 4 + c] = Math.round(sum / span);
-                    sum += horizontalBytes[(Math.min(height - 1, y + radius + 1) * width + x) * 4 + c] - horizontalBytes[(Math.max(0, y - radius) * width + x) * 4 + c];
-                }
-            }
-        for (let i = 3; i < output.length; i += 4)
-            output[i] = 255;
-        input = output;
-    }
-    return input;
-}
-/** Canvas keeps the layered FluidGradient language, with bounded visual support
- * for minority hues. Album backgrounds continue to use their historical profile. */
-function canvasBlendPixels(anchors, base, width, height) {
-    return renderFluidPixels(anchors, base, width, height, true);
-}
-exports.canvasBlendPixels = canvasBlendPixels;
-
-},
 "CapabilityCalendar":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -5522,6 +5527,143 @@ function calendarDetails(month) {
     return labels;
 }
 exports.calendarDetails = calendarDetails;
+
+},
+"TimetableLayout":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.visibleLessonCount = exports.minuteOf = exports.weekLessons = exports.weekStart = exports.WeekLesson = exports.briefHeight = exports.lessonContext = exports.lessonRowHeight = exports.briefColumns = exports.timetableCapacity = exports.BRIEF_HEADER_HEIGHT = exports.LESSON_CELL_HEIGHT = exports.LESSON_MIN_WIDTH = void 0;
+const CapabilityData_1 = require("./CapabilityData");
+exports.LESSON_MIN_WIDTH = 104;
+exports.LESSON_CELL_HEIGHT = 32;
+exports.BRIEF_HEADER_HEIGHT = 18;
+const counts = new Map();
+class CapacityRecord {
+    constructor() {
+        this.semester = '';
+        this.courses = undefined;
+        this.days = undefined;
+        this.changes = undefined;
+        this.holidays = undefined;
+        this.skipHolidays = true;
+        this.count = 1;
+    }
+}
+const identities = new WeakMap();
+function remember(cap, count) {
+    const record = new CapacityRecord();
+    record.semester = cap.semester ?? '';
+    record.courses = cap.courses;
+    record.days = cap.teachingDays;
+    record.changes = cap.courseChanges;
+    record.holidays = cap.holidayDates;
+    record.skipHolidays = cap.skipHolidays !== false;
+    record.count = count;
+    identities.set(cap, record);
+    return count;
+}
+/** Reserve the busiest day across the semester and explicit transfers, not just today's count. */
+function timetableCapacity(cap) {
+    const identity = identities.get(cap);
+    if (identity && identity.semester === (cap.semester ?? '') && identity.courses === cap.courses && identity.days === cap.teachingDays && identity.changes === cap.courseChanges && identity.holidays === cap.holidayDates && identity.skipHolidays === (cap.skipHolidays !== false))
+        return identity.count;
+    const key = JSON.stringify([cap.semester, cap.courses, cap.teachingDays, cap.courseChanges, cap.holidayDates, cap.skipHolidays !== false]);
+    const cached = counts.get(key);
+    if (cached !== undefined)
+        return remember(cap, cached);
+    let maximum = 1;
+    for (let week = 1; week <= 60; week++) {
+        const days = [0, 0, 0, 0, 0, 0, 0];
+        for (const c of cap.courses ?? [])
+            if ((0, CapabilityData_1.courseInWeek)(c, week))
+                days[c.day - 1]++;
+        maximum = Math.max(maximum, ...days);
+    }
+    const dates = (cap.teachingDays ?? []).map((d) => d.date).concat((cap.courseChanges ?? []).map((d) => d.targetDate)).filter((d) => d.length > 0);
+    for (const date of Array.from(new Set(dates)))
+        maximum = Math.max(maximum, (0, CapabilityData_1.coursesOnDay)(cap, new Date(date + 'T12:00:00').getTime()).length);
+    if (counts.size >= 64)
+        counts.clear();
+    counts.set(key, maximum);
+    return remember(cap, maximum);
+}
+exports.timetableCapacity = timetableCapacity;
+function briefColumns(width) { return width >= 312 ? 3 : width >= 208 ? 2 : 1; }
+exports.briefColumns = briefColumns;
+/** Extra height buys readable title/room lines, never a larger copy of the same tile. */
+function lessonRowHeight(height, count, columns) {
+    const available = (height - exports.BRIEF_HEADER_HEIGHT) / Math.ceil(Math.max(1, count) / Math.max(1, columns));
+    return available >= 60 ? 60 : available >= 48 ? 48 : exports.LESSON_CELL_HEIGHT;
+}
+exports.lessonRowHeight = lessonRowHeight;
+function lessonContext(event, now) {
+    if (event.start > now) {
+        const minutes = Math.ceil((event.start - now) / 60000);
+        return minutes < 60 ? '距上课 ' + minutes + ' 分钟' : '课程时长 ' + Math.round((event.end - event.start) / 60000) + ' 分钟';
+    }
+    return event.end > now ? '剩余 ' + Math.ceil((event.end - now) / 60000) + ' 分钟' : '';
+}
+exports.lessonContext = lessonContext;
+function briefHeight(count, columns) { return exports.BRIEF_HEADER_HEIGHT + Math.ceil(Math.max(1, count) / columns) * exports.LESSON_CELL_HEIGHT; }
+exports.briefHeight = briefHeight;
+class WeekLesson {
+    constructor() {
+        this.event = { id: '', title: '', start: 0, end: 0, location: '', allDay: false };
+        this.day = 1;
+        this.lane = 0;
+        this.lanes = 1;
+    }
+}
+exports.WeekLesson = WeekLesson;
+function weekStart(semester, week) {
+    const start = new Date(semester + 'T12:00:00');
+    start.setDate(start.getDate() + (week - 1) * 7);
+    return start.getTime();
+}
+exports.weekStart = weekStart;
+/** Same effective calendar engine as the widget; overlapping courses get separate lanes. */
+function weekLessons(cap, week) {
+    const start = weekStart(cap.semester ?? '', week);
+    if (isNaN(start))
+        return [];
+    const out = [];
+    for (let day = 1; day <= 7; day++) {
+        const date = new Date(start);
+        date.setDate(date.getDate() + day - 1);
+        const events = (0, CapabilityData_1.coursesOnDay)(cap, date.getTime());
+        let cluster = [], ends = [], clusterEnd = 0;
+        for (const event of events) {
+            if (event.start >= clusterEnd) {
+                for (const item of cluster)
+                    item.lanes = ends.length;
+                cluster = [];
+                ends = [];
+            }
+            let lane = ends.findIndex((end) => end <= event.start);
+            if (lane < 0)
+                lane = ends.length;
+            ends[lane] = event.end;
+            clusterEnd = Math.max(clusterEnd, event.end);
+            const item = new WeekLesson();
+            item.event = event;
+            item.day = day;
+            item.lane = lane;
+            cluster.push(item);
+            out.push(item);
+        }
+        for (const item of cluster)
+            item.lanes = ends.length;
+    }
+    return out;
+}
+exports.weekLessons = weekLessons;
+function minuteOf(time) { const d = new Date(time); return d.getHours() * 60 + d.getMinutes(); }
+exports.minuteOf = minuteOf;
+/** Only whole lesson tiles enter the visible grid; source courses remain untouched. */
+function visibleLessonCount(height, count, columns) {
+    return Math.min(Math.max(0, count), Math.max(0, Math.floor((height - exports.BRIEF_HEADER_HEIGHT) / exports.LESSON_CELL_HEIGHT)) * Math.max(1, columns));
+}
+exports.visibleLessonCount = visibleLessonCount;
 
 },
 "TemplateHorology":function(require,module,exports){
@@ -5931,9 +6073,9 @@ function petTemplatePortraitBox(id, wide, offset = 0) {
         box.size = wide ? 96 : 204;
     }
     else if (id === 'pet-weather') {
-        box.x = wide ? 144 : 54;
-        box.y = wide ? 2 : 104;
-        box.size = wide ? 148 : 192;
+        box.x = wide ? 141 : 47;
+        box.y = wide ? 5 : 82;
+        box.size = wide ? 144 : 211;
     }
     else {
         box.x = wide ? 14 : 14;
@@ -6000,8 +6142,10 @@ function petTemplateActionZone(card, tick = Date.now()) {
     const unit = Math.min(card.w / 300, card.h / sceneH);
     const x = (card.w - 300 * unit) / 2 + box.x * unit, y = (card.h - sceneH * unit) / 2 + box.y * unit;
     // The top of the portrait box includes transparent pixels and clock digits.
-    return { key: card.id + '_pet_hop', operation: 'petTemplateHop', xPct: (x + box.size * unit * .08) / card.w * 100,
-        yPct: (y + box.size * unit * .26) / card.h * 100, wPct: box.size * unit * .84 / card.w * 100, hPct: box.size * unit * .70 / card.h * 100, label: '逗小贴跳一下' };
+    const left = Math.max(0, x + box.size * unit * .08), right = Math.min(card.w, x + box.size * unit * .92);
+    const top = Math.max(0, y + box.size * unit * .26), bottom = Math.min(card.h, y + box.size * unit * .96);
+    return { key: card.id + '_pet_hop', operation: 'petTemplateHop', xPct: left / card.w * 100,
+        yPct: top / card.h * 100, wPct: (right - left) / card.w * 100, hPct: (bottom - top) / card.h * 100, label: '逗小贴跳一下' };
 }
 exports.petTemplateActionZone = petTemplateActionZone;
 function civilDateKey(ms) {
@@ -6673,6 +6817,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.templateEditorSchema = exports.TemplateEditorSchema = void 0;
 const CardTemplate_1 = require("./CardTemplate");
 const TemplatePhotoComposition_1 = require("./TemplatePhotoComposition");
+const ApprovedAlbumScene_1 = require("./ApprovedAlbumScene");
 const WeatherData_1 = require("./WeatherData");
 /**
  * Single source of truth for template customizer controls.
@@ -6730,6 +6875,11 @@ function templateEditorSchema(card) {
         s.supportsClockInkToggle = id !== 'mix-memory';
         s.minPhotoZoom = (t.photoMode === 'photo' && id !== 'mix-memory') ? 1 : 0.4;
         s.paperLabel = id === 'mix-memory' ? '卡片底色' : '画报底色';
+    }
+    else if (ApprovedAlbumScene_1.APPROVED_ALBUM_IDS.includes(id)) {
+        s.supportsPalette = false;
+        s.supportsPaper = true;
+        s.supportsInk = true;
     }
     else if (isSpaceClock) {
         s.supportsPalette = false;
@@ -6896,7 +7046,8 @@ exports.applyPetPoseAssets = applyPetPoseAssets;
 "PetAppearanceProjection":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.projectPetState = exports.projectPetCard = exports.replacePetArtwork = exports.usePetPhoto = exports.followsPetSpace = exports.isPetPoseElement = exports.PetAppearanceArtwork = void 0;
+exports.projectPetState = exports.projectPetCard = exports.replacePetArtwork = exports.usePetPhoto = exports.followsPetSpace = exports.isPetPoseElement = exports.setPetClockRoomAssets = exports.isPetClockRoomElement = exports.followsPetClockRoom = exports.PetAppearanceArtwork = void 0;
+const CardSchema_1 = require("./CardSchema");
 const CardTemplate_1 = require("./CardTemplate");
 const CardViewSnapshot_1 = require("./CardViewSnapshot");
 const PetTemplatePerformance_1 = require("./PetTemplatePerformance");
@@ -6908,6 +7059,33 @@ class PetAppearanceArtwork {
     }
 }
 exports.PetAppearanceArtwork = PetAppearanceArtwork;
+function followsPetClockRoom(card) {
+    return card.template?.id === 'pet-depth-clock' && card.template?.petBackdrop === 'space';
+}
+exports.followsPetClockRoom = followsPetClockRoom;
+function isPetClockRoomElement(element) {
+    return element.kind === 'image' && (element.text === 'pet-room-backdrop' || element.text === 'pet-room-foreground');
+}
+exports.isPetClockRoomElement = isPetClockRoomElement;
+function setPetClockRoomAssets(card, pair) {
+    if (!pair.backdrop || !pair.foreground)
+        return;
+    const backdrop = new CardSchema_1.CanvasElement(), foreground = new CardSchema_1.CanvasElement();
+    backdrop.id = card.id + '_room_bg';
+    backdrop.kind = 'image';
+    backdrop.text = 'pet-room-backdrop';
+    backdrop.src = pair.backdrop;
+    backdrop.w = 1;
+    backdrop.h = 1;
+    foreground.id = card.id + '_room_fg';
+    foreground.kind = 'image';
+    foreground.text = 'pet-room-foreground';
+    foreground.src = pair.foreground;
+    foreground.w = 1;
+    foreground.h = 1;
+    card.elements = card.elements.filter(element => !isPetClockRoomElement(element)).concat([backdrop, foreground]);
+}
+exports.setPetClockRoomAssets = setPetClockRoomAssets;
 function isPetPoseElement(element) {
     return element.kind === 'image' && element.text.startsWith('pet-pose-');
 }
@@ -6920,7 +7098,7 @@ function followsPetSpace(card) {
         return true;
     if (card.template?.petAppearance === 'photo')
         return false;
-    const image = card.elements.find(el => el.kind === 'image' && !isPetPoseElement(el) && el.src.length > 0);
+    const image = card.elements.find(el => el.kind === 'image' && !isPetPoseElement(el) && !isPetClockRoomElement(el) && el.src.length > 0);
     if (!image)
         return true;
     return (0, PetTemplatePerformance_1.isLocalPetPortrait)(image.src);
@@ -6930,14 +7108,16 @@ function usePetPhoto(card) {
     if (!card.template || !(0, CardTemplate_1.isPetTemplate)(card.template.id))
         return;
     card.template.petAppearance = 'photo';
-    card.elements = card.elements.filter(el => !isPetPoseElement(el));
+    if (card.template.id === 'pet-depth-clock')
+        card.template.petBackdrop = undefined;
+    card.elements = card.elements.filter(el => !isPetPoseElement(el) && !isPetClockRoomElement(el));
 }
 exports.usePetPhoto = usePetPhoto;
 /** Match existing asset IDs when possible; Form manifests remain stable for unchanged costumes. */
 function replacePetArtwork(card, art) {
     if (!art.portrait)
         return;
-    const old = card.elements.find(el => el.kind === 'image' && !isPetPoseElement(el));
+    const old = card.elements.find(el => el.kind === 'image' && !isPetPoseElement(el) && !isPetClockRoomElement(el));
     const other = card.elements.filter(el => el !== old && !isPetPoseElement(el));
     (0, TemplateFactory_1.applyPetTemplatePortrait)(card, art.portrait, () => old?.id || card.id + '_pet');
     let poseIndex = 0;
@@ -6946,17 +7126,26 @@ function replacePetArtwork(card, art) {
 }
 exports.replacePetArtwork = replacePetArtwork;
 function projectPetCard(card, art) {
-    if (!art.portrait || !followsPetSpace(card))
+    const room = followsPetClockRoom(card) ? (card.w / Math.max(1, card.h) >= 1.5 ? art.roomWide : art.roomSquare) : undefined;
+    const roomChanged = room !== undefined && room.backdrop.length > 0 && room.foreground.length > 0 &&
+        (!card.elements.some(el => el.text === 'pet-room-backdrop' && el.src === room.backdrop) ||
+            !card.elements.some(el => el.text === 'pet-room-foreground' && el.src === room.foreground));
+    const shouldProjectPortrait = art.portrait.length > 0 && followsPetSpace(card);
+    if (!roomChanged && !shouldProjectPortrait)
         return card;
     const roles = (0, PetTemplatePerformance_1.petTemplatePoses)(card.template?.id ?? '');
     const poses = art.poses.filter(pose => roles.includes(pose.pose));
-    const old = card.elements.find(el => el.kind === 'image' && !isPetPoseElement(el));
+    const old = card.elements.find(el => el.kind === 'image' && !isPetPoseElement(el) && !isPetClockRoomElement(el));
     const existing = card.elements.filter(isPetPoseElement);
-    if (old?.src === art.portrait && existing.length === poses.length &&
-        poses.every(asset => existing.some(el => el.text === 'pet-pose-' + asset.pose + ':' && el.src === asset.src)))
+    const portraitChanged = shouldProjectPortrait && (old?.src !== art.portrait || existing.length !== poses.length ||
+        !poses.every(asset => existing.some(el => el.text === 'pet-pose-' + asset.pose + ':' && el.src === asset.src)));
+    if (!roomChanged && !portraitChanged)
         return card;
     const displayed = (0, CardViewSnapshot_1.cardViewSnapshot)(card);
-    replacePetArtwork(displayed, art);
+    if (portraitChanged)
+        replacePetArtwork(displayed, art);
+    if (roomChanged && room)
+        setPetClockRoomAssets(displayed, room);
     return displayed;
 }
 exports.projectPetCard = projectPetCard;
@@ -9950,4 +10139,4 @@ exports.creationDimension = creationDimension;
 function creationAspect(dimension) { return dimension === '2*4' ? 2 : 1; }
 exports.creationAspect = creationAspect;
 
-}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"9c23c4d3d756cc1e73253ae0414c27117a6df6732f4749906753397c2158748f"};})(globalThis);
+}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"fb82aaa0031c2584904121e2c9ccc9764f845be0e5d7129a64f85c6c4fb4b195"};})(globalThis);

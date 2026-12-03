@@ -15,13 +15,13 @@ export function isLocalPetPortrait(src: string): boolean {
 export const PET_COUNTDOWN_POSES: PetPortraitPose[] = ['peek', 'cheer', 'lookback'];
 export const PET_WEATHER_POSES: PetPortraitPose[] = ['lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
 export const PET_WIDGET_POSES: PetPortraitPose[] = ['peek', 'cheer', 'lookback', 'sleep', 'lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
-const PET_COURSE_POSES: PetPortraitPose[] = ['peek', 'cheer'];
+const PET_COURSE_POSES: PetPortraitPose[] = ['cheer', 'sleep'];
 const PET_BATTERY_POSES: PetPortraitPose[] = ['cheer', 'lookback', 'sleep'];
 const PET_CLOCK_POSES: PetPortraitPose[] = ['sleep'];
 export function petTemplatePoses(id: string): PetPortraitPose[] {
   return id === 'pet-countdown' ? PET_COUNTDOWN_POSES : id === 'pet-timetable' ? PET_COURSE_POSES :
     id === 'pet-battery' ? PET_BATTERY_POSES : id === 'pet-depth-clock' ? PET_CLOCK_POSES :
-    id === 'pet-weather' ? PET_WEATHER_POSES : [];
+    id === 'pet-weather' ? ['cheer'] : [];
 }
 
 export function petWeatherPerformance(condition: string, celsius: number, hour: number, hasSnapshot: boolean): PetPerformance {

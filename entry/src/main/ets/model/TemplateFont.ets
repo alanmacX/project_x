@@ -15,6 +15,15 @@ export function prepareTemplateDigits(context: UIContext): boolean {
 }
 
 
+const albumPrepared: WeakSet<UIContext> = new WeakSet<UIContext>();
+export function prepareAlbumNewsFont(context: UIContext): void {
+  if (albumPrepared.has(context)) return;
+  try {
+    context.getFont().registerFont({familyName: 'AlbumNews', familySrc: $rawfile('album-newsreader.ttf')});
+    albumPrepared.add(context);
+  } catch (_) {}
+}
+
 const coursePrepared: WeakSet<UIContext> = new WeakSet<UIContext>();
 export function preparePetCourseFont(context: UIContext): boolean {
   if (coursePrepared.has(context)) return true;

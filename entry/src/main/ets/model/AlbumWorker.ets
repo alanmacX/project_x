@@ -1,7 +1,8 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { CapBlock } from './CardSchema';
-import { imagePalette } from './BackgroundInputs';
+import { sampleAlbumEdges } from './AlbumEdges';
+import { imageColorRaster, imagePalette } from './BackgroundInputs';
 import { blendPixels, colorLab } from './BackgroundPalette';
 import { albumAnchors, isSquareAlbumCover } from './AlbumLayout';
 @Concurrent
@@ -19,6 +20,8 @@ export async function importAlbumCover(uri:string,json:string,filesDir:string):P
     const palette=await imagePalette('file://'+cover),rgba=blendPixels(albumAnchors(palette),palette[0],320,320);
     let vivid=palette[0]??'#2855BC',bestChroma=-1;
     for(const hex of palette){const lab=colorLab(hex),ch=Math.hypot(lab.a,lab.b);if(lab.l<88&&lab.l>10&&ch>bestChroma){bestChroma=ch;vivid=hex;}}
+    const raster=await imageColorRaster('file://'+cover);
+    cap.albumEdges=sampleAlbumEdges(raster.rgba,raster.width,raster.height);
     pixel=await image.createPixelMap(rgba.buffer as ArrayBuffer,{size:{width:320,height:320},srcPixelFormat:image.PixelMapFormat.RGBA_8888,pixelFormat:image.PixelMapFormat.RGBA_8888,alphaType:image.AlphaType.OPAQUE});
     created.push(background);file=await fileIo.open(background,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE);await packer.packToFile(pixel,file.fd,{format:'image/png',quality:100});
     cap.k='album';cap.albumId='';cap.albumSource='local';cap.albumCover='file://'+cover;cap.albumBackground='file://'+background;cap.readingTint=vivid;return JSON.stringify(cap);

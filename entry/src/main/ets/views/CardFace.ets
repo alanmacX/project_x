@@ -69,7 +69,7 @@ export struct CardFace {
   build() {
     Stack() {
       if(this.card.template){
-        if(this.card.template.fill&&this.templateBackground){CanvasBackdrop({sceneBackground:this.templateBackground,showFrame:false,snapshot:this.snapshot}).width('100%').height('100%')}
+        if(this.card.template.fill&&this.templateBackground&&!(this.card.template.id==='pet-depth-clock'&&this.card.template.petBackdrop==='space'&&this.card.elements.some((e)=>e.kind==='image'&&e.text==='pet-room-backdrop'&&e.src.length>0))){CanvasBackdrop({sceneBackground:this.templateBackground,showFrame:false,snapshot:this.snapshot}).width('100%').height('100%')}
         if(this.offscreen){TemplateSnapshot({card:this.card,tick:this.tick,scaleFactor:this.scaleFactor}).width('100%').height('100%').borderRadius(this.card.template.fill||compositionSlot(this.card.template.id)?.primary===false?0:cardCornerRadius(this.card,this.scaleFactor)).clip(true)}else if(this.widget){TemplateSnapshot({card:this.card,tick:this.tick,scaleFactor:this.scaleFactor,petHop:this.petHop}).width('100%').height('100%').borderRadius(this.card.template.fill||compositionSlot(this.card.template.id)?.primary===false?0:cardCornerRadius(this.card,this.scaleFactor)).clip(true)}else{
         TemplateFace({card:this.card,tick:this.tick,scaleFactor:this.scaleFactor,snapshot:this.snapshot}).width('100%').height('100%').borderRadius(this.card.template.fill||compositionSlot(this.card.template.id)?.primary===false?0:cardCornerRadius(this.card,this.scaleFactor)).clip(true)
         }

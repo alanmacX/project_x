@@ -38,7 +38,7 @@ assert.equal(sm.resolveWeatherPetState('阴', 17, 15, true).state, 'stretch');
 assert.equal(sm.resolveWeatherPetState('雾', 14, 7, true).state, 'stretch');
 
 // 3. pet-weather template rendering across square/wide + depth layering
-assert.deepEqual(Array.from(perf.petTemplatePoses('pet-weather')), Array.from(perf.PET_WEATHER_POSES));
+assert.deepEqual(Array.from(perf.petTemplatePoses('pet-weather')), ['cheer']);
 const now = Date.parse('2026-12-03T13:00:00+08:00');
 for (const aspect of [1, 2]) {
   const card = factory.makeTemplateCards('pet-weather', aspect, () => 'pw1', now)[0];
@@ -56,17 +56,24 @@ for (const aspect of [1, 2]) {
   };
   const sc = sceneMod.cardTemplateScene(card, now);
   assert.equal(sc.height, aspect === 2 ? 150 : 300);
-  const digits = sc.marks.find(m => m.kind === 'text' && m.font === 'digits');
+  const digits = sc.marks.find(m => m.kind === 'text' && m.text === '26°');
   const portrait = sc.marks.find(m => m.kind === 'image');
   assert.ok(digits && digits.text.includes('26°'));
-  assert.ok(sc.marks.some(m => m.kind === 'text' && m.text.includes('上海')));
-  assert.equal(portrait.layer, 3, 'pet + 3D weather defaults to foreground depth layer');
-  assert.equal(digits.layer, 0, 'temperature sits behind foreground silhouette');
+  assert.equal(sc.marks.some(m => m.kind === 'text' && m.text === '上海'), aspect === 2);
+  const icon = sc.marks.find(m => m.kind === 'image' && m.src === 'fridge-weather:sunny');
+  assert.ok(icon);
+  assert.ok(digits.x < portrait.x + portrait.w && portrait.x < digits.x + digits.w &&
+    digits.y < portrait.y + portrait.h && portrait.y < digits.y + digits.h, 'temperature and portrait actually overlap');
+  assert.ok(digits.x < portrait.x, 'leading digits stay left of the pet');
+  assert.equal(portrait.layer, 1);
+  assert.equal(digits.layer, 0, 'temperature sits behind the pet');
+  assert.equal(icon.layer, 2, 'icon does not participate in the temperature depth switch');
 
   card.template.petForeground = false;
   const flipped = sceneMod.cardTemplateScene(card, now);
   assert.equal(flipped.marks.find(m => m.kind === 'image').layer, 1);
-  assert.equal(flipped.marks.find(m => m.kind === 'text' && m.font === 'digits').layer, 2);
+  assert.equal(flipped.marks.find(m => m.kind === 'text' && m.text === '26°').layer, 2);
+  assert.equal(flipped.marks.find(m => m.src === icon.src).layer, icon.layer);
 }
 
-console.log('PASS unified PetStateMachine and depth-layered 3D pet-weather template');
+console.log('PASS unified PetStateMachine and approved pet-weather mark layers');

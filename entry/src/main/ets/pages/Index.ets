@@ -1,5 +1,5 @@
-import { loadPetArtwork, projectCurrentPet } from '../model/PetAppearanceHost';
-import { PetAppearanceArtwork, projectPetCard, followsPetSpace } from '../model/PetAppearanceProjection';
+import { loadPetArtwork, loadPetClockRooms, projectCurrentPet } from '../model/PetAppearanceHost';
+import { PetAppearanceArtwork, projectPetCard, followsPetSpace, followsPetClockRoom, setPetClockRoomAssets, PetClockSpaceFiles } from '../model/PetAppearanceProjection';
 import { WidgetFrameMetrics, widgetFrameMetrics } from '../model/WidgetFrameGeometry';
 import { rememberedGalleryPreview } from '../model/GalleryPreviewCache';
 import { registerWidget, selectWidgetCanvas } from '../model/WidgetRegistry';
@@ -32,7 +32,7 @@ import { CompanionPetSheet } from '../views/CompanionPetSheet';
 import { CompanionPetView } from '../views/CompanionPetView';
 import { removePetFramePhoto } from '../model/PetFramePhoto';
 import { PET_ICON_SIZE, PetSpaceOverlay, petHomeX, petHomeY } from '../views/PetSpaceOverlay';
-import { PetProfile, PetPlacement, loadPetProfile, savePetProfile, normalizePetProfile, normalizePetPlacement, resolvePetAction, recordPetBondEvent, petAppearanceKey } from '../model/PetProfile';
+import { PetProfile, PetPlacement, loadPetProfile, savePetProfile, normalizePetProfile, normalizePetPlacement, resolvePetAction, recordPetBondEvent, petAppearanceKey, petClockRoomKey } from '../model/PetProfile';
 import { getLibraryPreferences } from '../model/LibraryStorage';
 import { toggleTemplateCanvasFill } from '../model/TemplateCanvasPlacement';
 import { bindMaterialAlbum } from '../model/MaterialBinding';
@@ -80,7 +80,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { assertCanvasCapacity, CANVAS_CARD_TARGET, CANVAS_CARD_LIMIT, canvasCapacityHint } from '../model/CanvasCapacity';
 import { AddFormMenuItem, SymbolGlyphModifier, FrameCallback, LengthMetrics, curves } from '@kit.ArkUI';
 import { chromeMaterial, sheetBackground, menuBackground, immersiveChrome, opaqueChrome, prepareChromeMaterial } from '../model/ChromeMaterial';
-import { ensurePetPortraitFile, ensurePetPoseAssets, ensurePetClockSpaceFiles, PetClockSpaceFiles } from '../model/PetThumbnailCache';
+import { ensurePetPortraitFile, ensurePetPoseAssets, ensurePetClockSpaceFiles } from '../model/PetThumbnailCache';
 import { PetPoseAsset, PetPortraitPose, PET_WIDGET_POSES, petTemplatePoses } from '../model/PetTemplatePerformance';
 import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
 import lazy { TimeCapabilitySettings } from '../views/TimeCapabilitySettings';
@@ -1082,7 +1082,12 @@ struct Index {
     else if(this.timedScene)dismissScene(withScenePolicy(this.store.state,this.store.catalog,this.appDark),this.timedScene.ruleId,this.timedScene.occurrence,Date.now());
     this.syncSchedules();this.persist(true);this.updateScheduledScene(true);
   }
-  private sceneThemeChanged():void {if(this.ready&&this.store.catalog.rotation.mode==='theme'){this.cancelScheduledTransition();this.updateScheduledScene(true);}}
+  private sceneThemeChanged():void {
+    if(!this.ready)return;
+    if(this.store.catalog.rotation.mode==='theme'){this.cancelScheduledTransition();this.updateScheduledScene(true);}
+    if(!this.petSpaceOpen&&!this.petSpaceReturning)this.refreshPetArtwork(this.petProfile,true);
+    else this.petWidgetSyncPending=true;
+  }
   private async openScenePanel(tab:number=-1):Promise<void> {
     const request=++this.scenePanelGeneration;if(tab>=0)this.scenePanelTab=tab;
     this.homeToolsOpen=false;this.backgroundOpen=false;
@@ -1707,7 +1712,7 @@ struct Index {
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .opacity(this.materialLibraryBackdrop)
         .hitTestBehavior(HitTestMode.Block).accessibilityLevel('no')
-      CardCustomizer({appDark:this.appDark,initialCard:this.preview,initialDocument:this.store.state,
+      CardCustomizer({appDark:this.appDark,initialCard:this.renderPetCard(this.preview),initialDocument:this.store.state,
       libraryMode:true,libraryPurpose:this.materialPurpose,
       libraryExpanded:this.materialLibraryOpacity > 0 && !this.materialLibraryClosing,
       libraryOriginX:this.materialLibraryOriginX,libraryOriginY:this.materialLibraryOriginY,
@@ -1948,7 +1953,7 @@ struct Index {
   }
   private renderBoard(): void {
     const source = (this.timedScene?.state??this.store.state).cards;
-    if (source.some(followsPetSpace)) this.refreshPetArtwork(this.petProfile);
+    if (source.some(card => followsPetSpace(card) || followsPetClockRoom(card))) this.refreshPetArtwork(this.petProfile);
     const next = source.map((card: FridgeCard) => this.renderPetCard(card));
     if (next.length === this.cards.length && next.every((card: FridgeCard, index: number) => card === this.cards[index])) return;
     const projected=depthRenderCards(next),ids=projected.map(c=>c.id);
@@ -1970,7 +1975,7 @@ struct Index {
   }
   private render(): void {
     if (!this.editing) this.renderBoard();
-    const card = this.current(); if (card !== null) this.preview = this.renderPetCard(card);
+    const card = this.current(); if (card !== null) this.preview = cardRenderSnapshot(card);
     this.revision += 1;
     if (this.editing) {
       this.syncPreviewFields();
@@ -2207,7 +2212,7 @@ struct Index {
     this.addCardOpen=true;
   }
   @Builder
-  addCardSheet(){CardTemplatePicker({appDark:this.appDark,canvasAspect:this.canvasAspect,initialGridWidth:Math.max(0,Math.min(560,this.screenWidth)-40),loadPetPortrait:()=>this.loadTemplatePetPortrait(),loadPetBattery:()=>this.loadTemplatePetBattery(),loadPetTimetable:()=>this.loadTemplatePetTimetable(),loadPetPoses:(shouldAbort?:()=>boolean)=>this.loadTemplatePetPoses(PET_WIDGET_POSES,shouldAbort),onClose:()=>{this.addCardOpen=false;},onMaterials:()=>this.openMaterialLibrary(),onChoose:(id:string)=>{this.addCardOpen=false;this.createTemplate(id);},onCreative:()=>{this.addCardOpen=false;this.addCreativeCard();}})}
+  addCardSheet(){CardTemplatePicker({appDark:this.appDark,canvasAspect:this.canvasAspect,initialGridWidth:Math.max(0,Math.min(560,this.screenWidth)-40),loadPetPortrait:()=>this.loadTemplatePetPortrait(),loadPetRoomBackdrop:(wide:boolean)=>this.loadPetEditorRoomBackdrop(wide),loadPetBattery:()=>this.loadTemplatePetBattery(),loadPetTimetable:()=>this.loadTemplatePetTimetable(),loadPetPoses:(shouldAbort?:()=>boolean)=>this.loadTemplatePetPoses(PET_WIDGET_POSES,shouldAbort),onClose:()=>{this.addCardOpen=false;},onMaterials:()=>this.openMaterialLibrary(),onChoose:(id:string)=>{this.addCardOpen=false;this.createTemplate(id);},onCreative:()=>{this.addCardOpen=false;this.addCreativeCard();}})}
   @Builder
   petStudioSheet(){
     CompanionPetSheet({
@@ -2267,7 +2272,7 @@ struct Index {
     this.persistPetAppearance(profile);
   }
   private persistPetAppearance(profile: PetProfile): void {
-    const changed = petAppearanceKey(profile) !== petAppearanceKey(this.petProfile);
+    const changed = petClockRoomKey(profile, this.appDark) !== petClockRoomKey(this.petProfile, this.appDark);
     const previousFrames = normalizePetProfile(this.petProfile).framePhotoIds;
     const retainedFrames = normalizePetProfile(profile).framePhotoIds;
     this.petProfile = profile;
@@ -2279,14 +2284,11 @@ struct Index {
         this.petWidgetSyncPending = true;
       } else {
         this.petWidgetSyncPending = false;
-        this.refreshPetArtwork(profile, true);
       }
     }
     this.petProfileWrite = this.petProfileWrite.then(async (): Promise<void> => {
       await savePetProfile(await getLibraryPreferences(ctx), profile);
-      if (changed && !deferHeavySync && this.appBackgrounded) {
-        this.store.refreshWidgets().catch((error: Error): void => console.warn('Pet widget refresh: ' + error.message));
-      }
+      if (changed && !deferHeavySync) this.refreshPetArtwork(profile, true);
       if(this.alive && !deferHeavySync)this.scheduleForegroundRefresh();
       for (const id of previousFrames) {
         if (!retainedFrames.includes(id)) await removePetFramePhoto(ctx.filesDir, id);
@@ -2295,32 +2297,45 @@ struct Index {
       console.warn('Pet appearance save failed: ' + error.message);
     });
   }
+  private petArtworkSignature(profile: PetProfile): string {
+    const source = (this.timedScene?.state ?? this.store.state).cards;
+    const square = source.some(card => followsPetClockRoom(card) && card.w / Math.max(1, card.h) < 1.5);
+    const wide = source.some(card => followsPetClockRoom(card) && card.w / Math.max(1, card.h) >= 1.5);
+    return petAppearanceKey(profile) + (square || wide ? ':' + petClockRoomKey(profile, this.appDark) + ':' + String(square) + ':' + String(wide) : '');
+  }
   private refreshPetArtwork(profile: PetProfile, syncWidgets: boolean = false): void {
     const context = this.context;
     if (!context) return;
-    const key = petAppearanceKey(profile);
+    const source = (this.timedScene?.state ?? this.store.state).cards;
+    const square = source.some(card => followsPetClockRoom(card) && card.w / Math.max(1, card.h) < 1.5);
+    const wide = source.some(card => followsPetClockRoom(card) && card.w / Math.max(1, card.h) >= 1.5);
+    const key = this.petArtworkSignature(profile);
     if (key === this.petArtworkKey) {
-      if (syncWidgets && !this.petSpaceOpen) {
-        this.store.refreshWidgets().catch((error: Error): void => console.warn('Pet widget refresh: ' + error.message));
-      }
+      if (syncWidgets && !this.petSpaceOpen) this.store.refreshWidgets().catch((e: Error): void => console.warn('Pet widget refresh: ' + e.message));
       return;
     }
-    if (key === this.petArtworkPendingKey) return;
+    if (key === this.petArtworkPendingKey) {
+      if (syncWidgets) this.petWidgetSyncPending = true;
+      return;
+    }
     this.petArtworkPendingKey = key;
     const request = ++this.petArtworkRequest;
     const shouldAbort = (): boolean =>
-      !this.alive || request !== this.petArtworkRequest || this.petSpaceOpen || petAppearanceKey(this.petProfile) !== key;
-    loadPetArtwork(context, profile, PET_WIDGET_POSES, shouldAbort).then((art: PetAppearanceArtwork): void => {
+      !this.alive || request !== this.petArtworkRequest || this.petSpaceOpen || this.petArtworkSignature(this.petProfile) !== key;
+    loadPetArtwork(context, profile, PET_WIDGET_POSES, shouldAbort).then(async (art: PetAppearanceArtwork): Promise<void> => {
+      if (!shouldAbort()) await loadPetClockRooms(context, profile, this.appDark, square, wide, art);
       if (shouldAbort() || !art.portrait) {
-        if (this.petSpaceOpen && petAppearanceKey(this.petProfile) === key) this.petWidgetSyncPending = true;
+        if (this.petSpaceOpen && this.petArtworkSignature(this.petProfile) === key) this.petWidgetSyncPending = true;
         return;
       }
       this.petArtworkKey = key; this.petArtwork = art; this.petBoardProjection = new WeakMap();
       this.render(); this.galleryController.refreshVisible();
-      if (syncWidgets) {
-        this.store.refreshWidgets().catch((error: Error): void => console.warn('Pet widget refresh: ' + error.message));
+      if (syncWidgets || this.petWidgetSyncPending) {
+        this.petWidgetSyncPending = false;
+        await this.petProfileWrite;
+        this.store.refreshWidgets().catch((e: Error): void => console.warn('Pet widget refresh: ' + e.message));
       }
-    }).catch((error: Error): void => console.warn('Pet artwork: ' + error.message)).finally((): void => {
+    }).catch((e: Error): void => console.warn('Pet artwork: ' + e.message)).finally((): void => {
       if (request === this.petArtworkRequest) this.petArtworkPendingKey = '';
     });
   }
@@ -2365,6 +2380,14 @@ struct Index {
         if (battery) cards[0].capability = battery;
         applyPetTemplatePortrait(cards[0], uri, () => this.store.newId());
         applyPetPoseAssets(cards[0], assets, () => this.store.newId());
+        if (followsPetClockRoom(cards[0])) {
+          const wide = cards[0].w / Math.max(1, cards[0].h) >= 1.5;
+          try {
+            const pair = await this.loadPetEditorRoomBackdrop(wide);
+            if (!this.alive || canvas !== this.store.state.canvasId) return;
+            setPetClockRoomAssets(cards[0], pair);
+          } catch (_) { /* The portrait remains as the offline fallback. */ }
+        }
       }
       if(cards.some(c=>cardCapabilities(c).some(cap=>cap.k==='timetable'))){
         const saved=await this.store.savedTimetable();if(!this.alive||canvas!==this.store.state.canvasId)return;
@@ -2811,7 +2834,7 @@ struct Index {
             .backgroundColor(Color.Transparent).stateEffect(false).zIndex(240001)
             .accessibilityText('进入小贴空间').onClick((): void => this.openPetSpace())
         }
-        if(this.customizerOpen){CardCustomizer({appDark:this.appDark,animateEntrance:this.customizerFromCanvas,entranceOrigin:this.customizerEntranceOrigin,returnOrigin:this.customizerReturnOrigin,exitRequest:this.customizerExitRequest,onExitStart:()=>this.customizerExitStart(),onEntranceStart:()=>this.customizerEntranceStart(),onEntranceEnd:()=>{this.customizerEntranceRunning=false;},initialCard:this.preview,initialDocument:this.store.state,viewportW:this.screenWidth,viewportH:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,loadPetAppearance:(id:string)=>this.loadPetEditorArtwork(id),loadPetRoomBackdrop:(wide:boolean)=>this.loadPetEditorRoomBackdrop(wide),onWeatherChanged:()=>this.weatherChanged(),onDone:(card:FridgeCard)=>this.finishCustomizer(card),onCancel:()=>this.closeLocalPanel(),onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)}).width('100%').height('100%').zIndex(220000)}
+        if(this.customizerOpen){CardCustomizer({appDark:this.appDark,animateEntrance:this.customizerFromCanvas,entranceOrigin:this.customizerEntranceOrigin,returnOrigin:this.customizerReturnOrigin,exitRequest:this.customizerExitRequest,onExitStart:()=>this.customizerExitStart(),onEntranceStart:()=>this.customizerEntranceStart(),onEntranceEnd:()=>{this.customizerEntranceRunning=false;},initialCard:this.renderPetCard(this.preview),initialDocument:this.store.state,viewportW:this.screenWidth,viewportH:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,loadPetAppearance:(id:string)=>this.loadPetEditorArtwork(id),loadPetRoomBackdrop:(wide:boolean)=>this.loadPetEditorRoomBackdrop(wide),onWeatherChanged:()=>this.weatherChanged(),onDone:(card:FridgeCard)=>this.finishCustomizer(card),onCancel:()=>this.closeLocalPanel(),onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)}).width('100%').height('100%').zIndex(220000)}
         if(this.photoEditorOpen){TemplatePhotoEditor({card:this.preview,sceneBackground:this.canvasBackground,appDark:this.appDark,viewportWidth:this.screenWidth,viewportHeight:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,tick:this.tick,onDone:(template:CardTemplate)=>this.finishPhotoEditor(template),onCancel:()=>this.finishPhotoEditor(null)}).width('100%').height('100%').zIndex(210000)}
         Image(this.galleryHeroSource).id('galleryTransitionArtwork').syncLoad(true).objectFit(ImageFit.Fill)
           .width(this.galleryHeroW).height(this.galleryHeroH)

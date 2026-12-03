@@ -1,5 +1,6 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { PetPoseAsset, petTemplatePoses } from '../model/PetTemplatePerformance';
+import { PetClockSpaceFiles, setPetClockRoomAssets } from '../model/PetAppearanceProjection';
 import { prepareTemplateDigits } from '../model/TemplateFont';
 import { CARD_TEMPLATES, CURATED_FEATURED_IDS, ADAPTIVE_ALBUM_IDS, PET_TEMPLATE_IDS, isPetTemplate, TemplateDefinition } from '../model/CardTemplate';
 import { BOARD_W, FridgeCard, CapBlock, CanvasElement, AgendaItem, CourseItem, AlbumCover } from '../model/CardSchema';
@@ -58,8 +59,11 @@ export struct CardTemplatePicker {
   onMaterials: () => void = () => {};
   onClose: () => void = () => {};
   loadPetPortrait: () => Promise<string> = async (): Promise<string> => '';
+  loadPetRoomBackdrop: (wide: boolean) => Promise<PetClockSpaceFiles> = async (): Promise<PetClockSpaceFiles> => ({ backdrop: '', foreground: '' });
   loadPetBattery: () => Promise<CapBlock> = async (): Promise<CapBlock> => ({ k: 'battery' });
   loadPetTimetable: () => Promise<CapBlock> = async (): Promise<CapBlock> => ({ k: 'timetable' });
+  @State private petClockRoom: PetClockSpaceFiles = { backdrop: '', foreground: '' };
+  private clockRoomRequested: boolean = false;
   @State private petCourses: CapBlock = { k: 'timetable' };
   private coursesRequested: boolean = false;
   @State private petBattery: CapBlock = { k: 'battery' };
@@ -127,6 +131,16 @@ export struct CardTemplatePicker {
       this.source.replace(this.items());
     }
     const needsPet = this.items().some((t: TemplateDefinition): boolean => isPetTemplate(t.id));
+    if (needsPet && !this.clockRoomRequested) {
+      this.clockRoomRequested = true;
+      this.loadPetRoomBackdrop(this.isWidePreview()).then((pair: PetClockSpaceFiles): void => {
+        if (this.active && pair.backdrop && pair.foreground) {
+          this.petClockRoom = pair;
+          this.cardCache.clear();
+          this.source.replace(this.items());
+        }
+      }).catch((): void => {});
+    }
     if (needsPet && !this.batteryRequested) {
       this.batteryRequested = true;
       this.loadPetBattery().then((cap: CapBlock): void => {
@@ -276,7 +290,8 @@ export struct CardTemplatePicker {
     const courses = id === 'pet-timetable' ? this.petCourses : undefined;
     const key = id + ':' + (this.isWidePreview() ? 'wide' : 'sq') + ':' + portrait + ':' + this.samplePhoto + ':' +
       (battery ? [battery.percent, battery.charging, battery.chargeState, battery.refreshState].join('/') : '') +
-      (petTemplatePoses(id).length ? ':' + this.petPoses.length : '') + (courses ? ':' + (courses.courses?.length ?? 0) : '');
+      (petTemplatePoses(id).length ? ':' + this.petPoses.length : '') + (courses ? ':' + (courses.courses?.length ?? 0) : '') +
+      (id === 'pet-depth-clock' ? ':' + this.petClockRoom.backdrop : '');
     let cached = this.cardCache.get(key);
     if (!cached) {
       const aspect = this.isWidePreview() ? 2 : 1;
@@ -290,6 +305,9 @@ export struct CardTemplatePicker {
       applyPetTemplatePortrait(cached, portrait, () => id + '-portrait');
       let poseId = 0;
       if (petTemplatePoses(id).length) applyPetPoseAssets(cached, this.petPoses, () => id + '-pose-' + String(poseId++));
+      if (id === 'pet-depth-clock' && this.petClockRoom.backdrop && this.petClockRoom.foreground) {
+        setPetClockRoomAssets(cached, this.petClockRoom);
+      }
       this.cardCache.set(key, cached);
     }
     return cached;

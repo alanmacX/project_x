@@ -1,4 +1,4 @@
-import { prepareTemplateDigits, preparePetCourseFont } from '../model/TemplateFont';
+import { prepareTemplateDigits, preparePetCourseFont, prepareAlbumNewsFont } from '../model/TemplateFont';
 import { CapBlock, FridgeCard } from '../model/CardSchema';
 import { TemplateScene, TemplateMark, cardTemplateScene } from '../model/TemplateScene';
 import { paintTemplate } from '../model/TemplatePaint';
@@ -21,14 +21,16 @@ export struct TemplateFace {
   @State private areaH:number=0;
   @State paintGen:number=0;
   aboutToAppear():void {this.scene();if(!this.fixedPreview)prepareTemplateDigits(this.getUIContext());
-    if(this.card.template?.id==='pet-timetable')preparePetCourseFont(this.getUIContext());}
+    if(this.card.template?.id==='pet-timetable')preparePetCourseFont(this.getUIContext());
+    if(this.card.template?.id==='album-ink')prepareAlbumNewsFont(this.getUIContext());}
   private cachedCard:FridgeCard|null=null;
   private cachedTick:number=-1;
   private cachedWeatherKey:string='';
   private decodedWeatherKey:string='';
   private decodedWeather:WeatherSnapshot|null=null;
   @State cachedScene:TemplateScene=new TemplateScene();
-  private scene():TemplateScene{if(this.cachedCard!==this.card||this.cachedTick!==this.tick||this.cachedWeatherKey!==this.cachedWeather){if(this.card.template?.id==='pet-timetable')preparePetCourseFont(this.getUIContext());this.cachedCard=this.card;this.cachedTick=this.tick;this.cachedWeatherKey=this.cachedWeather;this.cachedScene=cardTemplateScene(this.cardForScene(),this.tick);}return this.cachedScene;}
+  private scene():TemplateScene{if(this.cachedCard!==this.card||this.cachedTick!==this.tick||this.cachedWeatherKey!==this.cachedWeather){if(this.card.template?.id==='pet-timetable')preparePetCourseFont(this.getUIContext());
+    if(this.card.template?.id==='album-ink')prepareAlbumNewsFont(this.getUIContext());this.cachedCard=this.card;this.cachedTick=this.tick;this.cachedWeatherKey=this.cachedWeather;this.cachedScene=cardTemplateScene(this.cardForScene(),this.tick);}return this.cachedScene;}
   private cardForScene():FridgeCard {
     if(this.card.capability?.k!=='weatherLocal'||this.card.capability.weatherSnapshot||!this.cachedWeather)return this.card;
     if(this.decodedWeatherKey!==this.cachedWeather){
@@ -88,9 +90,11 @@ export struct TemplateFace {
   private photoAt(layer:number,index:number):TemplateMark{return this.photos(layer)[index]??new TemplateMark();}
   @Builder
   images(layer:number){ForEach(this.photos(layer).map((_mark:TemplateMark,index:number)=>index),(index:number)=>{
-    Image(sceneImage(this.photoAt(layer,index).src)).syncLoad(this.snapshot).autoResize(!this.snapshot)
-      .width(this.photoAt(layer,index).w*this.unit()).height(this.photoAt(layer,index).h*this.unit())
-      .position({x:(this.drawW()-this.scene().width*this.unit())/2+this.photoAt(layer,index).x*this.unit(),y:(this.drawH()-this.scene().height*this.unit())/2+this.photoAt(layer,index).y*this.unit()})
+    Image(sceneImage(this.photoAt(layer,index).src)).syncLoad(this.snapshot||this.photoAt(layer,index).fit==='cover-host').autoResize(!this.snapshot&&this.photoAt(layer,index).fit!=='cover-host')
+      .width(this.photoAt(layer,index).fit==='cover-host'?'100%':this.photoAt(layer,index).w*this.unit())
+      .height(this.photoAt(layer,index).fit==='cover-host'?'100%':this.photoAt(layer,index).h*this.unit())
+      .position(this.photoAt(layer,index).fit==='cover-host'?{x:0,y:0}:{x:(this.drawW()-this.scene().width*this.unit())/2+this.photoAt(layer,index).x*this.unit(),
+        y:(this.drawH()-this.scene().height*this.unit())/2+this.photoAt(layer,index).y*this.unit()})
       .rotate({angle:this.photoAt(layer,index).angle})
       .objectFit(this.photoAt(layer,index).fit==='contain'?ImageFit.Contain:ImageFit.Cover).borderRadius(this.photoAt(layer,index).r*this.unit()).clip(this.photoAt(layer,index).r>0).draggable(false)
       .opacity(this.photoAt(layer,index).opacity).hitTestBehavior(HitTestMode.None)
@@ -108,7 +112,7 @@ export struct TemplateFace {
         .onReady(()=>{this.ready=true;this.drawBase();Promise.resolve().then(()=>{if(this.ready)this.paintGen++;});})
         .onAreaChange((_old:Area,area:Area)=>this.resized(area))
         .onDisAppear(()=>{this.ready=false;})
-      if(/(paper|ledger|slips|sleeve|receipt)/.test(this.card.template?.id??'')){Image($rawfile('template-paper.webp')).width('100%').height('100%').objectFit(ImageFit.Cover).opacity(.09).hitTestBehavior(HitTestMode.None)}
+      if(/(paper|ledger|slips|sleeve$|receipt)/.test(this.card.template?.id??'')){Image($rawfile('template-paper.webp')).width('100%').height('100%').objectFit(ImageFit.Cover).opacity(.09).hitTestBehavior(HitTestMode.None)}
       this.images(1)
       if(this.scene().marks.some((m)=>m.layer===2&&m.kind!=='image')){Canvas(this.ink).width('100%').height('100%').onReady(()=>{this.inkReady=true;this.drawInk();}).onDisAppear(()=>{this.inkReady=false;})}
       this.images(2)

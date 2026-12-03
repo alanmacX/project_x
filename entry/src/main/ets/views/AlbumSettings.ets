@@ -42,7 +42,7 @@ export struct AlbumSettings {
         if(!this.alive||token!==this.generation)return;
         const imported=JSON.parse(await taskpool.execute(new taskpool.Task(importAlbumCover,uri,JSON.stringify({k:'album'}),context.filesDir)) as string) as CapBlock;
         if(!this.alive||token!==this.generation){for(const src of [imported.albumCover??'',imported.albumBackground??''])if(src.startsWith('file://'))await fileIo.unlink(src.slice(7)).catch(()=>{});return;}
-        items.push({id:(imported.albumCover??'').split('/').pop()??'',cover:imported.albumCover??'',background:imported.albumBackground??'',title:'',artist:''});
+        items.push({id:(imported.albumCover??'').split('/').pop()??'',cover:imported.albumCover??'',background:imported.albumBackground??'',title:'',artist:'',tint:imported.readingTint,edges:imported.albumEdges});
         saved.albumItems=items;saved=selectAlbum(saved,items[items.length-1]);this.onUpdate(id,saved);
       }
       if(this.alive&&token===this.generation&&id===this.cardId){this.message='';}
@@ -51,7 +51,7 @@ export struct AlbumSettings {
   }
   private text(value:string,artist:boolean):void {
     const next=JSON.parse(JSON.stringify(this.cap)) as CapBlock;
-    const album=activeAlbum(next);next.albumItems=albumLibrary(next).map((a:AlbumCover):AlbumCover=>a.id===album.id?{id:a.id,cover:a.cover,background:a.background,title:artist?a.title:value.slice(0,160),artist:artist?value.slice(0,160):a.artist}:a);
+    const album=activeAlbum(next);next.albumItems=albumLibrary(next).map((a:AlbumCover):AlbumCover=>a.id===album.id?{id:a.id,cover:a.cover,background:a.background,title:artist?a.title:value.slice(0,160),artist:artist?value.slice(0,160):a.artist,tint:a.tint,edges:a.edges}:a);
     if(artist)next.artist=value.slice(0,160);else next.title=value.slice(0,160);this.onUpdate(this.cardId,next);
   }
   private setPresentation(index:number):void {const next=JSON.parse(JSON.stringify(this.cap)) as CapBlock;next.albumPresentation=['cover','classic','row'][index];this.onUpdate(this.cardId,next);}
@@ -61,7 +61,7 @@ export struct AlbumSettings {
   }
   private remove(album:AlbumCover):void {
     let next=selectAlbum(this.cap,this.currentAlbum());next.albumItems=albumLibrary(next).filter(a=>a.id!==album.id);
-    if(next.albumId===album.id) {const first=next.albumItems[0];next.albumId='';next.albumCover='';next.albumBackground='';next.title='';next.artist='';if(first)next=selectAlbum(next,first);}
+    if(next.albumId===album.id) {const first=next.albumItems[0];next.albumId='';next.albumCover='';next.albumBackground='';next.albumEdges=[];next.title='';next.artist='';if(first)next=selectAlbum(next,first);}
     if((next.albumItems??[]).length<2)next.albumRotationMinutes=0;
     this.onUpdate(this.cardId,next);
   }
