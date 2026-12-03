@@ -72,9 +72,9 @@ const faSource = fs.readFileSync('entry/src/main/ets/form/FridgeFormAbility.ets'
   assert.equal(applyCalls, 1);
   assert.equal(fallback.snapshot.celsius, 22, 'offline failure must preserve last cached weather');
 
-  // 6. Static wiring checks: FormExtensionAbility enables allowWeatherFetch & uses cardCapabilities
+  // 6. Static wiring checks: FormExtensionAbility refreshes expired weather & uses cardCapabilities
   assert.ok(cpSource.includes('cardCapabilities(card).some(cap=>cap.k===WEATHER_KIND)'), 'CapabilityProjection must inspect all cardCapabilities');
-  assert.ok(faSource.includes('projectCapabilityData(scene.state,this.context,true)'), 'FridgeFormAbility.pushForm must enable background weather refresh');
+  assert.ok(faSource.includes('refreshLocalWeatherIfExpired(this.context)'), 'FridgeFormAbility.pushForm must refresh expired weather in background');
   assert.ok(faSource.includes('cardCapabilities(card).some(cap=>cap.k===WEATHER_KIND)'), 'FridgeFormAbility.scheduleForm must inspect all cardCapabilities');
 
   console.log('PASS widget weather refresh: unexpired skip, cooldown guard, expired auto-fetch, offline fallback, unified cardCapabilities.');

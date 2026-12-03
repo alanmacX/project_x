@@ -57,6 +57,7 @@ kits['@kit.ArkTS'].util={TextEncoder:class {encodeInto(text){return new TextEnco
 
 function load(name) {
   if(name==='LibraryStorage')return {getLibraryPreferences:async()=>prefs};
+  if(name==='WeatherProvider')return {refreshLocalWeatherIfExpired:async()=>({config:{source:'off'},snapshot:null})};
   const file = path.resolve(root, name + '.ets');
   if (cache.has(file)) return cache.get(file).exports;
   const module = {exports: {}}; cache.set(file, module);

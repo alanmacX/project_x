@@ -45,24 +45,22 @@
 
 ---
 
-## 二、提交前必跑的交付门禁（Definition of Done）
+## 二、提交前必跑的一键交付门禁（Definition of Done）
 
-任何代码改动在向用户汇报「已完成」之前，必须按改动范围执行对应门禁并全部通过：
+> **一键总门禁（Codex 及所有 Agent 汇报前必跑）**：
+> ```bash
+> npm run gate && hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap --no-daemon
+> ```
+> `npm run gate` 会按序自动执行：
+> 1. `node previewer/build.cjs --check`（纯模型契约指纹校验）
+> 2. `npm run templates:check`（11 组模板测试，含 `tests/template-invariants.test.cjs` 死控件/重复预设/越界/遮挡/对比度门禁）
+> 3. `node tests/architecture-guard.test.cjs`（架构静态与行为警察：图层一致性、快照阴影与弹跳、`TemplateEditorSchema`、`Index.ets` 状态机、`AddFormMenuItem`、`school-bridge.js` 幂等）
+> 4. `node tests/widget-weather-refresh.test.cjs`（桌面后台天气刷新与保旧兜底）
+> 5. `npm run test:storage`（7/7 存储完整性门禁）
+> 6. `npm test`（全量 133+ 单元测试）
 
-1. **纯模型 / 模板 / 组合 / 自定义器 Schema 改动**：
-   ```bash
-   node previewer/build.cjs
-   npm run templates:check   # 含 tests/template-invariants.test.cjs（死控件/重复预设/越界/遮挡/对比度门禁）
-   ```
-2. **存储 / 状态机 / 业务能力改动**：
-   ```bash
-   npm run test:storage      # 7/7 存储完整性门禁
-   npm test                  # 全量单元测试
-   ```
-3. **原生 `.ets` / UI / 布局改动**：
-   ```bash
-   hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap --no-daemon
-   ```
-4. **视觉与多端布局改动（必须实机/模拟器验收）**：
-   - 至少在手机（`Mate 80 RS`）或平板（`MatePad Pro 12`）模拟器上装包截图核对真实渲染与预览一致性；
-   - 通过 `hdc shell hilog -x | grep -iE "JsError|TypeError|ReferenceError|RangeError|Unhandled"` 确认零运行时 JS 异常。
+### 分项补充要求
+- 若修改了纯模型文件，先执行 `node previewer/build.cjs` 再跑 `npm run gate`。
+- **视觉与多端布局改动（必须实机/模拟器验收）**：
+  - 至少在手机（`Mate 80 RS`）或平板（`MatePad Pro 12`）模拟器上装包截图核对真实渲染与预览一致性；
+  - 通过 `hdc shell hilog -x | grep -iE "JsError|TypeError|ReferenceError|RangeError|Unhandled"` 确认零运行时 JS 异常。

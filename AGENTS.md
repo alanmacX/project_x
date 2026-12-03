@@ -1,18 +1,19 @@
-# Repository Instructions（所有 Agent 必读）
+# Repository Instructions（Codex & 所有 AI Agent 必读）
 
-> **强制前置阅读**：在本仓库进行任何开发、修 Bug 或模板/UI 迭代前，**必须先阅读 [ENGINEERING_GATE.md](ENGINEERING_GATE.md)** 并严格遵守其中的 5 条架构铁律与提交门禁。
+> **强制执行**：在本仓库做任何前端打磨、交互重构、模板修改或功能迭代时，**必须先阅读 [ENGINEERING_GATE.md](ENGINEERING_GATE.md)**，并在每次提交/汇报前跑通一键工程门禁：
+> ```bash
+> npm run gate && hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap --no-daemon
+> ```
 
-## 核心规则速查
-1. **模板与自定义器单一事实源**：
-   - 涉及内置模板、组合、模板预览或模板定制时，先读 [模板规范](standards/templates/STANDARD.md) 与 [ENGINEERING_GATE.md](ENGINEERING_GATE.md)；新增设计按 [制作记录](standards/templates/AUTHORING.md) 补齐记录。
-   - 所有模板编辑控件的显隐、色板角色、标签与照片模式统一在 [TemplateEditorSchema.ets](entry/src/main/ets/model/TemplateEditorSchema.ets) 声明，禁止在 `CardCustomizer.ets` 散落新增 `if (id === '...')` 硬编码。
-   - 禁止按 `palette === 'ink' | 'cream'` 写死深浅模式，必须基于实际背景亮度（`templateContrastInk` / `ensureReadableInk`）自适应对比度。
-2. **组合规范**：
-   - 组合必须设计为一个共享底面的完整画面；一个模板是一张 card；辅助来源保存在 `template.sources`，内部排版不成为独立图层；禁止将独立小卡网格当作新组合设计。
-3. **状态机与 UI 规范**：
-   - 修改 `Index.ets` 弹窗/抽屉/定时状态时，必须同步维护 `loadCanvas()`、`reloadWidgetRoute()`、`scheduleInteractionBusy()` 与 `onAreaChange()` 清理逻辑。
-   - 表单/设置页采用「主预览/主动作 + 原生分组设置行」，禁止平铺堆叠胶囊按钮；异步提交必须加防重入锁与实时状态读取。
-4. **提交前必跑门禁（缺一不可）**：
-   - 纯模型/模板改动：`node previewer/build.cjs && npm run templates:check`（自动运行 `tests/template-invariants.test.cjs` 性质不变量门禁，拦截死控件/重复预设/低对比度/越界/遮挡）。
-   - 存储/核心逻辑改动：`npm run test:storage && npm test`。
-   - 原生 `.ets` / UI 改动：`hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug assembleHap --no-daemon`，并在模拟器（`Mate 80 RS` / `MatePad Pro 12`）实机截图与 `hilog` 零异常验证。
+## 一、绝对红线（自动化门禁会直接拦截）
+1. **模板自定义器单一事实源**：所有模板编辑控件显隐、色板角色、标签与照片模式统一在 [TemplateEditorSchema.ets](entry/src/main/ets/model/TemplateEditorSchema.ets) 声明，**禁止**在 `CardCustomizer.ets` 新增散落 `if (id === '...')` 分支。
+2. **严禁硬编码深浅模式**：禁止写 `palette === 'ink' | 'cream'` 判断深浅；必须基于实际背景亮度（`templateContrastInk` / `ensureReadableInk`）自适应，保证单改底色也绝不出现白字白底/黑字黑底。
+3. **双渲染引擎图层一致**：`TemplateFace` 仅在 `layer 0` / `layer 2` 绘制非图片元素（`layer 1/3` 仅渲染 `image`），**禁止**在 `TemplateScene.ets` / `CompositionScene.ets` 给非图片 mark 设置 `.layer = 1` 或 `3`；`TemplateSnapshot.ets` 必须使用 `#00000055`（RRGGBBAA）且 `petHop` 仅作用于 `m.layer > 0`。
+4. **`Index.ets` 状态机收口**：新增任何弹窗/抽屉/编辑态 `@State` 必须同步清理于 `loadCanvas()`、`reloadWidgetRoute()`、`scheduleInteractionBusy()` 与 `onAreaChange()`；新建画布保留 `scheduleSuppressedCanvasId` 保护；画布尺寸规范值永远是 `'2*2' | '2*4' | '4*4'`（星号，不是 `x`）。
+5. **交互防重入与原生层级**：设置弹窗采用「主预览/主动作 + 原生分组设置行」，禁止堆叠平级胶囊与大片留白；`ForEach` 回调禁止捕获陈旧闭包（使用 `liveCap()`）；异步提交必须加防重入锁。
+6. **桌面小组件 4 通道刷新与一键加桌**：`FridgeFormAbility` 后台刷新必须保持 `allowWeatherFetch = true` 且断网保旧；统一遍历 `cardCapabilities(card)`；首页画布卡片保留 `AddFormMenuItem` 原地一键精准加桌。
+
+## 二、前端打磨推荐工作流（给 Codex）
+1. 改前先读涉及模块 + `ENGINEERING_GATE.md` + `standards/templates/STANDARD.md`（若改模板）。
+2. 纯模型有改动时先跑 `node previewer/build.cjs` 更新生成产物，再跑 `npm run gate`（涵盖 11 组模板与性质不变量 Fuzzer + `architecture-guard` 架构警察 + 桌面刷新 + 7 组存储 + 133 组单测）。
+3. 原生 `.ets` 改动必须通过 `hvigorw assembleHap --no-daemon`，UI 改动在 `Mate 80 RS` / `MatePad Pro 12` 模拟器截图并检查 `hilog` 零 `JsError`。

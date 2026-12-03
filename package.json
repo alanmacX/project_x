@@ -2,6 +2,7 @@
   "name": "fridge-memo-checks",
   "private": true,
   "scripts": {
+    "gate": "node previewer/build.cjs --check && npm run templates:check && node tests/architecture-guard.test.cjs && node tests/widget-weather-refresh.test.cjs && npm run test:storage && npm test",
     "test": "node scripts/test.cjs",
     "test:storage": "node scripts/test-library-integrity.cjs",
     "release:check": "python3 scripts/audit-release-pages.py",
