@@ -26,6 +26,8 @@ export struct SchoolImportDialog {
   @State ready:boolean=false;
   @State replying:boolean=false;
   @State editingUrl:boolean=false;
+  @State onTimetablePage:boolean=false;
+  private autoNavigated:boolean=false;
   private searchController:TextInputController=new TextInputController();
   private web:webview.WebviewController=new webview.WebviewController();
   private alive:boolean=true;
@@ -38,7 +40,41 @@ export struct SchoolImportDialog {
   @State showFrames:boolean=false;
   private async pageReady(url:string):Promise<void> {
     this.ready=this.failedUrl!==url;this.url=url;this.showFrames=false;
-    try{const result=await this.web.runJavaScript('JSON.stringify(Array.from(document.querySelectorAll("iframe,frame")).map(f=>f.src).filter(s=>/^https?:/.test(s)).slice(0,12))');if(this.alive&&this.url===url)this.frames=JSON.parse(webString(result)) as string[];}catch(_){this.frames=[];}
+    const isCourseUrl=/(xskbcx|kbcx|kbxx|mycourse|timetable|schedule|coursetable|wdkb|grkb|thisSemesterCurriculum|xskb)/i.test(url);
+    this.onTimetablePage=isCourseUrl;
+    if(isCourseUrl&&!this.busy&&!this.error){this.message='已到达课表页，可直接点击下方「导入课程」';}
+    try{
+      const probeJs='(function(){'
+        +'const frames=Array.from(document.querySelectorAll("iframe,frame")).map(f=>f.src).filter(s=>/^https?:/.test(s)).slice(0,12);'
+        +'const hasPwd=Array.from(document.querySelectorAll("input[type=password]")).some(el=>el.offsetParent!==null);'
+        +'let nav="";let clicked=false;'
+        +'if(!hasPwd&&'+String(!isCourseUrl&&!this.autoNavigated)+'){'
+        +'  const textRe=/^(个人课表|我的课表|学生课表|本学期课表|学期理论课表|学期课表|课表查询|个人课表查询|学生个人课表)$/;'
+        +'  const urlRe=/(xskbcx|xskb|thisSemesterCurriculum|grkb|wdkb)/i;'
+        +'  const nodes=Array.from(document.querySelectorAll("a,button,[onclick],[data-url]"));'
+        +'  let hit=nodes.find(n=>textRe.test((n.textContent||"").trim()));'
+        +'  if(!hit)hit=nodes.find(n=>urlRe.test((n.getAttribute("href")||n.getAttribute("data-url")||n.getAttribute("onclick")||"")));'
+        +'  if(hit){'
+        +'    const raw=hit.getAttribute("href")||hit.getAttribute("data-url")||"";'
+        +'    if(raw&&!/^(javascript:|#)/i.test(raw)){try{nav=new URL(raw,location.href).href;}catch(_){}}'
+        +'    if(!nav){try{hit.click();clicked=true;}catch(_){}}'
+        +'  }'
+        +'}'
+        +'return JSON.stringify({frames,nav,clicked});'
+        +'})()';
+      const raw=await this.web.runJavaScript(probeJs);
+      if(!this.alive||this.url!==url)return;
+      const info=JSON.parse(webString(raw)) as Record<string,Object>;
+      const list=info['frames'];
+      this.frames=Array.isArray(list)?(list as string[]):[];
+      const nav=typeof info['nav']==='string'?info['nav'] as string:'';
+      const clicked=info['clicked']===true;
+      if((nav||clicked)&&!this.autoNavigated&&!this.busy){
+        this.autoNavigated=true;
+        this.message='登录成功，已自动前往课表页…';
+        if(nav&&/^https?:\/\//i.test(nav)&&nav!==url){this.web.loadUrl(nav);}
+      }
+    }catch(_){this.frames=[];}
   }
   private display(value:string):string {return value.replace(/拾光课程表|拾光课表|轻屿课表/g,'本 App');}
   private frame(url:string):void {this.url=url;this.showFrames=false;this.open();}
@@ -50,9 +86,9 @@ export struct SchoolImportDialog {
   aboutToDisappear():void {this.alive=false;this.stop();if(this.searchTimer>=0)clearTimeout(this.searchTimer);}
   private filter():void {const q=this.query.trim().toLowerCase();this.visible=this.schools.filter((s)=>!q||s.name.toLowerCase().includes(q)||s.id.toLowerCase().includes(q)).slice(0,this.limit);}
   private search(v:string):void {this.query=v;this.limit=40;if(this.searchTimer>=0)clearTimeout(this.searchTimer);this.searchTimer=setTimeout(()=>{if(this.alive)this.filter();},120);}
-  private resetSchool():void {this.stop();this.page='';this.editingUrl=false;this.selected=undefined;this.adapters=[];this.schoolName='';this.frames=[];this.error='';this.message='';}
+  private resetSchool():void {this.stop();this.page='';this.editingUrl=false;this.onTimetablePage=false;this.autoNavigated=false;this.selected=undefined;this.adapters=[];this.schoolName='';this.frames=[];this.error='';this.message='';}
   private choose(s:ImportSchool|undefined):void {if(!s)return;this.searchController.stopEditing();this.schoolName=s.name;this.adapters=s.adapters;if(s.adapters.length===1)this.select(s.adapters[0]);}
-  private select(a:SchoolAdapter):void {this.selected=a;this.url=a.url;this.error='';if(a.url)this.open();}
+  private select(a:SchoolAdapter):void {this.selected=a;this.url=a.url;this.error='';this.autoNavigated=false;this.onTimetablePage=false;if(a.url)this.open();}
   private open():void {
     try{const url=schoolUrl(this.url);this.stop();this.error='';this.failedUrl='';this.ready=false;this.editingUrl=false;if(this.page){this.web.loadUrl(url);}else{this.page=url;}this.url=url;}
     catch(e){this.error=(e as Error).message;}

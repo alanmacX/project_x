@@ -866,7 +866,7 @@ export struct CardCustomizer {
       if (found) break;
     }
     if (!found) {
-      this.toast('当前画布暂无已录课程，请点击“导入教务/WakeUp”');
+      this.toast('当前画布暂无已录课程，请点击“从教务系统导入课表”');
       return;
     }
     const target = cardCapabilities(this.face)[index];

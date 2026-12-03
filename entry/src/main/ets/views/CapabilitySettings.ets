@@ -15,6 +15,7 @@ import { taskpool } from '@kit.ArkTS';
 import { picker } from '@kit.CoreFileKit';
 import { CourseEditor } from './CourseEditor';
 import { TimetableImportSheet } from './TimetableImportSheet';
+import { WeekTimetable } from './WeekTimetable';
 @Component
 export struct CapabilitySettings {
   @Prop @Watch('inputChanged') cap:CapBlock={k:'battery'};
@@ -153,6 +154,33 @@ export struct CapabilitySettings {
     }}),customStyle:true,openAnimation:settingsDialogOpen(),closeAnimation:settingsDialogClose(),autoCancel:true});
     this.dialog=ownerDialog;this.dialog.open();
   }
+  @Builder
+  private settingRow(label: string, value: string, action: () => void, isEnabled: boolean = true) {
+    Row({ space: 8 }) {
+      Text(label)
+        .fontSize(14)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.text())
+        .layoutWeight(1)
+      if (value) {
+        Text(value)
+          .fontSize(13)
+          .fontColor(AppDesign.muted(this.appDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(14)
+        .fontColor([AppDesign.muted(this.appDark)])
+    }
+    .width('100%')
+    .height(48)
+    .padding({ left: 14, right: 12 })
+    .enabled(isEnabled)
+    .opacity(isEnabled ? 1 : 0.45)
+    .onClick(() => action())
+  }
+
   build() {
     Column({space:12}) {
       if(this.cap.k==='album') {AlbumSettings({useMaterialLibrary:this.useMaterialLibrary,onChooseAlbum:this.onChooseAlbum,section:this.section,showPresentation:false,tick:this.tick,cap:this.cap,cardId:this.cardId,appDark:this.appDark,onUpdate:this.onUpdate})}
@@ -234,21 +262,75 @@ export struct CapabilitySettings {
             onSelect:(index:number)=>{const next=this.copy();next.timetableMode=index===1?'day':'next';this.change(next);}})
         }
         if(this.section==='all'||this.section==='courses') {
-          Row() {
-            Text('学期课表').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.text()).layoutWeight(1)
-            Button('添加课程',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL}).height(40).fontSize(13).fontColor(this.text()).backgroundColor(this.control()).onClick(()=>this.editCourse())
-          }.width('100%')
-          Row({space:8}) {
-            Button('导入教务/WakeUp',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL}).height(44).layoutWeight(1).fontSize(13).fontColor(AppDesign.onSelected(this.appDark)).backgroundColor(AppDesign.selected(this.appDark)).onClick(()=>this.importTimetable())
-            Button('使用已存课表',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL}).height(44).layoutWeight(1).fontSize(13).fontColor(this.text()).backgroundColor(this.control()).enabled(!this.busy).onClick(()=>this.onReuseTimetable(this.cardId))
-          }.width('100%')
-          SettingsAction({label:'查看周课表 · '+(this.cap.courses??[]).length+' 条安排',onPress:()=>this.showTimetable(),appDark:this.appDark,isEnabled:!this.busy,fillWidth:true})
+          if ((this.cap.courses ?? []).length > 0) {
+            Row({ space: 8 }) {
+              Text('本周课表')
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.text())
+              Text(String((this.cap.courses ?? []).length) + ' 条安排')
+                .fontSize(12)
+                .fontColor(AppDesign.muted(this.appDark))
+                .layoutWeight(1)
+              Button('+ 添加课程', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                .height(32)
+                .padding({ left: 12, right: 12 })
+                .fontSize(12)
+                .fontColor(this.text())
+                .backgroundColor(this.control())
+                .onClick(() => this.editCourse())
+            }.width('100%')
+            Column() {
+              WeekTimetable({
+                cap: this.cap,
+                appDark: this.appDark,
+                heightLimit: 256,
+                editable: true,
+                onCourse: (c: CourseItem) => this.editCourse(c)
+              })
+            }
+            .width('100%')
+            .padding(8)
+            .borderRadius(16)
+            .backgroundColor(this.control())
+            .clip(true)
+          } else {
+            Column({ space: 10 }) {
+              Button('从教务系统导入课表', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED, role: ButtonRole.NORMAL })
+                .height(46)
+                .width('100%')
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(AppDesign.onSelected(this.appDark))
+                .backgroundColor(AppDesign.selected(this.appDark))
+                .onClick(() => this.importTimetable())
+              Row({ space: 8 }) {
+                Button('复用已存课表', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL, role: ButtonRole.NORMAL })
+                  .height(40).layoutWeight(1).fontSize(13).fontColor(this.text()).backgroundColor(this.control())
+                  .enabled(!this.busy).onClick(() => this.onReuseTimetable(this.cardId))
+                Button('手动添加课程', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL, role: ButtonRole.NORMAL })
+                  .height(40).layoutWeight(1).fontSize(13).fontColor(this.text()).backgroundColor(this.control())
+                  .onClick(() => this.editCourse())
+              }.width('100%')
+            }.width('100%')
+          }
         }
         if(this.section==='all'||this.section==='calendar') {
-          Row({space:8}) {
-            Button('开学周：'+(this.cap.semester??'选择日期'),{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL}).height(42).layoutWeight(1).fontSize(13).fontColor(this.text()).backgroundColor(this.control()).enabled(!this.busy).onClick(()=>this.semesterDate())
-            Button('假期与调课',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL}).height(42).padding({left:16,right:16}).fontSize(13).fontColor(this.text()).backgroundColor(this.control()).enabled(!this.busy).onClick(()=>this.calendarRules())
-          }.width('100%')
+          Column() {
+            if ((this.cap.courses ?? []).length > 0) {
+              this.settingRow('从教务重新导入', '覆盖或追加', () => this.importTimetable(), !this.busy)
+              Divider().strokeWidth(0.5).color(AppDesign.border(this.appDark)).margin({ left: 14, right: 14 })
+              this.settingRow('复用已存课表', '同步其他画布', () => this.onReuseTimetable(this.cardId), !this.busy)
+              Divider().strokeWidth(0.5).color(AppDesign.border(this.appDark)).margin({ left: 14, right: 14 })
+            }
+            this.settingRow('开学第一周', this.cap.semester || '未设置', () => this.semesterDate(), !this.busy)
+            Divider().strokeWidth(0.5).color(AppDesign.border(this.appDark)).margin({ left: 14, right: 14 })
+            this.settingRow('假期与调课', '节假日与调休', () => this.calendarRules(), !this.busy)
+          }
+          .width('100%')
+          .borderRadius(16)
+          .backgroundColor(this.control())
+          .clip(true)
         }
       }
       if(this.message || this.cap.refreshState==='failed') {Text(this.message||this.cap.desc||'更新失败，显示上次数据').fontSize(12).fontColor(AppDesign.muted(this.appDark)).width('100%')}
