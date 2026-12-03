@@ -1,6 +1,7 @@
 import { loadPetArtwork, projectCurrentPet } from '../model/PetAppearanceHost';
 import { PetAppearanceArtwork, projectPetCard, followsPetSpace } from '../model/PetAppearanceProjection';
 import { WidgetFrameMetrics, widgetFrameMetrics } from '../model/WidgetFrameGeometry';
+import { rememberedGalleryPreview } from '../model/GalleryPreviewCache';
 import { selectWidgetCanvas } from '../model/WidgetRegistry';
 import { SecondaryMenu } from '../views/SecondaryMenu';
 import { SpaceCollection, collectableCard } from '../model/SpaceCollection';
@@ -72,10 +73,11 @@ import { EditorLayerMotion } from '../model/EditorLayerMotion';
 import lazy { EditorLayerTarget, EditorLayerHandles } from '../views/EditorLayerControls';
 import { startupMark } from '../model/StartupTrace';
 import { image } from '@kit.ImageKit';
-import { formInfo, formProvider } from '@kit.FormKit';
+import { formBindingData, formInfo, formProvider } from '@kit.FormKit';
 import { Want } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { assertCanvasCapacity, CANVAS_CARD_TARGET, CANVAS_CARD_LIMIT, canvasCapacityHint } from '../model/CanvasCapacity';
-import { SymbolGlyphModifier, FrameCallback, LengthMetrics, curves } from '@kit.ArkUI';
+import { AddFormMenuItem, SymbolGlyphModifier, FrameCallback, LengthMetrics, curves } from '@kit.ArkUI';
 import { chromeMaterial, sheetBackground, menuBackground, immersiveChrome, opaqueChrome, prepareChromeMaterial } from '../model/ChromeMaterial';
 import { ensurePetPortraitFile, ensurePetPoseAssets, ensurePetClockSpaceFiles, PetClockSpaceFiles } from '../model/PetThumbnailCache';
 import { PetPoseAsset, PetPortraitPose, PET_WIDGET_POSES, petTemplatePoses } from '../model/PetTemplatePerformance';
@@ -556,14 +558,15 @@ struct Index {
     this.canvasChanging = true;
     this.cancelGalleryWarm();
     this.scenePanelGeneration++; this.cancelScheduledTransition(); this.timedScene = null; this.scheduleOverride = null; this.scheduledName = ''; this.scheduledFocusId = ''; this.scheduleSuppressedCanvasId = '';
-    this.homeToolsOpen = false; this.scheduleOpen = false; this.backgroundOpen = false;
+    this.homeToolsOpen = false; this.scheduleOpen = false; this.backgroundOpen = false; this.canvasMoreOpen = false;
     this.selectedId = ''; this.groupSelecting = false; this.groupSelection = [];
     try {
       this.flushPendingEdits();
       // save() captures the current document synchronously; disk persistence and
       // disposable previews must never gate returning to the retained gallery.
-      const id=this.store.state.canvasId,saved=this.store.save(false);
+      const id=this.store.state.canvasId,saved=this.store.save(false),wasMounted=this.galleryMounted;
       this.refreshCanvasList();this.galleryMounted=true;
+      if(!wasMounted){await this.waitGalleryFrame();if(!this.alive)return;}
       const measuredAnchor=this.galleryController.anchor(id,false);
       if(measuredAnchor){this.galleryAnchor=measuredAnchor;this.galleryAnchorWidth=this.screenWidth;this.galleryAnchorHeight=this.screenHeight;}
       else if(this.galleryAnchor?.id!==id||this.galleryAnchorWidth!==this.screenWidth||this.galleryAnchorHeight!==this.screenHeight)this.galleryAnchor=null;
@@ -617,11 +620,13 @@ struct Index {
     });
   }
   private animateReturnPreview():void {
+    const id=this.store.state.canvasId;
     const anchor=this.galleryAnchor;
-    const matching=anchor?.id===this.store.state.canvasId;
-    const shared=matching&&this.galleryAnchorWidth===this.screenWidth&&this.galleryAnchorHeight===this.screenHeight&&galleryReturnTargetVisible(anchor,this.screenWidth,this.screenHeight,this.safeTop,this.safeBottom);
-    const livePreview=this.galleryController.preview(this.store.state.canvasId);
-    const preview=livePreview||(matching&&anchor?.preview?anchor.preview:'');
+    const matching=anchor?.id===id;
+    let shared=matching&&this.galleryAnchorWidth===this.screenWidth&&this.galleryAnchorHeight===this.screenHeight&&galleryReturnTargetVisible(anchor,this.screenWidth,this.screenHeight,this.safeTop,this.safeBottom);
+    const livePreview=this.galleryController.preview(id);
+    const diskPreview=!livePreview&&this.context?rememberedGalleryPreview(this.context.cacheDir,id)?.path??'':'';
+    const preview=livePreview||(matching&&anchor?.preview?anchor.preview:diskPreview);
     if(!preview)return;
     const generation=this.galleryTransitionGeneration;
     // One cached image is decorative only. The real gallery is already clickable
@@ -637,6 +642,12 @@ struct Index {
     this.galleryTransitionTimer=setTimeout(finish,CANVAS_PAGE_DURATION+160);
     this.getUIContext().postFrameCallback(new PreparedTransition(()=>{
       if(!this.alive||generation!==this.galleryTransitionGeneration||!this.galleryVisible)return;
+      if(!shared){
+        const late=this.galleryController.anchor(id,false);
+        if(late&&galleryReturnTargetVisible(late,this.screenWidth,this.screenHeight,this.safeTop,this.safeBottom)){
+          this.galleryAnchor=late;this.galleryAnchorWidth=this.screenWidth;this.galleryAnchorHeight=this.screenHeight;this.galleryHeroId=late.id;shared=true;
+        }
+      }
       if(shared){this.animateGalleryPreview(true,finish);}
       else{
         // Only a mostly offscreen tile uses the local fallback; never scroll the homepage.
@@ -897,17 +908,63 @@ struct Index {
       this.getUIContext().getPromptAction().showToast({ message: '请在桌面双指捏合添加「冰箱贴」卡片' });
     }
   }
-  private async canvasMoreMenu(): Promise<void> {
-    const id = this.store.state.canvasId;
-    const labels=['添加到桌面','分享画布','复制画布','导入作品'];
-    if(this.store.state.cards.some(card=>card.capability?.k===WEATHER_KIND))labels.push('天气来源');
-    const choice = await this.navChoice('画布', labels, 'shareCanvas');
-    if (!this.alive || id !== this.store.state.canvasId || this.galleryVisible) return;
-    if (choice === 0) this.pinCanvasToDesktop();
-    else if (choice === 1) this.shareCanvasById(id);
-    else if (choice === 2) this.duplicateGalleryCanvas(id);
-    else if (choice === 3) this.pickTemplate();
-    else if(labels[choice]==='天气来源')this.weatherSettingsOpen=true;
+  @State private canvasMoreOpen: boolean = false;
+  private currentCanvasFormWant(): Want {
+    const context = this.context as common.UIAbilityContext | null;
+    const bundleName = context?.abilityInfo?.bundleName ?? 'com.fridgewidget.app';
+    const rawDim: string = this.store.state.canvasDimension || (this.store.state.canvasAspect >= 1.5 ? '2*4' : '4*4');
+    const dimStr: string = rawDim === '2*2' || rawDim === '2x2' ? '2*2' : (rawDim === '2*4' || rawDim === '2x4' ? '2*4' : '4*4');
+    const dimension: number = dimStr === '2*2'
+      ? formInfo.FormDimension.Dimension_2_2
+      : dimStr === '2*4'
+        ? formInfo.FormDimension.Dimension_2_4
+        : formInfo.FormDimension.Dimension_4_4;
+    return {
+      bundleName: bundleName,
+      abilityName: 'FridgeFormAbility',
+      parameters: {
+        'ohos.extra.param.key.form_dimension': dimension,
+        'ohos.extra.param.key.form_name': 'FridgeForm',
+        'ohos.extra.param.key.module_name': 'entry',
+        'canvasId': this.store.state.canvasId
+      }
+    };
+  }
+  @Builder
+  private workspaceMoreMenu() {
+    Menu() {
+      AddFormMenuItem(this.currentCanvasFormWant(), 'homeCanvasSurface', {
+        formBindingData: formBindingData.createFormBindingData({}),
+        style: { options: { content: '添加到桌面' } },
+        callback: (err: BusinessError, formId: string) => {
+          this.canvasMoreOpen = false;
+          if (err && err.code !== 0) {
+            const msg = err.code === 16501017 ? '桌面空间不足，请清理桌面后重试' : '添加失败，请在桌面双指捏合添加';
+            this.getUIContext().getPromptAction().showToast({ message: msg });
+            return;
+          }
+          if (formId) this.bindPinnedForm(this.store.state.canvasId, this.store.state.canvasDimension, formId);
+        }
+      })
+      MenuItem({ content: '分享画布' }).onClick(() => { this.canvasMoreOpen = false; this.shareCanvasById(this.store.state.canvasId); })
+      MenuItem({ content: '复制画布' }).onClick(() => { this.canvasMoreOpen = false; this.duplicateGalleryCanvas(this.store.state.canvasId); })
+      MenuItem({ content: '导入作品' }).onClick(() => { this.canvasMoreOpen = false; this.pickTemplate(); })
+      if (this.store.state.cards.some((card: FridgeCard): boolean => cardCapabilities(card).some(cap => cap.k === WEATHER_KIND))) {
+        MenuItem({ content: '天气来源' }).onClick(() => { this.canvasMoreOpen = false; this.weatherSettingsOpen = true; })
+      }
+    }
+  }
+  private canvasMoreMenu(): void {
+    this.navMenuX = this.screenWidth - 72;
+    this.navMenuY = this.safeTop + 64;
+    try {
+      const rect = this.getUIContext().getComponentUtils().getRectangleById('shareCanvas');
+      if (rect.size.width > 0) {
+        this.navMenuX = Math.min(this.screenWidth - 16, this.getUIContext().px2vp(rect.windowOffset.x + rect.size.width));
+        this.navMenuY = this.getUIContext().px2vp(rect.windowOffset.y + rect.size.height) + 4;
+      }
+    } catch (_) {}
+    this.canvasMoreOpen = true;
   }
   private canvasRouteChanged(): void { if(this.ready && this.routeCanvasId) this.scheduleWidgetRoute(); }
   private widgetLaunchChanged(): void { if (this.ready && this.launchFromWidget) this.scheduleWidgetRoute(); }
@@ -938,7 +995,7 @@ struct Index {
     const wait=Math.min(60000,Math.max(100,nextSceneBoundary(withScenePolicy(this.store.state,this.store.catalog,this.appDark),Date.now())-Date.now()));
     this.scheduleTimer=setTimeout(()=>{this.scheduleTimer=-1;this.updateScheduledScene();},wait);
   }
-  private scheduleInteractionBusy():boolean {return !!(this.deletionId||this.scheduleTransition||this.arriving||this.editing||this.viewing||this.heroActive||this.activeBoardId||this.gestureGroup||this.backgroundOpen||this.templateReviewOpen||this.incomingReview||this.sharing||this.busy||this.customizerOpen||this.materialLibraryOpen||this.addCardOpen||this.spaceObjectOpen||this.petSheetOpen||this.petSpaceOpen||this.recoveryCenterOpen);}
+  private scheduleInteractionBusy():boolean {return !!(this.deletionId||this.scheduleTransition||this.arriving||this.editing||this.viewing||this.heroActive||this.activeBoardId||this.gestureGroup||this.backgroundOpen||this.templateReviewOpen||this.incomingReview||this.sharing||this.busy||this.customizerOpen||this.materialLibraryOpen||this.addCardOpen||this.spaceObjectOpen||this.petSheetOpen||this.petSpaceOpen||this.recoveryCenterOpen||this.canvasMoreOpen);}
   private clearScheduledSceneState():void {
     this.timedScene=null;this.scheduleOverride=null;this.scheduledName='';this.scheduledFocusId='';
   }
@@ -1116,7 +1173,7 @@ struct Index {
       await prepareSceneImages(this.store.state);
       if(beforeReveal!==null){await beforeReveal();if(!this.alive)return;}
       this.sceneEditing=this.store.catalog.scenes.some(c=>c.id===this.store.state.canvasId);this.scheduleGeneration++;this.clearScheduledSceneState();this.syncSchedules();
-      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.cancelGroupTransform();
+      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.canvasMoreOpen=false;this.cancelGroupTransform();
       this.petPlacement=normalizePetPlacement(this.store.state.pet);
       this.selectedId = ''; this.activeBoardId = ''; this.groupSelection = []; this.groupSelecting = false;
       this.syncHostCanvasGeometry();this.layoutBoard();
@@ -1828,7 +1885,7 @@ struct Index {
       await prepareSceneImages(this.store.state);
       if(!this.alive||request!==this.widgetRouteRequest)return;
       this.scenePanelGeneration++;this.cancelScheduledTransition();this.timedScene=null;this.scheduleOverride=null;this.scheduledName='';this.scheduledFocusId='';this.sceneEditing=this.store.catalog.scenes.some(c=>c.id===this.store.state.canvasId);this.syncSchedules();
-      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.customizerOpen=false;this.customizerSurfaceTaken=false;this.stagedTemplateCards=[];this.materialLibraryOpen=false;this.materialLibraryMounted=false;this.groupSelecting=false;this.groupSelection=[];this.canvasEditBefore=null;
+      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.canvasMoreOpen=false;this.customizerOpen=false;this.customizerSurfaceTaken=false;this.stagedTemplateCards=[];this.materialLibraryOpen=false;this.materialLibraryMounted=false;this.groupSelecting=false;this.groupSelection=[];this.canvasEditBefore=null;
       this.refreshCanvasList();this.syncHostCanvasGeometry();this.canvasBackground=this.store.state.background;
       this.editorMountGeneration++;this.editorSheetOpen=false;this.editorMounted=false;this.editorReady=false;
       this.photoEditorOpen=false;this.photoEditorCardId='';this.photoEditorCanvasId='';this.editing=false;this.heroActive=false;this.viewing=false;this.selectedId='';this.activeBoardId='';this.boardOpacity=1;this.scatter=0;this.render();this.layoutBoard();this.retainCanvasImages();
@@ -2709,6 +2766,8 @@ struct Index {
         }
         Column().width(1).height(1).position({x:this.navMenuX,y:this.navMenuY}).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
           .bindMenu(this.navMenuOpen,this.navMenuItems,{placement:Placement.BottomRight,onDisappear:()=>this.finishNavMenu(this.navMenuResult)})
+        Column().width(1).height(1).position({x:this.navMenuX,y:this.navMenuY}).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+          .bindMenu(this.canvasMoreOpen,this.workspaceMoreMenu,{placement:Placement.BottomRight,onDisappear:()=>{this.canvasMoreOpen=false;}})
         if(this.recoveryCenterOpen){Column(){RecoveryCenterSheet({appDark:this.appDark,safeTop:this.safeTop,safeBottom:this.safeBottom,initialFilterIndex:this.recoveryFilterIndex,busy:this.busy,onClose:()=>this.recoveryCenterOpen=false,onRestoreCopy:(item:RecoveryWorkItem)=>this.restoreFromRecoveryCenter(item)})}.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM],[SafeAreaEdge.TOP,SafeAreaEdge.BOTTOM]).backgroundColor(AppDesign.background(this.appDark)).zIndex(225000)}
         if(this.galleryMounted){
           PetSpaceOverlay({
