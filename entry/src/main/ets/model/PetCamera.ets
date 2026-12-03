@@ -1,3 +1,4 @@
+import { PetWorld } from './PetWorld';
 export const PET_CAMERA_DURATION: number = 460;
 export const CAMERA_DISTANCE: number = 6.1;
 export const CAMERA_TARGET_Y: number = .55;
@@ -36,10 +37,14 @@ const PET = new PetCameraShot(-.02, .40, .06, .26, -.22, 9.9);
 const DECOR = new PetCameraShot(-.32, .48, .12, .51, -.33, 14.6);
 const FRAME = new PetCameraShot(-1.17, 1.02, -.035, .81, -.13, 8.2);
 
+const BEACH = new PetCameraShot(.02,.64,-.15,.18,-.27,17.6);
+const GLASSHOUSE = new PetCameraShot(.06,.81,-.21,.19,-.24,18.1);
 export function petHomeShot(): PetCameraShot { return HOME; }
 
-export function petRoomShot(focus: PetCameraFocus): PetCameraShot {
+export function petRoomShot(focus: PetCameraFocus, world:PetWorld='room'): PetCameraShot {
   if (focus === 'pet') return PET;
+  if(world==='beach')return BEACH;
+  if(world==='glasshouse')return GLASSHOUSE;
   if (focus === 'frame') return FRAME;
   if (focus === 'room') return DECOR;
   return ROOM;

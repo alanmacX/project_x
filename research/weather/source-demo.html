@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>冰箱贴 · 天气源试验</title>
+<style>
+  *{box-sizing:border-box} :root{color-scheme:light;--ink:#211e1a;--muted:#665d52;--paper:#f7f2e9;--line:#ded4c4;--accent:#234939}
+  body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 system-ui,sans-serif} main{max-width:800px;margin:0 auto;padding:clamp(24px,6vw,72px) 20px}
+  h1{font-size:clamp(34px,6vw,56px);line-height:1.1;letter-spacing:-.055em;margin:10px 0 14px} p{margin:0;color:var(--muted)} .eyebrow{font-size:12px;color:var(--accent);font-weight:700;letter-spacing:.12em}
+  .layout{display:grid;grid-template-columns:minmax(0, 1.5fr) minmax(0, 1fr);gap:16px;margin:28px 0 18px} section{border:1px solid var(--line);background:#fffdf8;padding:20px;border-radius:18px}
+  h2{font-size:17px;margin:0 0 13px}.control{display:grid;gap:4px;margin:10px 0} label,.caption,small{font-size:13px;color:var(--muted)}
+  button,select{font:inherit;border:1px solid var(--line);border-radius:10px;padding:8px 10px;color:var(--ink);background:white;width:100%} button{background:var(--accent);color:white;font-weight:700;margin-top:10px;cursor:pointer} button:disabled{opacity:.5;cursor:default}
+  #status{min-height:2.8em;margin-top:12px} .offline{display:flex;gap:7px;align-items:center;margin-top:12px}
+  .tile{background:#e3ece2;border-radius:18px;padding:16px;min-height:175px;display:grid;align-content:center;gap:3px;color:#19392b} .reading{font-size:53px;font-weight:650;line-height:1;letter-spacing:-.09em;font-variant-numeric:tabular-nums}
+  #widget{display:grid;gap:8px} .details{display:grid;gap:4px}.details a{color:var(--accent)} .credit{font-size:12px} [hidden]{display:none!important}
+  @media(max-width:560px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+  <div class="eyebrow">冰箱贴 / 本机实验</div><h1>天气从哪来？</h1>
+  <p>手选城市和来源。只有点按钮才取数据，两个预览共用本机快照。</p>
+  <div class="layout">
+    <section aria-label="应用预览">
+      <h2>App · 天气设置</h2>
+      <label class="control">天气源<select id="source"><option value="off">不联网</option><option value="openmeteo">Open-Meteo</option><option value="metno">MET Norway</option></select></label>
+      <label class="control">城市<select id="city"><option value="hangzhou">杭州</option><option value="shanghai">上海</option><option value="beijing">北京</option><option value="shenzhen">深圳</option></select></label>
+      <button id="refresh" type="button">连接并刷新</button>
+      <label class="offline"><input type="checkbox" id="offline">模拟断网</label>
+      <p id="status" role="status"></p>
+    </section>
+    <section id="widget" aria-label="桌面小组件模拟">
+      <h2>桌面 · 本机快照</h2>
+      <div class="tile"><div id="tileCity"></div><div class="reading" id="temp">—</div><div id="condition"></div></div>
+      <div class="details caption"><span id="range"></span><span id="valid"></span><span id="fetched"></span><a id="credit" class="credit" hidden></a></div>
+    </section>
+  </div>
+  <small>本页是桌面卡片的浏览器模拟，不安装鸿蒙小组件。在线请求只提供所选城市中心坐标等常规网络请求信息，不调用设备定位。</small>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const sources = {
+    openmeteo: {label:'Open-Meteo', url:'https://open-meteo.com/en/license'},
+    metno: {label:'MET Norway', url:'https://api.met.no/doc/License'},
+  };
+  const key = () => `${$('source').value}/${$('city').value}`;
+  const store = 'fridgememo-weather-demo/v1/';
+  const memory = new Map();
+  function read(k) {
+    let snap = memory.get(k);
+    try { snap = JSON.parse(localStorage.getItem(store+k)) ?? snap; } catch {}
+    return snap && `${snap.provider}/${snap.city}` === k ? snap : undefined;
+  }
+  function write(k,data) {
+    memory.set(k,data);
+    try { localStorage.setItem(store+k, JSON.stringify(data)); } catch {}
+  }
+  let revision = 0, pending = false, notice = '', request;
+  const time = (stamp) => new Intl.DateTimeFormat('zh-CN', {
+    timeZone:'Asia/Shanghai', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit',
+  }).format(stamp);
+  function weather(code) {
+    if (typeof code === 'number') {
+      if (code===0) return '晴'; if (code<=2) return '多云'; if (code===3) return '阴';
+      if (code<50) return '雾'; if (code>=95) return '雷雨';
+      if ((code>=71 && code<=77) || code>=85) return '雪'; return '雨';
+    }
+    if (code.includes('thunder')) return '雷雨'; if (code.includes('sleet')) return '雨夹雪';
+    if (code.includes('snow')) return '雪'; if (code.includes('rain')) return '雨';
+    if (code.startsWith('clear')) return '晴'; if (code.startsWith('partly') || code.startsWith('fair')) return '多云';
+    if (code.includes('cloud')) return '阴'; if (code.includes('fog')) return '雾'; return '天气状况未识别';
+  }
+  function render() {
+    const source = $('source').value, offline = $('offline').checked;
+    const snap = source === 'off' ? undefined : read(key());
+    const stale = snap && snap.expiresAt <= Date.now();
+    const future = snap && snap.validAt > Date.now();
+    const city = $('city').selectedOptions[0].textContent;
+    $('refresh').disabled = source === 'off' || pending || offline;
+    $('status').textContent = pending ? '正在连接所选来源…' : notice || (source === 'off' ? '当前不联网。' :
+      offline ? (snap ? '模拟断网 · 显示本机缓存' : '模拟断网 · 此来源和城市无缓存') :
+      snap ? (stale ? '缓存已过期，可手动刷新' : '已读取本机快照') : '这个来源和城市还没有数据。');
+    $('tileCity').textContent = source === 'off' ? '未启用天气' : city;
+    $('temp').textContent = snap ? `${Math.round(snap.current)}°` : '—';
+    $('condition').textContent = snap ? `${weather(snap.symbol)}${stale ? ' · 已过期' : offline ? ' · 缓存' : ''}` : '无天气数据';
+    $('range').textContent = snap && Number.isFinite(snap.min) && Number.isFinite(snap.max) &&
+      new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(snap.validAt) ===
+      new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(Date.now())
+      ? `当日 ${Math.round(snap.min)}° / ${Math.round(snap.max)}°` : '';
+    $('valid').textContent = snap ? `${future ? '预报时点' : '数据时点'} ${time(snap.validAt)}` : '';
+    $('fetched').textContent = snap ? `取得于 ${time(snap.fetchedAt)}` : '';
+    const meta = sources[source];
+    $('credit').hidden = !snap;
+    if (snap) {
+      $('credit').href = meta.url;
+      $('credit').textContent = `天气模型：${meta.label}（已转换显示）`;
+    }
+  }
+  function onSwitch() {
+    revision++; request?.abort(); request = undefined; pending = false; notice = ''; render();
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(store+'selection'));
+    if (saved) for (const id of ['source','city']) {
+      if (Array.from($(id).options).some(option => option.value === saved[id])) $(id).value = saved[id];
+    }
+  } catch {}
+  for (const id of ['source','city']) $(id).addEventListener('change', () => {
+    try { localStorage.setItem(store+'selection', JSON.stringify({source:$('source').value, city:$('city').value})); } catch {}
+    onSwitch();
+  });
+  $('offline').addEventListener('change', onSwitch);
+  $('refresh').addEventListener('click', async () => {
+    const source = $('source').value, city = $('city').value, k = key(), token = ++revision;
+    if (source === 'off' || $('offline').checked || pending) return;
+    request = new AbortController();
+    pending = true; notice = ''; render();
+    try {
+      const res = await fetch('/weather?'+new URLSearchParams({source,city}), {signal:request.signal});
+      const data = await res.json();
+      if (!res.ok) throw Error(data.error || '连接失败');
+      if (data.provider !== source || data.city !== city) throw Error('返回结果不属于当前来源或城市');
+      if (token !== revision) return;
+      write(k,data);
+      notice = '可用 · 已保存到本机';
+    } catch (e) {
+      if (token === revision) notice = e.message + (read(k) ? ' · 保留本机缓存' : ' · 暂无数据');
+    } finally {
+      if (token === revision) { request = undefined; pending = false; render(); }
+    }
+  });
+  render();
+  setInterval(() => { if (!pending) render(); }, 60_000);
+</script></body>
+</html>

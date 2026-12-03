@@ -1,3 +1,4 @@
+import { beachFlagOffset, beachLidHalfAngle, PET_BEACH_CASTLE, PET_BEACH_CHEST, PET_BEACH_FLAG, PET_BEACH_OPEN, PET_BEACH_DEFAULT, PET_OUTDOOR_FAR, petWorldLightFixtures, PET_WORLD_ALL, PET_WORLD_LIGHTS, PET_WORLD_POWER, PET_WORLD_PROP, PET_WORLD_DETAIL, petWorldHas, PetWorld, PET_WORLD_NODES, petWorldNode } from './PetWorld';
 import { PetPortraitPose } from './PetTemplatePerformance';
 import { PET_FACE_NODES, PetFaceKind, PetFaceRig } from './PetFace';
 import { util } from '@kit.ArkTS';
@@ -20,6 +21,7 @@ export function petNormalScale(materialId: string): number {
 }
 
 const TEX_SIZE: number = 128;
+const GROUND_TEX_SIZE: number = 512;
 const ZERO: number[] = [0, 0, 0];
 const UNIT: number[] = [1, 1, 1];
 const IDENTITY_Q: number[] = [0, 0, 0, 1];
@@ -29,7 +31,7 @@ const PORTRAIT_SHOT = new PetCameraShot(0, .53, 0, 0, -.075, 16);
 
 export const PET_VINYL_PROPS: string[] = ['Decor_MusicNote', 'Decor_AlbumFloat'];
 
-export const PET_STAGE_OBJECTS: PetStageTarget[] = ['pet', 'lamp', 'vinyl', 'plant', 'frame'];
+export const PET_STAGE_OBJECTS: PetStageTarget[] = ['pet', 'lamp', 'vinyl', 'plant', 'frame', 'world-prop', 'world-detail', 'beach-castle', 'beach-chest'];
 
 export function petStageTarget(name: string): PetStageTarget {
   if (name === 'Pet_Rig' || name.startsWith('Body_') || name.startsWith('Eye_') || name.startsWith('Face_') || name.startsWith('Hat_') || name.startsWith('Wear_')) {
@@ -40,6 +42,13 @@ export function petStageTarget(name: string): PetStageTarget {
   if (name.startsWith('Decor_Lamp')) return 'lamp';
   if (name.startsWith('Decor_Vinyl') || PET_VINYL_PROPS.includes(name)) return 'vinyl';
   if (name.startsWith('Decor_Plant')) return 'plant';
+  if (name.startsWith('Room_Beach_') || name.startsWith('Room_Glasshouse_')) {
+    if (name.includes('_Fixture')) return 'world-light';
+    if (name.endsWith('_Prop')) return 'world-prop';
+    if (name.endsWith('_Detail')) return 'world-detail';
+    if (name.includes('_Castle')) return 'beach-castle';
+    if (name.includes('_Chest')) return 'beach-chest';
+  }
   return 'room';
 }
 
@@ -77,6 +86,11 @@ export interface PetSoftwareState {
   color: string;
   hat: PetHat;
   eyewear?: PetEyewear;
+  world?:PetWorld;
+  worldDecor?:number;
+  beachPlay?:number;
+  beachLidT?:number;
+  beachFlagT?:number;
   showRoomDetails?: boolean;
   focus?: PetCameraFocus;
   showLamp: boolean;
@@ -92,12 +106,13 @@ interface BufferView { byteOffset?: number; byteLength: number; byteStride?: num
 interface Accessor {
   bufferView: number; byteOffset?: number; count: number; type: string; componentType: number; sparse?: Object;
 }
-interface Attributes { POSITION: number; NORMAL: number; TEXCOORD_0: number; }
+interface Attributes { POSITION: number; NORMAL: number; TEXCOORD_0: number; COLOR_0?: number; }
 interface Primitive { attributes: Attributes; indices: number; material: number; mode?: number; }
 interface Mesh { primitives: Primitive[]; }
 interface TextureRef { index: number; }
 interface MattePbr { baseColorFactor?: number[]; baseColorTexture?: TextureRef; }
-interface Material { name: string; alphaMode?: string; pbrMetallicRoughness: MattePbr; emissiveFactor?: number[]; }
+interface MaterialExtensions { KHR_materials_unlit?: Object; }
+interface Material { extensions?: MaterialExtensions; name: string; alphaMode?: string; pbrMetallicRoughness: MattePbr; emissiveFactor?: number[]; }
 interface Transform { translation?: number[]; rotation?: number[]; scale?: number[]; }
 interface Form { eyes: Record<string, Transform>; hats: Record<string, Transform>; }
 interface RigExtras { forms: Record<string, Form>; }
@@ -107,7 +122,7 @@ interface StageNode extends Transform {
 }
 interface StageScene { nodes: number[]; }
 interface StageTexture { source: number; }
-interface StageImage { bufferView: number; }
+interface StageImage { bufferView: number; name?: string; }
 interface GlbDocument {
   accessors: Accessor[]; bufferViews: BufferView[]; meshes: Mesh[]; materials: Material[];
   nodes: StageNode[]; scene?: number; scenes: StageScene[];
@@ -115,7 +130,7 @@ interface GlbDocument {
 }
 interface RasterMesh {
   positions: Float32Array; normals: Float32Array; uv: Float32Array;
-  indices: Uint16Array; material: Material;
+  indices: Uint16Array; material: Material; bakedColors?: Uint8Array;
 }
 function copyBytes(bytes: Uint8Array): ArrayBuffer {
   const buffer = new ArrayBuffer(bytes.byteLength);
@@ -189,18 +204,22 @@ class StageGlb {
       this.doc.accessors[index].count * this.width(index));
   }
 
+  colors(index: number): Uint8Array {
+    return new Uint8Array(this.binary, this.accessorOffset(index,5121,1),this.doc.accessors[index].count*4);
+  }
+
   indices(index: number): Uint16Array {
     return new Uint16Array(this.binary, this.accessorOffset(index, 5123, 2), this.doc.accessors[index].count);
   }
 }
 
-async function decodeTexture(source: image.ImageSource): Promise<Uint8Array> {
+async function decodeTexture(source: image.ImageSource, size: number = TEX_SIZE): Promise<Uint8Array> {
   try {
     const map = await source.createPixelMap({
-      desiredSize: { width: TEX_SIZE, height: TEX_SIZE }, desiredPixelFormat: image.PixelMapFormat.RGBA_8888
+      desiredSize: { width: size, height: size }, desiredPixelFormat: image.PixelMapFormat.RGBA_8888
     });
     try {
-      const rgba = new ArrayBuffer(TEX_SIZE * TEX_SIZE * 4);
+      const rgba = new ArrayBuffer(size * size * 4);
       map.readPixelsToBufferSync(rgba);
       return new Uint8Array(rgba);
     } finally {
@@ -211,9 +230,9 @@ async function decodeTexture(source: image.ImageSource): Promise<Uint8Array> {
   }
 }
 
-async function decodeStageTexture(buffer: ArrayBuffer, label: string): Promise<Uint8Array | undefined> {
+async function decodeStageTexture(buffer: ArrayBuffer, label: string, size: number = TEX_SIZE): Promise<Uint8Array | undefined> {
   try {
-    return await decodeTexture(image.createImageSource(buffer));
+    return await decodeTexture(image.createImageSource(buffer), size);
   } catch (err) {
     console.warn('[PetSoftware3D] Texture ' + label + ': ' + String(err));
     return undefined;
@@ -274,6 +293,8 @@ export class PetSoftware3D {
   private normalStrength: number = 0.38;
   private readonly portraitView: Float32Array;
   private roomRendering: boolean = false;
+  private worldLights: number[][]=[];
+  private stagedWorld:PetWorld='room';
   private readonly projection: Float32Array;
   private readonly bulb: number[] = [0, 0, 0];
   private readonly identity: Float32Array = trs(ZERO, IDENTITY_Q, UNIT);
@@ -293,6 +314,7 @@ export class PetSoftware3D {
   private formKey: string = '';
   private floatingVinylBounds: ProjectedPetBounds | undefined;
   private bounds: Map<PetStageTarget, ProjectedPetBounds> = new Map();
+  private worldLightBounds: Map<string, ProjectedPetBounds> = new Map();
   private pose: PetPose = new PetPose();
   private readonly faceRig: PetFaceRig = new PetFaceRig();
   private boundsOnly: boolean = false;
@@ -314,6 +336,12 @@ export class PetSoftware3D {
         front = b.depth;
       }
     }
+    this.worldLightBounds.forEach((b: ProjectedPetBounds): void => {
+      if (px >= b.left-3 && px <= b.right+3 && py >= b.top-3 && py <= b.bottom+3 && b.depth < front) {
+        target = 'world-light';
+        front = b.depth;
+      }
+    });
     const floating = this.floatingVinylBounds;
     if (floating && px >= floating.left && px <= floating.right && py >= floating.top &&
       py <= floating.bottom && floating.depth < front) return 'vinyl';
@@ -326,8 +354,11 @@ export class PetSoftware3D {
       decodeStageTexture(copyBytes(resources.getRawFileContentSync('pet3d/tex_' + id + '.jpg')), id));
     const normals = MATERIAL_IDS.map((id: string): Promise<Uint8Array | undefined> =>
       decodeStageTexture(copyBytes(resources.getRawFileContentSync('pet3d/norm_' + id + '.jpg')), 'normal ' + id));
-    const embeddedRequests = glb.doc.textures.map((texture: StageTexture): Promise<Uint8Array | undefined> =>
-      decodeStageTexture(glb.imageBuffer(glb.doc.images[texture.source].bufferView), 'embedded'));
+    const embeddedRequests = glb.doc.textures.map((texture: StageTexture): Promise<Uint8Array | undefined> => {
+      const entry = glb.doc.images[texture.source];
+      const size = entry.name?.endsWith('_ground_bake') ? GROUND_TEX_SIZE : TEX_SIZE;
+      return decodeStageTexture(glb.imageBuffer(entry.bufferView), 'embedded', size);
+    });
     const textures = await Promise.all(albedo);
     const embedded = await Promise.all(embeddedRequests);
     return new PetSoftware3D(glb, textures, await Promise.all(normals), embedded);
@@ -383,7 +414,8 @@ export class PetSoftware3D {
         if ((p.mode ?? 4) !== 4) throw new Error('Pet GLB requires triangles');
         primitives.push({
           positions: glb.floats(p.attributes.POSITION), normals: glb.floats(p.attributes.NORMAL),
-          uv: glb.floats(p.attributes.TEXCOORD_0), indices: glb.indices(p.indices), material: doc.materials[p.material]
+          uv: glb.floats(p.attributes.TEXCOORD_0),
+          bakedColors: p.attributes.COLOR_0 !== undefined ? glb.colors(p.attributes.COLOR_0) : undefined, indices: glb.indices(p.indices), material: doc.materials[p.material]
         });
       }
       this.meshes.push(primitives);
@@ -466,16 +498,19 @@ export class PetSoftware3D {
     const wiggle = n.name === 'Decor_Lamp' ? this.pose.lamp : (n.name === 'Decor_Plant' ? this.pose.plant :
       (n.name === 'Decor_Vinyl' ? this.pose.record : 0));
     const animatingRoot = wiggle !== 0;
-    let model = (!transformed && !animatingRoot && n.name !== 'Shadow_Pet' && n.name !== 'Room_FramePhoto' ? this.roomTransforms.get(index) : undefined) ??
+    const movedBeachProp=n.name.endsWith('_ChestLid')||n.name.endsWith('_CastleFlag');
+    let model = (!transformed && !animatingRoot && !movedBeachProp && n.name !== 'Shadow_Pet' && n.name !== 'Room_FramePhoto' ? this.roomTransforms.get(index) : undefined) ??
       multiply(parent, this.localMatrix(n));
     if (animatingRoot) {
       const impulse = petImpulse(target, wiggle);
       model = multiply(model, trs(ZERO, poseRotation(0, 0, impulse.roll), [impulse.xz, impulse.y, impulse.xz]));
     }
-    let bounds = movingBounds ?? this.bounds.get(target);
+    const fixture = target === 'world-light';
+    let bounds = movingBounds ?? (fixture ? this.worldLightBounds.get(n.name) : this.bounds.get(target));
     if (!bounds && target !== 'room') {
       bounds = new ProjectedPetBounds();
-      this.bounds.set(target, bounds);
+      if (fixture) this.worldLightBounds.set(n.name, bounds);
+      else this.bounds.set(target, bounds);
     }
     if (n.mesh !== undefined) {
       for (const mesh of this.meshes[n.mesh]) {
@@ -505,20 +540,64 @@ export class PetSoftware3D {
 
   render(state: PetSoftwareState, pose: PetPose, viewportW: number = SIZE, viewportH: number = SIZE): image.PixelMap {
     this.roomRendering = true;
+    this.stagedWorld=state.world??'room';
     this.setViewport(viewportW, viewportH);
     this.configurePet(state, pose);
     this.nodes[this.rig].translation = [this.restRig[0] + pose.x, petGroundY(petBodyMesh(state.species), this.nodes[this.rig].rotation ?? IDENTITY_Q, this.restRig[1]+pose.y-.034+pose.stretch*.53,state.showRoomDetails!==false,1-.48*pose.stretch,1+pose.stretch), this.restRig[2]];
     this.dark = state.darkMode;
-    this.lit = state.showLamp && state.lampOn;
+    this.lit = this.stagedWorld==='room'&&state.showLamp && state.lampOn;
     const movingDecor = pose.lamp !== 0 || pose.plant !== 0 || pose.record !== 0;
     this.bounds.delete('pet');
-    const roomKey = [this.dark.toString(), state.showLamp.toString(), state.showPlant.toString(),
+    const flags=state.worldDecor??PET_WORLD_ALL;
+    const beachPlay=state.beachPlay??PET_BEACH_DEFAULT;
+    const lidT=state.beachLidT??(petWorldHas(beachPlay,PET_BEACH_OPEN)?1:0);
+    const flagT=state.beachFlagT??(petWorldHas(beachPlay,PET_BEACH_FLAG)?1:0);
+    const roomKey = [this.stagedWorld,flags.toString(),beachPlay.toString(),Math.round(lidT*100).toString(),
+      Math.round(flagT*100).toString(),this.dark.toString(), state.showLamp.toString(), state.showPlant.toString(),
       (state.showRoomDetails !== false).toString(), state.showVinyl.toString(), this.lit.toString(), state.focus ?? ''].join(':');
     if (movingDecor || this.roomKey !== roomKey) {
       this.bounds.delete('lamp');
       this.bounds.delete('plant');
       this.bounds.delete('vinyl');
       this.bounds.delete('frame');
+      this.bounds.delete('world-prop');
+      this.bounds.delete('world-detail');
+      this.bounds.delete('beach-castle');
+      this.bounds.delete('beach-chest');
+      this.worldLightBounds.clear();
+      const variant=petWorldNode(this.stagedWorld,this.dark);
+      for(const id of PET_WORLD_NODES)this.node(id).hidden=id!==variant;
+      this.worldLights=[];
+      if(this.stagedWorld!=='room'){
+        const lights=petWorldHas(flags,PET_WORLD_LIGHTS);
+        this.node(variant+'_Lights').hidden=!lights;
+        this.node(variant+'_Prop').hidden=!petWorldHas(flags,PET_WORLD_PROP);
+        this.node(variant+'_Detail').hidden=!petWorldHas(flags,PET_WORLD_DETAIL);
+        if(this.stagedWorld==='beach'){
+          const castle=petWorldHas(beachPlay,PET_BEACH_CASTLE);
+          const chest=petWorldHas(beachPlay,PET_BEACH_CHEST);
+          this.node(variant+'_Castle').hidden=!castle;
+          const flag=this.node(variant+'_CastleFlag');
+          flag.hidden=!castle;
+          const flagBase=this.roomTransforms.get(this.nodeIndex(variant+'_CastleFlag'));
+          if(flagBase)flag.translation=[flagBase[12],flagBase[13]+beachFlagOffset(flagT),flagBase[14]];
+          this.node(variant+'_Chest').hidden=!chest;
+          const lid=this.node(variant+'_ChestLid');
+          lid.hidden=!chest;
+          const angle=beachLidHalfAngle(lidT);
+          lid.rotation=[Math.sin(angle),0,0,Math.cos(angle)];
+          if(this.dark)this.node(variant+'_DetailGlow').hidden=!petWorldHas(flags,PET_WORLD_DETAIL);
+          else this.node(variant+'_PropShade').hidden=!petWorldHas(flags,PET_WORLD_PROP);
+        }
+        if(this.dark){
+          const power=lights&&petWorldHas(flags,PET_WORLD_POWER);
+          this.node(variant+'_Glow').hidden=!power;
+          if(power)for(const i of petWorldLightFixtures(this.stagedWorld)){
+            const position=this.node(variant+'_Fixture'+i.toString()).translation;
+            if(position)this.worldLights.push(position);
+          }
+        }
+      }
       for (const name of PET_VINYL_PROPS) this.node(name).hidden = true;
       this.node('Decor_Lamp').hidden = !state.showLamp;
       this.node('Decor_Plant').hidden = !state.showPlant;
@@ -528,10 +607,14 @@ export class PetSoftware3D {
       this.node('Baked_LampPool').hidden = !this.dark || !this.lit;
       this.node('Night_PhotoLight').hidden = !this.dark || state.showRoomDetails === false;
       this.node('Night_RecordLight').hidden = !this.dark || !state.showVinyl;
-      this.node('Shadow_Pet').translation = [0, state.showRoomDetails !== false ? .0305 : .002, .12];
+      this.node('Shadow_Pet').translation = [0, this.stagedWorld!=='room'?.0215:(state.showRoomDetails !== false ? .0305 : .002), .12];
       const projection = new Float32Array(this.projection);
+      if(this.stagedWorld!=='room'){
+        projection[10]=-(PET_OUTDOOR_FAR+CLIP_NEAR)/(PET_OUTDOOR_FAR-CLIP_NEAR);
+        projection[14]=-2*PET_OUTDOOR_FAR*CLIP_NEAR/(PET_OUTDOOR_FAR-CLIP_NEAR);
+      }
       const shortEdge = Math.min(this.rasterW, this.rasterH);
-      const shot = petRoomShot(state.focus ?? '');
+      const shot = petRoomShot(state.focus??'',this.stagedWorld);
       const roomZoom = Math.tan(CAMERA_HALF_FOV) / Math.tan(shot.halfFov);
       projection[0] *= roomZoom * shortEdge / this.rasterW;
       projection[5] *= roomZoom * shortEdge / this.rasterH;
@@ -551,7 +634,7 @@ export class PetSoftware3D {
       this.depth.set(this.roomDepth);
     }
     this.floatingVinylBounds = undefined;
-    if (state.showVinyl && pose.vinyl > 0) {
+    if (this.stagedWorld==='room'&&state.showVinyl && pose.vinyl > 0) {
       const movingBounds = new ProjectedPetBounds();
       this.floatingVinylBounds = movingBounds;
       const note = this.node('Decor_MusicNote'), album = this.node('Decor_AlbumFloat');
@@ -687,10 +770,16 @@ export class PetSoftware3D {
     const ix = mesh.indices, mat = mesh.material, pbr = mat.pbrMetallicRoughness;
     const body = mat.name === 'Mat_PetBody';
     const floor = name.startsWith('Floor_Board_');
+    const haze=mat.name.startsWith('Mat_PetWorldHaze_');
+    const bakedGround = haze||mat.name.startsWith('Mat_PetWorldBake_');
+    const unlit=mat.extensions?.KHR_materials_unlit!==undefined;
+    const bakedColors=mesh.bakedColors;
+    const actorLight=this.roomRendering&&this.worldLights.length>0&&petStageTarget(name)==='pet';
+    const pathPool = mat.name.startsWith('Mat_PetWorldPool_');
     const tint = body ? this.tint : (mat.name === 'Mat_AlbumArt' ? ALBUM_ART_TINT : (pbr.baseColorFactor ?? UNIT));
     const embedded = this.embedded[pbr.baseColorTexture?.index ?? -1];
     const texture = body ? this.bodyTexture : (mat.name === 'Mat_FramedPhoto' ? (this.framedPhoto ?? embedded) : embedded);
-    const emission = (mat.name === 'Mat_WindowGlass' ? this.roomRendering && !this.dark : (mat.name==='Mat_AccentFilament'||this.lit)) ? (mat.emissiveFactor ?? ZERO) : ZERO;
+    const emission = (mat.name === 'Mat_WindowGlass' ? this.roomRendering && !this.dark : (mat.name.startsWith('Mat_PetWorldGlow_')||mat.name==='Mat_AccentFilament'||this.lit)) ? (mat.emissiveFactor ?? ZERO) : ZERO;
     const er = emission[0], eg = emission[1], eb = emission[2];
     const darkGlass = this.dark && mat.name === 'Mat_WindowGlass';
     const tr = tint[0] * (darkGlass ? .22 : 1), tg = tint[1] * (darkGlass ? .31 : 1),
@@ -704,37 +793,29 @@ export class PetSoftware3D {
     const lx = this.bulb[0], ly = this.bulb[1], lz = this.bulb[2];
     const halfW = this.rasterW / 2, halfH = this.rasterH / 2;
     const depth = this.depth, pixels = this.pixels, linear = this.linear;
-    const texMax = TEX_SIZE - 1;
+    const texSize = bakedGround ? GROUND_TEX_SIZE : TEX_SIZE;
+    const texMax = texSize - 1;
+    const bakedFill = bakedGround ? (mat.emissiveFactor?.[0] ?? 0) : 0;
     const normalMap = body ? this.bodyNormal : undefined;
-    const ambient = this.dark ? (this.lit ? .14 : .05) : (this.roomRendering ? .29 : .39);
-    const key = this.dark ? (this.lit ? .15 : .03) : (this.roomRendering ? 2.35 : 1.32);
+    const outdoor=this.roomRendering&&this.stagedWorld!=='room';
+    const ambient = outdoor?(this.dark?.37:.46):this.dark ? (this.lit ? .14 : .05) : (this.roomRendering ? .29 : .39);
+    const key = outdoor?(this.dark?.53:1.70):this.dark ? (this.lit ? .15 : .03) : (this.roomRendering ? 2.35 : 1.32);
     const sunX = this.roomRendering && !this.dark ? -.84 : -.39;
     const sunY = this.roomRendering && !this.dark ? .46 : .79;
     const sunZ = this.roomRendering && !this.dark ? -.28 : .47;
-    const keyGreen = this.dark ? .72 : .94;
-    const keyBlue = this.dark ? .51 : .81;
-    const stride = 15;
+    const keyGreen = this.dark ? (outdoor?.90:.72) : .94;
+    const keyBlue = this.dark ? (outdoor?1:.51) : .81;
+    const stride = 16;
     const scratch = positions.length / 3 * stride;
     if (this.vertexData.length < scratch + 2 * stride) this.vertexData = new Float32Array(scratch + 2 * stride);
     const v = this.vertexData;
     for (let i=0,j=0,u=0; i<positions.length; i+=3,j+=stride,u+=2) {
       const x=positions[i], y=positions[i+1]*yScale, z=positions[i+2];
       const wx=a*x+d*y+g*z+m[12], wy=b*x+e*y+h*z+m[13], wz=c*x+f*y+k*z+m[14];
-      let nx=normals[i], ny=normals[i+1]/yScale, nz=normals[i+2];
-      const sx=nx0*nx+ny0*ny+nz0*nz, sy=nx1*nx+ny1*ny+nz1*nz, sz=nx2*nx+ny2*ny+nz2*nz;
-      const length = 1 / Math.sqrt(Math.max(1e-20, sx*sx + sy*sy + sz*sz));
-      nx=sx*length; ny=sy*length; nz=sz*length;
-      const hemi=0.5+0.5*ny, nd=sunX*nx+sunY*ny+sunZ*nz;
-      const diffuse=Math.max(nd,0);
-      const ao=1-0.14*(1-hemi)*Math.max(0,Math.min(1,(0.55-wy)/0.52));
-      let point=0;
-      if (this.lit && !floor) {
-        const dx=lx-wx, dy=ly-wy, dz=lz-wz, dist=dx*dx+dy*dy+dz*dz;
-        point=Math.max(0,(nx*dx+ny*dy+nz*dz)/Math.sqrt(Math.max(0.001,dist)))/(1+5*dist);
-      }
       const clipW = p[3]*x+p[7]*y+p[11]*z+p[15];
       const invW = 1 / (Math.abs(clipW) > 1e-10 ? clipW : 1e-10);
       v[j+14] = clipW;
+      v[j+15]=haze&&bakedColors?bakedColors[(i/3)*4+3]/255:1;
       v[j]=(1+(p[0]*x+p[4]*y+p[8]*z+p[12])*invW)*halfW;
       v[j+1]=(1-(p[1]*x+p[5]*y+p[9]*z+p[13])*invW)*halfH;
       v[j+2]=(p[2]*x+p[6]*y+p[10]*z+p[14])*invW;
@@ -747,11 +828,39 @@ export class PetSoftware3D {
       }
       if (this.boundsOnly) continue;
       v[j+3]=uv[u]*texMax; v[j+4]=uv[u+1]*texMax;
-      v[j+5]=tr*ao*(ambient+0.13*hemi+key*diffuse+1.65*point);
-      v[j+6]=tg*ao*(ambient+0.15*hemi+key*keyGreen*diffuse+0.91*point);
-      v[j+7]=tb*ao*(ambient+0.22*hemi+key*keyBlue*diffuse+0.40*point);
+      if(unlit){
+        const vi=(i/3)*4;
+        v[j+5]=tr*(bakedColors?bakedColors[vi]/255:1);
+        v[j+6]=tg*(bakedColors?bakedColors[vi+1]/255:1);
+        v[j+7]=tb*(bakedColors?bakedColors[vi+2]/255:1);
+        v[j+11]=0; v[j+12]=1; v[j+13]=0;
+      }else{
+        let nx=normals[i], ny=normals[i+1]/yScale, nz=normals[i+2];
+        const sx=nx0*nx+ny0*ny+nz0*nz, sy=nx1*nx+ny1*ny+nz1*nz, sz=nx2*nx+ny2*ny+nz2*nz;
+        const length = 1 / Math.sqrt(Math.max(1e-20, sx*sx + sy*sy + sz*sz));
+        nx=sx*length; ny=sy*length; nz=sz*length;
+        const hemi=0.5+0.5*ny, nd=sunX*nx+sunY*ny+sunZ*nz;
+        const diffuse=Math.max(nd,0);
+        const ao=1-0.14*(1-hemi)*Math.max(0,Math.min(1,(0.55-wy)/0.52));
+        let point=0;
+        if (this.lit && !floor) {
+          const dx=lx-wx, dy=ly-wy, dz=lz-wz, dist=dx*dx+dy*dy+dz*dz;
+          point=Math.max(0,(nx*dx+ny*dy+nz*dz)/Math.sqrt(Math.max(0.001,dist)))/(1+5*dist);
+        }
+        let red=0,green=0,blue=0;
+        if(actorLight)for(let li=0;li<this.worldLights.length;li++){
+          const src=this.worldLights[li];
+          const dx=src[0]-wx,dy=src[1]-wy,dz=src[2]-wz;
+          const d2=Math.max(.025,dx*dx+dy*dy+dz*dz);
+          const strength=Math.max(0,(nx*dx+ny*dy+nz*dz)/Math.sqrt(d2))*(li===0?1.30:1.03)/(.48+d2);
+          red+=strength; green+=strength*(li===0?.60:.73); blue+=strength*(li===0?.28:.37);
+        }
+        v[j+5]=tr*(ao*(ambient+.13*hemi+key*diffuse+1.65*point)+red);
+        v[j+6]=tg*(ao*(ambient+.15*hemi+key*keyGreen*diffuse+.91*point)+green);
+        v[j+7]=tb*(ao*(ambient+.22*hemi+key*keyBlue*diffuse+.40*point)+blue);
+        v[j+11]=nx; v[j+12]=ny; v[j+13]=nz;
+      }
       v[j+8]=wx; v[j+9]=wy; v[j+10]=wz;
-      v[j+11]=nx; v[j+12]=ny; v[j+13]=nz;
     }
     if (this.boundsOnly) return;
     // Strip off triangles behind the camera before dividing by W. In particular,
@@ -775,6 +884,8 @@ export class PetSoftware3D {
             v[next+1]=v[prev+1]*aWeight+v[cur+1]*bWeight;
             v[next+2]=-1;
             for (let k=3;k<14;++k) v[next+k]=v[prev+k]+(v[cur+k]-v[prev+k])*t;
+            v[next+14]=CLIP_NEAR;
+            v[next+15]=v[prev+15]+(v[cur+15]-v[prev+15])*t;
             contour[count++]=next;
             next += stride;
           }
@@ -801,6 +912,7 @@ export class PetSoftware3D {
         const ty0=sign*((v[b+9]-v[a+9])*v2-(v[c+9]-v[a+9])*v1);
         const tz0=sign*((v[b+10]-v[a+10])*v2-(v[c+10]-v[a+10])*v1);
         const inv=1/area, du=acy*inv, dw=-aby*inv;
+        const ia=1/v[a+14], ib=1/v[b+14], ic=1/v[c+14];
         for (let y=minY; y<=maxY; ++y) {
           const dx=minX+0.5-ax, dy=y+0.5-ay;
           let u=(dx*acy-dy*acx)*inv, w=(abx*dy-aby*dx)*inv;
@@ -809,22 +921,38 @@ export class PetSoftware3D {
             const q=1-u-w;
             if (u < -1e-6 || w < -1e-6 || q < -1e-6) continue;
             const z=q*v[a+2]+u*v[b+2]+w*v[c+2];
-            if (z >= depth[offset]) continue;
+            if (z >= 1 || z >= depth[offset]) continue;
+            if(haze&&texture){
+              const aq=q*ia,bu=u*ib,cw=w*ic,scale=1/(aq+bu+cw);
+              const alpha=(aq*v[a+15]+bu*v[b+15]+cw*v[c+15])*scale;
+              const tx=Math.max(0,Math.min(texMax,((aq*v[a+3]+bu*v[b+3]+cw*v[c+3])*scale+.5)|0));
+              const ty=Math.max(0,Math.min(texMax,((aq*v[a+4]+bu*v[b+4]+cw*v[c+4])*scale+.5)|0));
+              const i=(ty*texSize+tx)*4, old=pixels[offset], weight=1-alpha;
+              pixels[offset]=(Math.round(alpha*texture[i]+weight*(old&255))|
+                Math.round(alpha*texture[i+1]+weight*((old>>>8)&255))<<8|
+                Math.round(alpha*texture[i+2]+weight*((old>>>16)&255))<<16|
+                Math.round(alpha*255+weight*(old>>>24))<<24)>>>0;
+              continue;
+            }
             if (mat.alphaMode === 'BLEND' && texture) {
-              const tx=Math.max(0,Math.min(texMax,(q*v[a+3]+u*v[b+3]+w*v[c+3]+0.5)|0));
-              const ty=Math.max(0,Math.min(texMax,(q*v[a+4]+u*v[b+4]+w*v[c+4]+0.5)|0));
-              const amount = texture[(ty*TEX_SIZE+tx)*4+3] / 255 * (pbr.baseColorFactor?.[3] ?? 1);
+              const aq=pathPool?q*ia:q, bu=pathPool?u*ib:u, cw=pathPool?w*ic:w;
+              const scale=pathPool?1/(aq+bu+cw):1;
+              const tx=Math.max(0,Math.min(texMax,((aq*v[a+3]+bu*v[b+3]+cw*v[c+3])*scale+0.5)|0));
+              const ty=Math.max(0,Math.min(texMax,((aq*v[a+4]+bu*v[b+4]+cw*v[c+4])*scale+0.5)|0));
+              const ti=(ty*TEX_SIZE+tx)*4;
+              const amount = texture[ti+3] / 255 * (pbr.baseColorFactor?.[3] ?? 1);
               const old = pixels[offset];
               if (amount > .005 && (old >>> 24) > 0) {
                 const weight = 1 - amount;
                 const baked = name.startsWith('Baked_');
-                pixels[offset] = packed(((old & 255)*weight + (baked ? 255 : 40)*amount) | 0,
-                  (((old >>> 8) & 255)*weight + (baked ? (this.dark ? 182 : 233) : 31)*amount) | 0,
-                  (((old >>> 16) & 255)*weight + (baked ? (this.dark ? 103 : 178) : 24)*amount) | 0);
+                pixels[offset] = packed(((old & 255)*weight + (pathPool ? texture[ti] : (baked ? 255 : 40))*amount) | 0,
+                  (((old >>> 8) & 255)*weight + (pathPool ? texture[ti+1] : (baked ? (this.dark ? 182 : 233) : 31))*amount) | 0,
+                  (((old >>> 16) & 255)*weight + (pathPool ? texture[ti+2] : (baked ? (this.dark ? 103 : 178) : 24))*amount) | 0);
               }
               continue;
             }
-            depth[offset]=z;
+            const glass=mat.alphaMode==='BLEND'&&!texture;
+            if(!glass)depth[offset]=z;
             let r=q*v[a+5]+u*v[b+5]+w*v[c+5];
             let g=q*v[a+6]+u*v[b+6]+w*v[c+6];
             let b0=q*v[a+7]+u*v[b+7]+w*v[c+7];
@@ -840,9 +968,12 @@ export class PetSoftware3D {
               r=(r+tr*2.3*glow)*shadow; g=(g+tg*1.2*glow)*shadow; b0=(b0+tb*0.43*glow)*shadow;
             }
             if (texture || normalMap) {
-              const tx=Math.max(0,Math.min(texMax,(q*v[a+3]+u*v[b+3]+w*v[c+3]+0.5)|0));
-              const ty=Math.max(0,Math.min(texMax,(q*v[a+4]+u*v[b+4]+w*v[c+4]+0.5)|0));
-              const texel=(ty*TEX_SIZE+tx)*4;
+              // Screen-linear UVs displace the shore on the long ground plane.
+              const aq=bakedGround?q*ia:q, bu=bakedGround?u*ib:u, cw=bakedGround?w*ic:w;
+              const uvScale=bakedGround?1/(aq+bu+cw):1;
+              const tx=Math.max(0,Math.min(texMax,((aq*v[a+3]+bu*v[b+3]+cw*v[c+3])*uvScale+0.5)|0));
+              const ty=Math.max(0,Math.min(texMax,((aq*v[a+4]+bu*v[b+4]+cw*v[c+4])*uvScale+0.5)|0));
+              const texel=(ty*texSize+tx)*4;
               if (normalMap && Math.abs(determinant) > 1e-6) {
                 let nx=q*v[a+11]+u*v[b+11]+w*v[c+11];
                 let ny=q*v[a+12]+u*v[b+12]+w*v[c+12];
@@ -863,10 +994,19 @@ export class PetSoftware3D {
                 r+=tr*relief; g+=tg*keyGreen*relief; b0+=tb*keyBlue*relief;
               }
               if (texture) {
-                r*=linear[texture[texel]]; g*=linear[texture[texel+1]]; b0*=linear[texture[texel+2]];
+                r=(r+bakedFill)*linear[texture[texel]];
+                g=(g+bakedFill)*linear[texture[texel+1]];
+                b0=(b0+bakedFill)*linear[texture[texel+2]];
               }
             }
-            pixels[offset]=packed(this.encode(r+er*0.35),this.encode(g+eg*0.35),this.encode(b0+eb*0.35));
+            const rr=this.encode(r+er*.35), gg=this.encode(g+eg*.35), bb=this.encode(b0+eb*.35);
+            if(glass){
+              const opacity=pbr.baseColorFactor?.[3]??1,old=pixels[offset],weight=1-opacity;
+              const alpha=Math.round(255*opacity+(old>>>24)*weight);
+              pixels[offset]=(Math.round(rr*opacity+(old&255)*weight)|
+                Math.round(gg*opacity+((old>>>8)&255)*weight)<<8|
+                Math.round(bb*opacity+((old>>>16)&255)*weight)<<16|alpha<<24)>>>0;
+            }else pixels[offset]=packed(rr,gg,bb);
           }
         }
       }

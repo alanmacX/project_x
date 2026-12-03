@@ -1,3 +1,4 @@
+import { PetWorld, PET_WORLD_ALL, normalizePetWorldDecor, PET_BEACH_DEFAULT, normalizeBeachPlay } from './PetWorld';
 import { LibraryPreferences } from './LibraryStorage';
 
 export const PET_STORAGE_KEY: string = 'fridge_pet_profile_v1';
@@ -47,6 +48,10 @@ export class PetProfile {
   roomDetailsVisible: boolean = true;
   lampOn: boolean = false;
   lampConfigured: boolean = false;
+  world: PetWorld = 'room';
+  beachDecor: number = PET_WORLD_ALL;
+  beachPlay: number = PET_BEACH_DEFAULT;
+  glasshouseDecor: number = PET_WORLD_ALL;
   roomLighting: PetRoomLighting = 'system';
   framePhotoId: string = '';
   framePhotoIds: string[] = [];
@@ -124,6 +129,10 @@ export function normalizePetProfile(raw: Partial<PetProfile> | null | undefined,
   profile.roomDetailsVisible = raw.roomDetailsVisible !== false;
   profile.lampOn = raw.lampOn === true;
   profile.lampConfigured = raw.lampConfigured === true || profile.lampOn;
+  if (raw.world === 'beach' || raw.world === 'glasshouse') profile.world=raw.world;
+  profile.beachDecor=normalizePetWorldDecor(raw.beachDecor);
+  profile.beachPlay=normalizeBeachPlay(raw.beachPlay);
+  profile.glasshouseDecor=normalizePetWorldDecor(raw.glasshouseDecor);
   if (raw.roomLighting === 'day' || raw.roomLighting === 'night') profile.roomLighting = raw.roomLighting;
   profile.framePhotoId = typeof raw.framePhotoId === 'string' && /^\d{13}-\d{6}$/.test(raw.framePhotoId)
     ? raw.framePhotoId : '';

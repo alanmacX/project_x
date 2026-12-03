@@ -52,15 +52,16 @@ export async function ensurePetPortraitFile(resources: resourceManager.ResourceM
 }
 
 export async function ensurePetPoseAssets(resources: resourceManager.ResourceManager, filesDir: string,
-  profile: PetProfile, poses: PetPortraitPose[]): Promise<PetPoseAsset[]> {
+  profile: PetProfile, poses: PetPortraitPose[], shouldAbort?: () => boolean): Promise<PetPoseAsset[]> {
   const assets: PetPoseAsset[] = [];
   const key = [profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear].join('_');
   for (const pose of poses) {
+    if (shouldAbort && shouldAbort()) break;
     const cached = fileIo.accessSync(filesDir + '/' + petPortraitFileName(key, pose));
     const src = await ensurePetPortraitFile(resources, filesDir, profile, pose).catch((): string => '');
     if (src) assets.push({ pose: pose, src: src });
     if (!cached) {
-      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 0); });
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 16); });
     }
   }
   return assets;

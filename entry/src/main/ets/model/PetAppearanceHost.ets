@@ -5,10 +5,13 @@ import { ensurePetPortraitFile, ensurePetPoseAssets } from './PetThumbnailCache'
 import { PET_WIDGET_POSES, PetPortraitPose, petTemplatePoses } from './PetTemplatePerformance';
 import { PetAppearanceArtwork, followsPetSpace, projectPetState } from './PetAppearanceProjection';
 
-export async function loadPetArtwork(context: Context, profile: PetProfile, poses: PetPortraitPose[]): Promise<PetAppearanceArtwork> {
+export async function loadPetArtwork(context: Context, profile: PetProfile, poses: PetPortraitPose[],
+  shouldAbort?: () => boolean): Promise<PetAppearanceArtwork> {
   const art = new PetAppearanceArtwork();
+  if (shouldAbort && shouldAbort()) return art;
   art.portrait = await ensurePetPortraitFile(context.resourceManager, context.filesDir, profile);
-  if (poses.length) art.poses = await ensurePetPoseAssets(context.resourceManager, context.filesDir, profile, poses);
+  if (shouldAbort && shouldAbort()) return art;
+  if (poses.length) art.poses = await ensurePetPoseAssets(context.resourceManager, context.filesDir, profile, poses, shouldAbort);
   return art;
 }
 

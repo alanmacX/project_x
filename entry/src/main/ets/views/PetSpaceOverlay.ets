@@ -1,3 +1,4 @@
+import { PET_BEACH_CASTLE, PET_BEACH_CHEST, PET_BEACH_FLAG, PET_BEACH_OPEN, PET_WORLD_LIGHTS, PET_WORLD_POWER, PET_WORLD_PROP, PET_WORLD_DETAIL, petWorldHas, PET_WORLDS, PET_WORLD_LABELS, petWorldBackdrop } from '../model/PetWorld';
 import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
 import lazy { discardUnsharedImage, shareImageFile, writeSharePixelMap } from '../model/ImageShare';
@@ -43,6 +44,7 @@ export const PET_ICON_SIZE: number = 74;
 const PET_SPACE_CAPTURE: string = 'petSpaceCapture';
 const PET_SPACE_SEND: string = 'petSpaceSend';
 const PET_SHARE_WIDTH: number = 344;
+const SHARE_POSE_IDS: string[] = ['wave', 'celebrate', 'peek', 'sleep'];
 
 export function petHomeX(width: number): number {
   return Math.max(12, width - 94);
@@ -80,6 +82,7 @@ export struct PetSpaceOverlay {
   @State private frameIndex: number = 0;
   @State private shareStageReady: boolean = false;
   @State private shareBuilding: boolean = false;
+  @State private sharePose: string = '';
   private shareRequest: number = 0;
   private shareRoom: image.PixelMap | null = null;
   private shareRoomHeight: number = 344;
@@ -193,6 +196,23 @@ export struct PetSpaceOverlay {
 
   private handleStageTap(target: string): void {
     if (!this.open) return;
+    if (this.profile.world==='beach' && (target==='beach-castle'||target==='beach-chest')) {
+      this.toggleBeachPlay(target==='beach-castle'?PET_BEACH_FLAG:PET_BEACH_OPEN);
+      this.actionTriggerKind=target==='beach-castle'?'wave':'peek';
+      this.actionTriggerSeq++;
+      return;
+    }
+    if (this.profile.world !== 'room') {
+      if (target === 'world-light') {
+        if (this.stageDark()) this.toggleWorldDecor(PET_WORLD_POWER);
+        else this.openPanel('room');
+        return;
+      }
+      if (target === 'world-prop' || target === 'world-detail') {
+        this.openPanel('room');
+        return;
+      }
+    }
     if (target === 'frame') {
       this.openPanel('frame');
       return;
@@ -303,14 +323,11 @@ export struct PetSpaceOverlay {
   private applyPatch(edit: (profile: PetProfile) => void): void {
     const next: PetProfile = normalizePetProfile(this.profile);
     edit(next);
-    const appearanceChanged = petAppearanceKey(this.profile) !== petAppearanceKey(next);
     this.profileDirty = true;
     this.profile = next;
-    if (appearanceChanged) {
-      clearTimeout(this.appearanceTimer);
-      this.appearanceTimer = setTimeout((): void => this.commitProfile(), 240);
-    }
   }
+
+  private stageDark():boolean {return this.open?this.nightScene():this.appDark;}
 
   private nightScene(): boolean {
     return this.profile.roomLighting === 'system' ? this.appDark : this.profile.roomLighting === 'night';
@@ -398,6 +415,63 @@ export struct PetSpaceOverlay {
     return Math.max(0, (Math.min(478, this.screenWidth - 24) - 44) / 3);
   }
 
+  private worldDecor(): number {
+    return this.profile.world === 'beach' ? this.profile.beachDecor : this.profile.glasshouseDecor;
+  }
+
+  private toggleWorldDecor(bit: number): void {
+    if (this.profile.world === 'room') return;
+    this.pulseHaptic();
+    this.applyPatch((p: PetProfile): void => {
+      if (p.world === 'beach') p.beachDecor ^= bit;
+      else if (p.world === 'glasshouse') p.glasshouseDecor ^= bit;
+    });
+    this.commitProfile();
+  }
+
+  private toggleBeachPlay(bit:number):void {
+    this.pulseHaptic();
+    this.applyPatch((p:PetProfile):void=>{p.beachPlay^=bit;});
+    this.commitProfile();
+  }
+
+  @Builder
+  private worldDecorControls() {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        PetLightButton({ appDark: this.appDark, label: this.profile.world === 'beach' ? '潮线灯' : '星星灯',
+          hasIcon: true, inline: true, fixedWidth: this.roomControlWidth(),
+          highlighted: petWorldHas(this.worldDecor(), PET_WORLD_LIGHTS), icon: $r('sys.symbol.lightbulb'),
+          run: (): void => this.toggleWorldDecor(PET_WORLD_LIGHTS) })
+        PetLightButton({ appDark: this.appDark, label: '夜间点亮',
+          hasIcon: false, inline: true, fixedWidth: this.roomControlWidth(),
+          disabled: !petWorldHas(this.worldDecor(), PET_WORLD_LIGHTS),
+          highlighted: petWorldHas(this.worldDecor(), PET_WORLD_POWER), icon: $r('sys.symbol.lightbulb'),
+          run: (): void => this.toggleWorldDecor(PET_WORLD_POWER) })
+      }.width('100%')
+      Row({ space: 6 }) {
+        PetLightButton({ appDark: this.appDark, label: this.profile.world === 'beach' ? '遮阳伞' : '盆栽',
+          hasIcon: true, inline: true, fixedWidth: this.roomControlWidth(),
+          highlighted: petWorldHas(this.worldDecor(), PET_WORLD_PROP), icon: $r('sys.symbol.leaf'),
+          run: (): void => this.toggleWorldDecor(PET_WORLD_PROP) })
+        PetLightButton({ appDark: this.appDark, label: this.profile.world === 'beach' ? '木栈桥' : '花架',
+          hasIcon: false, inline: true, fixedWidth: this.roomControlWidth(),
+          highlighted: petWorldHas(this.worldDecor(), PET_WORLD_DETAIL), icon: $r('sys.symbol.square_stack_3d'),
+          run: (): void => this.toggleWorldDecor(PET_WORLD_DETAIL) })
+      }.width('100%')
+      if (this.profile.world==='beach') {
+        Row({space:6}) {
+          PetLightButton({appDark:this.appDark,label:'沙堡',hasIcon:false, inline:true, fixedWidth:this.roomControlWidth(),
+            highlighted:petWorldHas(this.profile.beachPlay,PET_BEACH_CASTLE),icon:$r('sys.symbol.flag'),
+            run:():void=>this.toggleBeachPlay(PET_BEACH_CASTLE)})
+          PetLightButton({appDark:this.appDark,label:'贝壳箱',hasIcon:false, inline:true, fixedWidth:this.roomControlWidth(),
+            highlighted:petWorldHas(this.profile.beachPlay,PET_BEACH_CHEST),icon:$r('sys.symbol.square_stack_3d'),
+            run:():void=>this.toggleBeachPlay(PET_BEACH_CHEST)})
+        }.width('100%')
+      }
+    }.width('100%')
+  }
+
   @Builder
   private decorControls() {
     Column({ space: 6 }) {
@@ -465,18 +539,26 @@ export struct PetSpaceOverlay {
         .accessibilityText('返回全景')
         .onClick((): void => { this.sheetOpen = false; })
       }.width('100%').alignItems(VerticalAlign.Center)
-      if (this.focus === 'pet') {
-        this.wardrobeControls()
-      } else if (this.focus === 'room') {
-        PetChoices({ appDark: this.appDark, labels: LIGHT_LABELS, selected: LIGHT_MODES.indexOf(this.profile.roomLighting),
-          onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.roomLighting = LIGHT_MODES[i] ?? 'system'; }) })
-        this.decorControls()
-      } else {
-        this.frameControls()
-      }
+      Scroll() {
+        Column({ space: 10 }) {
+          if (this.focus === 'pet') {
+            this.wardrobeControls()
+          } else if (this.focus === 'room') {
+            PetChoices({ appDark:this.appDark, labels:PET_WORLD_LABELS, selected:PET_WORLDS.indexOf(this.profile.world),
+              onSelect:(i:number):void=>this.applyPatch((p:PetProfile):void=>{p.world=PET_WORLDS[i]??'room';}) })
+            PetChoices({ appDark: this.appDark, labels: LIGHT_LABELS, selected: LIGHT_MODES.indexOf(this.profile.roomLighting),
+              onSelect: (i: number): void => this.applyPatch((p: PetProfile): void => { p.roomLighting = LIGHT_MODES[i] ?? 'system'; }) })
+            if (this.profile.world === 'room') { this.decorControls() } else { this.worldDecorControls() }
+          } else {
+            this.frameControls()
+          }
+        }.width('100%')
+      }.width('100%').constraintSize({maxHeight:Math.max(40,this.dockHeight()-82)})
+        .scrollBar(BarState.Auto).edgeEffect(EdgeEffect.Spring)
+
     }
     .width(Math.min(478, this.screenWidth - 24)).padding({ left: 16, right: 16, top: 14, bottom: 14 })
-    .borderRadius(24).backgroundColor(sheetBackground(this.appDark))
+    .borderRadius(24).clip(true).backgroundColor(sheetBackground(this.appDark))
     .systemMaterial(sheetMaterial(this.appDark))
     .shadow({ radius: 20, color: '#330C0804', offsetY: 6 })
     .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
@@ -489,7 +571,7 @@ export struct PetSpaceOverlay {
         Image(this.shareRoom).width('100%').height(this.shareRoomHeight).objectFit(ImageFit.Fill).syncLoad(true)
       }
       ShareImageFooter()
-    }.width(PET_SHARE_WIDTH).height(this.shareRoomHeight + 38).backgroundColor(this.nightScene() ? '#171816' : '#F6F3EB')
+    }.width(PET_SHARE_WIDTH).height(this.shareRoomHeight + 38).backgroundColor(petWorldBackdrop(this.profile.world,this.nightScene()))
   }
 
   private async prepareShare(): Promise<void> {
@@ -497,10 +579,14 @@ export struct PetSpaceOverlay {
     const ui = this.getUIContext();
     const context = ui.getHostContext() as common.UIAbilityContext | undefined;
     if (!context) return;
+    const idx = Math.floor(Math.random() * SHARE_POSE_IDS.length);
     const request = ++this.shareRequest;
     this.shareBuilding = true;
+    this.sharePose = SHARE_POSE_IDS[idx];
     let room: image.PixelMap | null = null, poster: image.PixelMap | null = null;
     try {
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 90); });
+      if (!this.alive || !this.open || this.backgrounded || request !== this.shareRequest) return;
       const snap = ui.getComponentSnapshot();
       const captureScale = Math.min(1, 1800 / ui.vp2px(Math.max(this.screenWidth, this.screenHeight)));
       room = await snap.get(PET_SPACE_CAPTURE, { scale: captureScale, waitUntilRenderFinished: true });
@@ -521,6 +607,7 @@ export struct PetSpaceOverlay {
     } catch (_) {
       if (this.alive && this.open && request === this.shareRequest) ui.getPromptAction().showToast({ message: '未能打开分享，请重试' });
     } finally {
+      this.sharePose = '';
       this.shareRoom = null;
       if (room) await room.release().catch(() => {});
       if (poster) await poster.release().catch(() => {});
@@ -529,38 +616,56 @@ export struct PetSpaceOverlay {
   }
 
   private dockHeight(): number {
-    if (this.sheetOpen && this.focus === 'room') return 240;
-    if (this.sheetOpen && this.focus === 'pet' && (this.tab === 3 || this.tab === 5)) return 224;
-    return 178;
+    if(!this.sheetOpen)return 178;
+    const content=this.focus==='room'?(this.profile.world==='beach'?348:300):
+      this.focus==='frame'?360:(this.tab===3||this.tab===5?242:208);
+    return Math.max(120,Math.min(content,this.screenHeight-this.safeTop-this.safeBottom-106));
+  }
+
+  private atmosphere(): Resource {
+    if (this.profile.world === 'beach') {
+      return this.stageDark() ? $rawfile('pet3d/sky_beach_night.jpg') : $rawfile('pet3d/sky_beach_day.jpg');
+    }
+    return this.stageDark() ? $rawfile('pet3d/sky_glasshouse_night.jpg') : $rawfile('pet3d/sky_glasshouse_day.jpg');
   }
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(this.appDark ? '#171816' : '#F6F3EB')
-        .opacity(this.backdropOpacity()).hitTestBehavior(HitTestMode.None)
+      if (!this.open || this.profile.world === 'room') {
+        Column().width('100%').height('100%')
+          .backgroundColor(this.open ? petWorldBackdrop('room',this.stageDark()) : (this.appDark ? '#171816' : '#F6F3EB'))
+          .opacity(this.backdropOpacity()).hitTestBehavior(HitTestMode.None)
+      }
 
       Stack() {
+        if (this.open && this.profile.world !== 'room') {
+          Image(this.atmosphere()).width('100%').height('100%').objectFit(ImageFit.Fill)
+            .backgroundColor(petWorldBackdrop(this.profile.world,this.stageDark()))
+            .opacity(this.backdropOpacity()).hitTestBehavior(HitTestMode.None)
+        }
         PetStage3D({
           species: this.profile.species,
+          world: this.profile.world,
+          worldDecor: this.worldDecor(),
+          beachPlay: this.profile.beachPlay,
           paletteId: this.profile.paletteId,
           materialId: this.profile.materialId,
           hat: this.profile.hat,
           eyewear: this.profile.eyewear,
-          showLamp: this.profile.lampVisible,
-          showPlant: this.profile.plantVisible,
-          showVinyl: this.profile.vinylVisible,
+          showLamp: this.profile.world==='room'&&this.profile.lampVisible,
+          showPlant: this.profile.world==='room'&&this.profile.plantVisible,
+          showVinyl: this.profile.world==='room'&&this.profile.vinylVisible,
           showRoomDetails: this.profile.roomDetailsVisible || this.focus === 'frame',
           focus: this.focus,
           framePhotoUri: this.framePhotoUri(),
           lampOn: this.effectiveLampOn(),
-          darkMode: this.open ? this.nightScene() : this.appDark,
+          darkMode: this.stageDark(),
           actionTriggerSeq: this.actionTriggerSeq,
           actionTriggerKind: this.actionTriggerKind,
           albumCoverUris: this.albumCoverUris,
           expanded: this.open,
           stagePaused: this.backgrounded || (!this.open && !this.hostVisible),
+          sharePose: this.sharePose,
           originNormX: (petHomeX(this.screenWidth) + PET_ICON_SIZE / 2) / Math.max(1, this.screenWidth),
           originNormY: (petHomeY(this.screenHeight, this.safeTop, this.safeBottom) + PET_ICON_SIZE / 2) / Math.max(1, this.screenHeight),
           originScaleRatio: 0.31,
@@ -577,15 +682,15 @@ export struct PetSpaceOverlay {
         }.titleMode(HdsNavigationTitleMode.MINI)
           .titleBar({ enableComponentSafeArea: true, avoidLayoutSafeArea: true, content: {
             title: { mainTitle: this.profile.name + '空间' },
-            backIcon: { icon: new SymbolGlyphModifier($r('sys.symbol.xmark')).fontSize(20).fontColor([AppDesign.text(this.appDark)]),
+            backIcon: { icon: new SymbolGlyphModifier($r('sys.symbol.xmark')).fontSize(20).fontColor([AppDesign.text(this.stageDark())]),
               label: '关闭小贴空间', type: IconStyleMode.NORMAL, isEnabled: true, action: () => this.closeSpace() },
             menu: { maxCount: 1, value: [{ content: {
-              icon: new SymbolGlyphModifier($r('sys.symbol.rectangle_and_arrowshape_turn_up_right')).fontColor([AppDesign.text(this.appDark)]),
+              icon: new SymbolGlyphModifier($r('sys.symbol.rectangle_and_arrowshape_turn_up_right')).fontColor([AppDesign.text(this.stageDark())]),
               label: '分享小贴空间', componentId: 'sharePetSpace', type: IconStyleMode.NORMAL,
               isEnabled: this.shareStageReady && !this.sheetOpen && !this.shareBuilding,
               action: () => { this.prepareShare(); }
             } }] }
-          }, style: navigationChrome(this.appDark, true) })
+          }, style: navigationChrome(this.stageDark(), true) })
           .hideBackButton(false).hideToolBar(true).mode(NavigationMode.Stack).backgroundColor(Color.Transparent)
           .width('100%').height(this.safeTop + 68).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
           .zIndex(2).hitTestBehavior(HitTestMode.Transparent)
@@ -595,12 +700,14 @@ export struct PetSpaceOverlay {
             this.focusPanel()
           } else if (!this.sheetOpen && this.dockVisible) {
             Row({ space: 10 }) {
-              PetLightButton({ appDark: this.appDark, label: '装扮', hasIcon: true, inline: true, icon: $r('sys.symbol.paintpalette'),
+              PetLightButton({ appDark: this.stageDark(), label: '装扮', hasIcon: true, inline: true, icon: $r('sys.symbol.paintpalette'),
                 run: (): void => this.openPanel('pet') })
-              PetLightButton({ appDark: this.appDark, label: '布置', hasIcon: true, inline: true, icon: $r('sys.symbol.square_stack_3d'),
+              PetLightButton({ appDark: this.stageDark(), label: '布置', hasIcon: true, inline: true, icon: $r('sys.symbol.square_stack_3d'),
                 run: (): void => this.openPanel('room') })
-              PetLightButton({ appDark: this.appDark, label: '挂画', hasIcon: true, inline: true, icon: $r('sys.symbol.picture_on_square'),
+              if(this.profile.world==='room') {
+                PetLightButton({ appDark: this.appDark, label: '挂画', hasIcon: true, inline: true, icon: $r('sys.symbol.picture_on_square'),
                 run: (): void => this.openPanel('frame') })
+              }
             }
               .justifyContent(FlexAlign.Center).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
           }

@@ -47,12 +47,10 @@ export const CURATED_FEATURED_IDS: string[] = [
     'flip',
     'album-swiss',
     'clock-flux',
-    'mix-study',
     'agenda-receipt',
     'day-curtain',
     'album-crate',
-    'course-bento',
-    'countdown-poster'
+    'course-bento'
 ];
 export const ALL_CARD_TEMPLATES: TemplateDefinition[] = [
     { "id": "clock-flux", "kind": "clock", "name": "潮汐反色", "sources": ["clock"] },
@@ -136,7 +134,13 @@ const RETIRED_TEMPLATE_IDS: string[] = [
     'standby', 'clock-bezel', 'clock-duo', 'clock-solar', 'clock-california',
     'date-paper', 'anniversary-photo', 'day-rings', 'day-dial', 'year-arc',
     'battery-ring', 'battery-cell', 'battery-segments', 'world-dial', 'world-type',
-    'lunar-phase', 'mix-travel'
+    'lunar-phase', 'mix-travel',
+    'date-poster', 'date-strip', 'calendar-month', 'calendar-ledger', 'calendar-week',
+    'countdown-poster', 'countdown-orbit', 'countdown-paper', 'anniversary-zine', 'anniversary-type',
+    'anniversary-ritual', 'day-timeline', 'day-blocks', 'year-dots', 'year-months',
+    'agenda-editorial', 'agenda-timeline', 'agenda-paper', 'course-next', 'course-slips',
+    'world-duo', 'lunar-paper', 'lunar-night', 'album-masthead', 'album-cover',
+    'mix-nightstand', 'mix-portrait', 'mix-modular', 'mix-study'
 ];
 export const CARD_TEMPLATES: TemplateDefinition[] = ALL_CARD_TEMPLATES.filter(
     (definition: TemplateDefinition): boolean => !RETIRED_TEMPLATE_IDS.includes(definition.id)

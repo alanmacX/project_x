@@ -263,6 +263,7 @@ async function readStage() {
       Object.assign(named[name],transform);
       named[name].hidden = name.slice(4).toLowerCase() !== state.hat;
     }
+    for(const name of ['Room_Beach_Day','Room_Beach_Night','Room_Glasshouse_Day','Room_Glasshouse_Night']) if(named[name])named[name].hidden=true;
     named.Decor_Lamp.hidden = !state.showLamp;
     named.Decor_Plant.hidden = !state.showPlant;
     named.Decor_Vinyl.hidden = !state.showVinyl;

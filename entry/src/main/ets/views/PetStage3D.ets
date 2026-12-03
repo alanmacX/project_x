@@ -1,3 +1,4 @@
+import { BeachMotionTrack, beachFlagOffset, beachLidHalfAngle, PET_BEACH_CASTLE, PET_BEACH_CHEST, PET_BEACH_FLAG, PET_BEACH_OPEN, PET_BEACH_DEFAULT, PET_OUTDOOR_FAR, petWorldLightFixtures, PET_WORLD_ALL, PET_WORLD_LIGHTS, PET_WORLD_POWER, PET_WORLD_PROP, PET_WORLD_DETAIL, petWorldHas, PetWorld, PET_WORLD_NODES, petWorldNode } from '../model/PetWorld';
 import { ALBUM_ART_FACTOR, PetSoftware3D, PetSoftwareState, petImpulse, petNormalScale, petStageTarget } from '../model/PetSoftware3D';
 import { CAMERA_PITCH, CAMERA_YAW, PET_CAMERA_DURATION, PetCameraFocus, PetCameraShot, mixPetShot,
   petHomeShot, petRoomShot } from '../model/PetCamera';
@@ -80,6 +81,9 @@ function lightRotation(pitch: number, yaw: number): Quaternion {
 
 @Component
 export struct PetStage3D {
+  @Prop @Watch('syncWorld') world:PetWorld='room';
+  @Prop @Watch('syncWorldDecor') worldDecor:number=PET_WORLD_ALL;
+  @Prop @Watch('syncBeachPlay') beachPlay:number=PET_BEACH_DEFAULT;
   @Prop @Watch('syncScene') species: PetSpecies = 'mochi-cat';
   @Prop @Watch('syncScene') paletteId: string = 'cream-apricot';
   @Prop @Watch('syncScene') materialId: string = 'clay';
@@ -97,6 +101,7 @@ export struct PetStage3D {
   @Prop actionTriggerKind: PetReaction = 'wave';
   @Prop @Watch('onStageControl') stagePaused: boolean = false;
   @Prop @Watch('onStageControl') stageFrozen: boolean = false;
+  @Prop @Watch('onSharePoseChanged') sharePose: string = '';
   @Prop @Watch('onOpenChanged') expanded: boolean = false;
   @Prop originNormX: number = 0.5;
   @Prop originNormY: number = 0.5;
@@ -118,8 +123,14 @@ export struct PetStage3D {
   private fallbackDirty: boolean = false;
   private fallbackKey: string = '';
   private fallbackPhotoUri: string = '';
+  private beachLid:BeachMotionTrack=new BeachMotionTrack(470);
+  private beachFlag:BeachMotionTrack=new BeachMotionTrack(410);
+  private movedBeachVariant:string='';
+  private movedFlag:number=-1;
+  private movedLid:number=-1;
   private viewportW: number = 0;
   private viewportH: number = 0;
+  @State private viewportPixels: number = 0;
   private lightingTimer: number = -1;
   private nightLevel: number = -1;
   private roomLightBlend: number = -1;
@@ -151,9 +162,11 @@ export struct PetStage3D {
   private fillLight: Light | null = null;
   private lampLight: SpotLight | null = null;
   private wallLight: SpotLight | null = null;
+  private outdoorLampKey:string='';
   private windowGlass: MetallicRoughnessMaterial | null = null;
   private lampBulb: MetallicRoughnessMaterial | null = null;
   private albumMaterial: MetallicRoughnessMaterial | undefined;
+  private musicNoteMaterials: MetallicRoughnessMaterial[] = [];
   private defaultAlbumArt: SceneImage | null = null;
   private preparedAlbumUri: string = '';
   private albumRequest: number = 0;
@@ -181,6 +194,7 @@ export struct PetStage3D {
     this.failed = false;
     this.fallbackUnavailable = false;
     this.appeared = true;
+    this.retargetBeachMotion(false);
     this.engine.setOpen(this.expanded);
     this.onFocusChanged();
     this.onStageControl();
@@ -244,11 +258,26 @@ export struct PetStage3D {
   }
 
   private canAnimate(): boolean {
-    return this.isStageActive() && !this.stageFrozen;
+    return this.isStageActive() && !this.stageFrozen && !this.sharePose;
+  }
+
+  private onSharePoseChanged(): void {
+    if (!this.appeared) return;
+    if (this.sharePose) {
+      this.engine.pause();
+      if (this.nativeReady) {
+        this.pose = this.engine.sampleStaticState(this.sharePose as PetReaction | 'sleep');
+        this.applyNativePose(this.engine.sampleFlight());
+        this.ownedScene?.renderFrame?.();
+      }
+      return;
+    }
+    this.onStageControl();
   }
 
   private pauseStage(): void {
     this.engine.pause();
+    this.retargetBeachMotion(false);
     if (this.lightingTimer >= 0) clearInterval(this.lightingTimer);
     this.lightingTimer = -1;
     if (this.fallbackTimer >= 0) clearTimeout(this.fallbackTimer);
@@ -313,14 +342,17 @@ export struct PetStage3D {
     this.ownedScene = null;
     this.renderScene = null;
     this.albumMaterial = undefined;
+    this.musicNoteMaterials = [];
     this.defaultAlbumArt = null;
     this.preparedAlbumUri = '';
     ++this.albumRequest;
     this.camera = null;
     this.keyLight = null;
     this.fillLight = null;
+    this.movedBeachVariant='';
     this.lampLight = null;
     this.wallLight = null;
+    this.outdoorLampKey='';
     this.lampBulb = null;
     this.windowGlass = null;
     this.nodes.clear();
@@ -449,18 +481,24 @@ export struct PetStage3D {
           const material = subMesh.material;
           if (material.name === 'Mat_AlbumArt' && material.materialType === MaterialType.METALLIC_ROUGHNESS) {
             this.albumMaterial = material as MetallicRoughnessMaterial;
-            const pbr = this.albumMaterial.material;
-            const factor = pbr.factor;
-            pbr.factor = { x: factor.x, y: 0.88, z: 0, w: factor.w };
             this.defaultAlbumArt = this.albumMaterial.baseColor.image;
             this.bindAlbumArt(this.defaultAlbumArt);
             break;
           }
         }
       }
+      const noteNode = this.nodes.get('Decor_MusicNote');
+      if (noteNode?.nodeType === NodeType.GEOMETRY) {
+        for (const subMesh of (noteNode as Geometry).mesh.subMeshes) {
+          const material = subMesh.material;
+          if (material.materialType === MaterialType.METALLIC_ROUGHNESS) {
+            this.musicNoteMaterials.push(material as MetallicRoughnessMaterial);
+          }
+        }
+      }
 
       for (const name of ['Room_Base', 'Pet_Rig', 'Decor_Lamp', 'Decor_Vinyl', 'Decor_Plant',
-        'Decor_MusicNote', 'Decor_AlbumFloat']) {
+        'Decor_MusicNote', 'Decor_AlbumFloat', 'Room_Beach_Day_CastleFlag', 'Room_Beach_Night_CastleFlag']) {
         const node = this.nodes.get(name);
         if (node) this.nativePoses.set(name, new NativePose(node));
       }
@@ -521,16 +559,17 @@ export struct PetStage3D {
 
   private async drawFallback(): Promise<void> {
     const renderer = this.fallbackRenderer;
+    const now=Date.now();
     if (!renderer || !this.isStageActive() || this.viewportW <= 0 || this.viewportH <= 0) return;
     const state: PetSoftwareState = {
       species: this.species, materialId: this.materialId, color: petStageSwatch(this.paletteId).color,
       hat: this.hat, eyewear: this.eyewear, showLamp: this.showLamp, showPlant: this.showPlant,
-      showVinyl: this.showVinyl, showRoomDetails: this.showRoomDetails, focus: this.focus, lampOn: this.lampOn, darkMode: this.darkMode
+      showVinyl: this.showVinyl, world:this.world, worldDecor:this.worldDecor,beachPlay:this.beachPlay, beachLidT:this.beachLid.sample(now), beachFlagT:this.beachFlag.sample(now), showRoomDetails: this.showRoomDetails, focus: this.focus, lampOn: this.lampOn, darkMode: this.darkMode
     };
     const room = this.expanded;
     const key = [this.species, this.paletteId, this.materialId, this.hat, this.eyewear,
       room ? [this.viewportW, this.viewportH, this.showLamp, this.showPlant,
-        this.showVinyl, this.showRoomDetails, this.lampOn, this.darkMode, this.focus, this.framePhotoUri].join(':') : 'home'].join(':');
+        this.showVinyl, this.showRoomDetails, this.lampOn, this.darkMode, this.world, this.worldDecor, this.beachPlay, this.focus, this.framePhotoUri].join(':') : 'home'].join(':');
     if (key === this.fallbackKey && !room) return;
     this.fallbackDrawing = true;
     try {
@@ -630,6 +669,62 @@ export struct PetStage3D {
       });
   }
 
+  private syncWorldDecor(): void {
+    if(this.failed)this.requestFallback();
+    else if(this.isStageActive()&&this.ownedScene)this.applyLighting(Math.max(0,this.nightLevel));
+  }
+
+  private retargetBeachMotion(animated:boolean):void {
+    const now=Date.now();
+    this.beachLid.retarget(petWorldHas(this.beachPlay,PET_BEACH_OPEN),now,animated);
+    this.beachFlag.retarget(petWorldHas(this.beachPlay,PET_BEACH_FLAG),now,animated);
+  }
+
+  private syncBeachPlay():void {
+    this.retargetBeachMotion(this.expanded&&this.world==='beach'&&this.canAnimate());
+    if(this.failed){this.requestFallback();return;}
+    if(this.isStageActive()&&this.world==='beach')this.applyBeachPlay(petWorldNode('beach',this.nightLevel>=.5));
+  }
+
+  private applyBeachPlay(variant:string):void {
+    const castle=petWorldHas(this.beachPlay,PET_BEACH_CASTLE);
+    const chest=petWorldHas(this.beachPlay,PET_BEACH_CHEST);
+    this.setVisible(variant+'_Castle',castle);
+    this.setVisible(variant+'_CastleFlag',castle);
+    this.setVisible(variant+'_Chest',chest);
+    this.setVisible(variant+'_ChestLid',chest);
+    this.updateBeachMotion(variant);
+  }
+
+  private updateBeachMotion(variant:string):void {
+    const now=Date.now();
+    const flagT=this.beachFlag.sample(now),lidT=this.beachLid.sample(now);
+    const newVariant=variant!==this.movedBeachVariant;
+    if(newVariant||lidT!==this.movedLid){
+      const lid=this.nodes.get(variant+'_ChestLid');
+      if(lid){
+        const angle=beachLidHalfAngle(lidT);
+        lid.rotation={x:Math.sin(angle),y:0,z:0,w:Math.cos(angle)};
+        this.movedLid=lidT;
+      }
+    }
+    if(newVariant||flagT!==this.movedFlag){
+      const flag=this.nodes.get(variant+'_CastleFlag');
+      const base=this.nativePoses.get(variant+'_CastleFlag');
+      if(flag&&base){
+        flag.position={x:base.position.x,y:base.position.y+beachFlagOffset(flagT),z:base.position.z};
+        this.movedFlag=flagT;
+      }
+    }
+    this.movedBeachVariant=variant;
+  }
+
+  private syncWorld():void {
+    this.retargetBeachMotion(false);
+    this.onFocusChanged();
+    this.syncScene();
+  }
+
   private syncScene(): void {
     if (this.failed) this.requestFallback();
     const scene = this.ownedScene;
@@ -666,7 +761,7 @@ export struct PetStage3D {
     }
     this.setVisible('Room_Details', this.showRoomDetails);
     const contact = this.nodes.get('Shadow_Pet');
-    if (contact) contact.position = { x: 0, y: this.showRoomDetails ? .0305 : .002, z: .12 };
+    if (contact) contact.position = { x: 0, y: this.world!=='room'?.0215:(this.showRoomDetails ? .0305 : .002), z: .12 };
     this.syncLighting();
     this.loadSurface(scene, this.materialId);
     const id = this.textures.has(this.materialId) && !this.materialRequested.has(this.materialId) ? this.materialId : 'clay';
@@ -750,6 +845,39 @@ export struct PetStage3D {
   private applyLighting(night: number): void {
     this.nightLevel = night;
     const blend = Math.max(0, this.roomLightBlend);
+    const variant=petWorldNode(this.world,night>=.5);
+    for(const id of PET_WORLD_NODES)this.setVisible(id,id===variant);
+    if(this.world!=='room'&&blend>.001){
+      const lights=petWorldHas(this.worldDecor,PET_WORLD_LIGHTS);
+      const detail=petWorldHas(this.worldDecor,PET_WORLD_DETAIL);
+      this.setVisible(variant+'_Lights',lights);
+      this.setVisible(variant+'_Glow',night>=.5&&lights&&petWorldHas(this.worldDecor,PET_WORLD_POWER));
+      this.setVisible(variant+'_Prop',petWorldHas(this.worldDecor,PET_WORLD_PROP));
+      this.setVisible(variant+'_Detail',detail);
+      const warm=this.world==='glasshouse';
+      if (!warm) {
+        this.applyBeachPlay(variant);
+        this.setVisible(variant+'_PropShade',night<.5&&petWorldHas(this.worldDecor,PET_WORLD_PROP));
+        this.setVisible(variant+'_DetailGlow',night>=.5&&detail);
+      }
+      this.updateOutdoorLamps(this.nodes.get('Pet_Rig')?.position);
+      if(this.ownedScene)try {
+        this.ownedScene.environment.indirectDiffuseFactor={x:.56-.24*night,y:.60-.22*night,z:.68-.18*night,w:1};
+        this.ownedScene.environment.indirectSpecularFactor={x:.27-.09*night,y:.31-.09*night,z:.37-.08*night,w:1};
+      }catch(_){}
+      if(this.keyLight){
+        this.keyLight.rotation=lightRotation(-39,warm?-87:-103);
+        this.keyLight.color={r:1-(warm?.08:.29)*night,g:.96-.09*night,b:.87+.13*night,a:1};
+        this.keyLight.intensity=2.65-1.68*night;
+      }
+      if(this.fillLight){
+        this.fillLight.enabled=true;this.fillLight.rotation=lightRotation(-17,31);
+        this.fillLight.color=warm?{r:1,g:.79,b:.56,a:1}:{r:.66,g:.82,b:1,a:1};
+        this.fillLight.intensity=.52+.17*night;
+      }
+      return;
+    }
+    this.outdoorLampKey='';
     const light = this.showLamp && this.lampOn;
     const day = (1-night)*blend;
     const evening = night*blend;
@@ -773,10 +901,16 @@ export struct PetStage3D {
       } catch (_) {}
     }
     if (this.lampLight) {
+      this.lampLight.color = { r: 1, g: .74, b: .44, a: 1 };
+      this.lampLight.innerAngle=.38;this.lampLight.outerAngle=1.28;
+      this.lampLight.position={x:-.95,y:.58,z:.50};this.lampLight.rotation=lightRotation(-48,-52);
       this.lampLight.enabled = light && blend > .06;
       this.lampLight.intensity = light ? .45 * day + 2.85 * evening : 0;
     }
     if (this.wallLight) {
+      this.wallLight.color = { r: 1, g: .86, b: .68, a: 1 };
+      this.wallLight.innerAngle=.58;this.wallLight.outerAngle=1.38;
+      this.wallLight.position={x:.35,y:2.05,z:.45};this.wallLight.rotation=lightRotation(-28,165);
       this.wallLight.enabled = blend > .06 && (this.showVinyl || this.showRoomDetails);
       this.wallLight.intensity = .55 * day + 1.65 * evening + .45 * lit;
     }
@@ -788,9 +922,16 @@ export struct PetStage3D {
       this.frameMaterial.emissive.factor = { x: photoGlow, y: photoGlow * .97, z: photoGlow * .91, w: 1 };
     }
     if (this.albumMaterial) {
-      const albumGlow = this.showVinyl ? (.18 * day + .72 * evening) : 0;
+      const albumGlow = this.showVinyl ? (.16 * day + .96 * evening) : 0;
       this.albumMaterial.emissive.image = this.albumMaterial.baseColor.image;
-      this.albumMaterial.emissive.factor = { x: albumGlow, y: albumGlow * .97, z: albumGlow * .90, w: 1 };
+      this.albumMaterial.emissive.factor = { x: albumGlow, y: albumGlow, z: albumGlow, w: 1 };
+    }
+    if (this.musicNoteMaterials.length > 0) {
+      const noteGlow = this.showVinyl ? (.10 * day + .88 * evening) : 0;
+      for (const noteMat of this.musicNoteMaterials) {
+        const c = noteMat.baseColor.factor;
+        noteMat.emissive.factor = { x: noteGlow * Math.max(.45, c.x), y: noteGlow * Math.max(.45, c.y), z: noteGlow * Math.max(.45, c.z), w: 1 };
+      }
     }
     if (this.keyLight) {
       const window = this.showRoomDetails ? day : .25*day;
@@ -807,13 +948,48 @@ export struct PetStage3D {
     }
   }
 
+  private updateOutdoorLamps(pet?:Vec3):void {
+    if (!this.lampLight || !this.wallLight) return;
+    const power=this.expanded&&this.roomLightBlend>.90&&this.nightLevel>=.5&&
+      petWorldHas(this.worldDecor,PET_WORLD_LIGHTS)&&petWorldHas(this.worldDecor,PET_WORLD_POWER);
+    if (!power || !pet) {
+      if (this.lampLight.enabled) this.lampLight.enabled=false;
+      if (this.wallLight.enabled) this.wallLight.enabled=false;
+      this.outdoorLampKey='';
+      return;
+    }
+    // The scenery uses glTF unlit bakes. Only the character receives these
+    // two inexpensive, shadowless lights, using the closest pair of fixtures.
+    const key=this.world+':'+Math.round(pet.x*32)+':'+Math.round(pet.y*32)+':'+Math.round(pet.z*32);
+    if (key===this.outdoorLampKey) return;
+    this.outdoorLampKey=key;
+    const ids=petWorldLightFixtures(this.world);
+    const variant=petWorldNode(this.world,true);
+    this.aimOutdoorLamp(this.lampLight,this.nodes.get(variant+'_Fixture'+ids[0].toString()),pet,true);
+    this.aimOutdoorLamp(this.wallLight,this.nodes.get(variant+'_Fixture'+ids[1].toString()),pet,false);
+  }
+
+  private aimOutdoorLamp(light:SpotLight,fixture:Node|undefined,pet:Vec3,primary:boolean):void {
+    if (!fixture) {light.enabled=false;return;}
+    const pos=fixture.position;
+    const dx=pet.x-pos.x,dy=pet.y+.44-pos.y,dz=pet.z-pos.z;
+    const deg=180/Math.PI;
+    light.position=pos;
+    light.rotation=lightRotation(Math.atan2(dy,Math.hypot(dx,dz))*deg,Math.atan2(-dx,-dz)*deg);
+    light.color={r:1,g:primary?.60:.73,b:primary?.28:.37,a:1};
+    light.intensity=primary?1.55:1.27;
+    light.innerAngle=.42;
+    light.outerAngle=1.28;
+    light.enabled=true;
+  }
+
   private onActionTrigger(): void {
     if (this.actionTriggerSeq > 0) this.engine.triggerReaction(this.actionTriggerKind);
   }
 
   private onFocusChanged(): void {
     this.focusFrom = this.sampleFocus();
-    this.focusTo = petRoomShot(this.expanded ? this.focus : '');
+    this.focusTo = petRoomShot(this.expanded ? this.focus : '',this.world);
     this.focusSince = Date.now();
     if (this.failed) this.requestFallback();
   }
@@ -827,6 +1003,8 @@ export struct PetStage3D {
     const camera = this.camera;
     if (!camera) return;
     const aspect = this.viewportW > 0 && this.viewportH > 0 ? this.viewportW / this.viewportH : 1;
+    const far = this.expanded && this.world !== 'room' ? PET_OUTDOOR_FAR : 30;
+    if (camera.farPlane!==far) camera.farPlane=far;
     const shot = mixPetShot(petHomeShot(), this.sampleFocus(), blend);
     if (shot !== this.activeShot) {
       this.activeShot = shot;
@@ -863,8 +1041,10 @@ export struct PetStage3D {
       texture?.destroy();
       return;
     }
-    material.baseColor.image = texture ?? this.defaultFrameTexture;
+    const nextImage = texture ?? this.defaultFrameTexture;
+    material.baseColor.image = nextImage;
     material.baseColor.factor = { x: 1, y: 1, z: 1, w: 1 };
+    material.emissive.image = nextImage;
     this.frameTexture?.destroy();
     this.frameTexture = texture;
     this.frameTextureUri = uri;
@@ -892,6 +1072,7 @@ export struct PetStage3D {
   }
 
   private applyNativePose(flight: PetFlight = this.engine.sampleFlight()): void {
+    if(this.world==='beach')this.updateBeachMotion(petWorldNode('beach',this.nightLevel>=.5));
     this.updateFraming(flight.rigBlend);
     const lightBlend = Math.round(easePose((flight.progress-.15)/.76)*16)/16;
     if (lightBlend !== this.roomLightBlend) {
@@ -939,6 +1120,7 @@ export struct PetStage3D {
         y: origin.y+(ground-origin.y)*blend+p.y*.25*facing+lift,
         z: origin.z+(rest.z-origin.z)*blend
       };
+      if(this.world!=='room'&&this.nightLevel>=.5) this.updateOutdoorLamps(rig.position);
       const scale=this.originScaleRatio+(1-this.originScaleRatio)*blend;
       if (this.lastRigBase!==scale || this.lastRigScale!==wide || this.lastRigTall!==tall) {
         this.lastRigScale=wide; this.lastRigTall=tall; this.lastRigBase=scale;
@@ -1026,6 +1208,14 @@ export struct PetStage3D {
   }
 
   private targetVisible(target: PetStageTarget): boolean {
+    if(this.world!=='room') {
+      if (target==='world-light') return petWorldHas(this.worldDecor,PET_WORLD_LIGHTS);
+      if (target==='world-prop') return petWorldHas(this.worldDecor,PET_WORLD_PROP);
+      if (target==='world-detail') return petWorldHas(this.worldDecor,PET_WORLD_DETAIL);
+      if (target==='beach-castle') return this.world==='beach'&&petWorldHas(this.beachPlay,PET_BEACH_CASTLE);
+      if (target==='beach-chest') return this.world==='beach'&&petWorldHas(this.beachPlay,PET_BEACH_CHEST);
+      return target==='pet'||target==='room';
+    }
     if (target === 'lamp') return this.showLamp;
     if (target === 'vinyl') return this.showVinyl;
     if (target === 'plant') return this.showPlant;
@@ -1033,7 +1223,36 @@ export struct PetStage3D {
     return true;
   }
 
+  private fixtureHit(x:number,y:number): boolean {
+    if (this.world==='room'||!this.targetVisible('world-light')) return false;
+    const variant=petWorldNode(this.world,this.nightLevel>=.5);
+    const anchors:StageAnchor[]=[];
+    for (let i=0;i<(this.world==='beach'?4:5);i++) {
+      const node=this.nodes.get(variant+'_Fixture'+i.toString());
+      if (node) {
+        const pos=node.position;
+        anchors.push(new StageAnchor('world-light',pos.x,pos.y-.04,pos.z,this.world==='beach'?.068:.125,.14));
+      }
+    }
+    return this.projectedHit(x,y,anchors)==='world-light';
+  }
+
+  private beachPlayHit(x:number,y:number):PetStageTarget {
+    if(this.world!=='beach')return 'room';
+    const variant=petWorldNode('beach',this.nightLevel>=.5);
+    const anchors:StageAnchor[]=[];
+    const castle=this.nodes.get(variant+'_Castle')?.position;
+    const chest=this.nodes.get(variant+'_Chest')?.position;
+    if(castle)anchors.push(new StageAnchor('beach-castle',castle.x,castle.y+.04,castle.z,.29,.29));
+    if(chest)anchors.push(new StageAnchor('beach-chest',chest.x,chest.y+.065,chest.z,.25,.29));
+    return this.projectedHit(x,y,anchors);
+  }
+
   private fallbackHit(x: number, y: number): PetStageTarget {
+    return this.projectedHit(x,y,PICK_ANCHORS);
+  }
+
+  private projectedHit(x: number, y: number, anchors:StageAnchor[]): PetStageTarget {
     const camera = this.camera;
     const shot = this.activeShot;
     if (!camera || !shot) return 'room';
@@ -1042,7 +1261,7 @@ export struct PetStage3D {
     const sp = Math.sin(shot.pitch), cp = Math.cos(shot.pitch);
     const tan = Math.tan(camera.fov / 2);
     const aspect = this.viewportW / this.viewportH;
-    for (const anchor of PICK_ANCHORS) {
+    for (const anchor of anchors) {
       if (!this.targetVisible(anchor.target)) continue;
       const dx = anchor.x - eye.x, dy = anchor.y - eye.y, dz = anchor.z - eye.z;
       const depth = -(dx * sy * cp - dy * sp + dz * cy * cp);
@@ -1065,6 +1284,17 @@ export struct PetStage3D {
       return;
     }
     if (!this.renderScene || this.lastProgress < 0.85) return;
+    // The renderer raycasts AABBs. A nearby plant group can overlap a small
+    // fixture, so prefer the lamp's tight projected bounds before larger props.
+    if (this.fixtureHit(x,y)) {
+      this.onStageTap('world-light');
+      return;
+    }
+    const play=this.beachPlayHit(x,y);
+    if(play!=='room'){
+      this.onStageTap(play);
+      return;
+    }
     const generation = this.generation;
     const interaction = this.interactionSession;
     let target: PetStageTarget = 'room';
@@ -1085,7 +1315,7 @@ export struct PetStage3D {
             if (candidate === 'room') candidate = petStageTarget(node.name);
             node = node.parent;
           }
-          if (!visible || !this.targetVisible(candidate)) continue;
+          if (!visible || candidate === 'room' || !this.targetVisible(candidate)) continue;
           target = candidate;
           break;
         }
@@ -1145,14 +1375,33 @@ export struct PetStage3D {
     if (!this.albumMaterial) return;
     const base = this.albumMaterial.baseColor;
     base.image = cover;
-    base.factor = { x: ALBUM_ART_FACTOR, y: ALBUM_ART_FACTOR, z: ALBUM_ART_FACTOR, w: 1 };
+    base.factor = { x: 1, y: 1, z: 1, w: 1 };
+    this.albumMaterial.emissive.image = cover;
+  }
+
+  private stageRenderScale():Dimension {
+    if(!this.expanded||this.world==='room')return '76%';
+    // Render at screen density on phones, with a bounded target on large tablets.
+    const ratio = Math.sqrt(3_400_000 / Math.max(1, this.viewportPixels));
+    if (ratio >= 1) return '100%';
+    if (ratio >= .95) return '95%';
+    if (ratio >= .90) return '90%';
+    if (ratio >= .85) return '85%';
+    if (ratio >= .80) return '80%';
+    if (ratio >= .75) return '75%';
+    if (ratio >= .70) return '70%';
+    if (ratio >= .65) return '65%';
+    if (ratio >= .60) return '60%';
+    if (ratio >= .55) return '55%';
+    if (ratio >= .50) return '50%';
+    return '45%';
   }
 
   build() {
     Stack() {
       if (this.renderScene) {
         Component3D({ scene: this.renderScene, modelType: ModelType.TEXTURE })
-          .renderWidth('76%').renderHeight('76%')
+          .renderWidth(this.stageRenderScale()).renderHeight(this.stageRenderScale())
           .width('100%').height('100%').hitTestBehavior(HitTestMode.None)
           .onAppear((): void => this.notifyNativeReady())
       } else if (this.fallbackFrame) {
@@ -1188,6 +1437,8 @@ export struct PetStage3D {
     .onAreaChange((_old: Area, area: Area): void => {
       this.viewportW = Number(area.width);
       this.viewportH = Number(area.height);
+      const ui = this.getUIContext();
+      this.viewportPixels = ui.vp2px(this.viewportW) * ui.vp2px(this.viewportH);
       if (this.isStageActive()) {
         this.updateFraming();
         this.applyNativePose();

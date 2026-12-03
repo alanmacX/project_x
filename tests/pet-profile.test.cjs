@@ -1,13 +1,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const ts = require('./helpers/typescript.cjs');
-
-const source = fs.readFileSync('entry/src/main/ets/model/PetProfile.ets', 'utf8');
-const exportsObject = {};
-vm.runInNewContext(ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
-}).outputText, { exports: exportsObject });
+const ctx = vm.createContext({});
+vm.runInContext(fs.readFileSync('previewer/shared-models.js', 'utf8'), ctx);
+const exportsObject = ctx.FridgeCore.load('PetProfile');
 
 (async () => {
   const { PET_STORAGE_KEY, loadPetProfile, savePetProfile } = exportsObject;

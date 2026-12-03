@@ -10,7 +10,7 @@ export class PetFlight {
 }
 
 export type PetReaction = 'spin' | 'shy' | 'groove' | 'hop' | 'bounce' | 'peek' | 'stretch' | 'celebrate' | 'lounge' | 'shelter' | 'shiver' | 'wave';
-export type PetStageTarget = 'pet' | 'lamp' | 'vinyl' | 'plant' | 'frame' | 'room';
+export type PetStageTarget = 'pet' | 'lamp' | 'vinyl' | 'plant' | 'frame' | 'world-light' | 'world-prop' | 'world-detail' | 'beach-castle' | 'beach-chest' | 'room';
 
 export function easePose(value: number): number {
   const u = Math.max(0, Math.min(1, value));
@@ -730,6 +730,34 @@ export class PetPoseEngine {
     this.delayedRoll+=(p.roll-this.delayedRoll)*(1-Math.exp(-step*13));
     p.follow=(this.delayedRoll-p.roll)*.72;
     p.stretch=Math.max(-.14,Math.min(.15,p.stretch));
+    return p;
+  }
+
+  sampleStaticState(kind: PetReaction | 'sleep'): PetPose {
+    const p = this.sampledPose;
+    p.x = 0; p.y = 0.02; p.pitch = 0; p.yaw = 0; p.roll = 0; p.follow = 0;
+    p.blink = 1; p.blinkSkew = 0; p.stretch = 0;
+    p.vinyl = 0; p.noteBob = 0; p.albumBob = 0; p.lamp = 0; p.plant = 0; p.record = 0;
+    p.face = 'calm'; p.faceAmount = 0; p.eyeLead = 0;
+    if (kind === 'sleep') {
+      p.y = -0.025; p.pitch = 0.14; p.roll = 0.12; p.stretch = -0.04;
+      p.blink = 0.12; p.face = 'sleepy'; p.faceAmount = 0.92;
+      return p;
+    }
+    const ch: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+    const peak = kind === 'wave' ? 0.56 : kind === 'celebrate' ? 0.52 : kind === 'peek' ? 0.62 : kind === 'lounge' ? 0.78 : reactionDuration(kind) * 0.45;
+    reactionClip(kind, peak, ch);
+    p.x = Math.max(-.23, Math.min(.22, ch[0]));
+    p.y = 0.02 + ch[1];
+    p.pitch = ch[2];
+    p.yaw = ch[3];
+    p.roll = ch[4];
+    p.blink = Math.max(.08, 1 - Math.max(0, Math.min(.92, ch[5])));
+    p.stretch = Math.max(-.14, Math.min(.15, ch[6]));
+    p.blinkSkew = ch[7];
+    p.face = kind === 'shy' || kind === 'lounge' ? 'content' : kind === 'peek' || kind === 'shelter' ? 'curious' :
+      kind === 'hop' ? 'surprised' : kind === 'stretch' || kind === 'shiver' ? 'sleepy' : 'joy';
+    p.faceAmount = 0.9;
     return p;
   }
 }

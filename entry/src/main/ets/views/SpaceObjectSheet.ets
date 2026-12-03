@@ -1,6 +1,7 @@
 import { FridgeCard } from '../model/CardSchema';
 import { CardFace } from './CardFace';
 import { AppDesign } from '../model/AppDesign';
+import { immersiveChrome } from '../model/ChromeMaterial';
 import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
 
 @Component
@@ -73,7 +74,8 @@ export struct SpaceObjectSheet {
           .padding({ left: 16, right: 16 })
           .fontSize(14)
           .fontColor(AppDesign.text(this.dark))
-          .backgroundColor(AppDesign.control(this.dark))
+          .backgroundColor(Color.Transparent)
+          .attributeModifier(immersiveChrome(this.dark, false))
           .visualEffect(illuminatedPillLight(false))
           .onClick(() => this.onClose())
 
@@ -99,7 +101,8 @@ export struct SpaceObjectSheet {
         }
         .height(40)
         .padding({ left: 14, right: 14 })
-        .backgroundColor(AppDesign.control(this.dark))
+        .backgroundColor(Color.Transparent)
+        .attributeModifier(immersiveChrome(this.dark, false))
         .enabled(!this.turning)
         .visualEffect(illuminatedPillLight(false))
         .onClick(() => {

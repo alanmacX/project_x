@@ -482,7 +482,7 @@ export struct CanvasGallery {
           .opacity(this.heroId===item.id ? .001 : 1)
       }.id('canvasPreview_'+item.id).width('100%').height(this.previewHeight(item, wide)).padding(0).borderRadius(widgetFrameMetrics(this.tileWidth(item),this.previewHeight(item,wide)).radius).clip(true).border({width:this.appDark?0.5:1,color:this.appDark?'#24FFFFFF':AppDesign.border(false)}).shadow({radius:18,color:this.appDark?'#36000000':'#12000000',offsetY:6}).backgroundColor(AppDesign.surface(this.appDark))
         .accessibilityText('打开画布 ' + item.name).onClick(() => { if(!this.busy){this.controller.anchor(item.id,false);this.onOpen(item.id);} })
-        .onVisibleAreaChange([0], (visible: boolean) => { if (visible) { this.visibleIds.add(item.id); this.prepareReturn(item.id).then(()=>this.requestPreview(item.id)).catch(()=>{}); } else this.visibleIds.delete(item.id); })
+        .onVisibleAreaChange([0], (visible: boolean) => { if (visible) { this.visibleIds.add(item.id); const cachedDoc = this.documents.get(item.id); if (cachedDoc && item.preview && item.previewSource === this.previewSource(cachedDoc)) return; this.prepareReturn(item.id).then(()=>this.requestPreview(item.id)).catch(()=>{}); } else this.visibleIds.delete(item.id); })
       if (this.renameId === item.id) {
         Column({ space: 4 }) {
           TextInput({ text: this.renameName, placeholder: '画布名称' }).height(44).width('100%').maxLength(40)

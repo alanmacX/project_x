@@ -31,10 +31,10 @@
     "htmlTemplateVersion": 1
   },
   "identity": {
-    "models": "ba6bec798403cafb7f6c8b6424e8aed925d71558d85f8529e57cac65a59c34f9",
+    "models": "c2ddf98eaab536b0fc84ad5dcb2f32eed9051f59465ca1f6c3537dfcd1d91ace",
     "materials": "5822968c6687b4208c660dbb58b24d490b20e8cce2e1a83442d49fd5470a3c42",
     "browserAdapter": "a0c09a87821d99c5b3b8e7cc0c8fc9fc7343b16ef846ab050d2b465c3a00ccda",
-    "nativeViews": "7bed6945f45e7b21e76b7a1a5bc66b653900817fd61ceba815bef437905ee997"
+    "nativeViews": "44a27b78506149192ea4e0032425722b9a9c37983d8700c9ac0c5dc33af265fb"
   },
   "coordinates": {
     "boardWidth": 344,
@@ -114,131 +114,11 @@
           ]
         },
         {
-          "id": "date-poster",
-          "kind": "date",
-          "name": "日历海报",
-          "sources": [
-            "date"
-          ]
-        },
-        {
-          "id": "date-strip",
-          "kind": "date",
-          "name": "一周",
-          "sources": [
-            "date"
-          ]
-        },
-        {
-          "id": "calendar-month",
-          "kind": "calendar",
-          "name": "月历",
-          "sources": [
-            "calendar"
-          ]
-        },
-        {
-          "id": "calendar-ledger",
-          "kind": "calendar",
-          "name": "月记",
-          "sources": [
-            "calendar"
-          ]
-        },
-        {
-          "id": "calendar-week",
-          "kind": "calendar",
-          "name": "周历",
-          "sources": [
-            "calendar"
-          ]
-        },
-        {
-          "id": "countdown-poster",
-          "kind": "countdown",
-          "name": "出发",
-          "sources": [
-            "countdown"
-          ]
-        },
-        {
-          "id": "countdown-orbit",
-          "kind": "countdown",
-          "name": "环绕",
-          "sources": [
-            "countdown"
-          ]
-        },
-        {
-          "id": "countdown-paper",
-          "kind": "countdown",
-          "name": "撕页",
-          "sources": [
-            "countdown"
-          ]
-        },
-        {
-          "id": "anniversary-zine",
-          "kind": "anniversary",
-          "name": "景深画报",
-          "sources": [
-            "anniversary"
-          ]
-        },
-        {
-          "id": "anniversary-type",
-          "kind": "anniversary",
-          "name": "记忆",
-          "sources": [
-            "anniversary"
-          ]
-        },
-        {
-          "id": "anniversary-ritual",
-          "kind": "anniversary",
-          "name": "日印",
-          "sources": [
-            "anniversary"
-          ]
-        },
-        {
           "id": "day-curtain",
           "kind": "dayprogress",
           "name": "昼光推移",
           "sources": [
             "dayprogress"
-          ]
-        },
-        {
-          "id": "day-timeline",
-          "kind": "dayprogress",
-          "name": "日线",
-          "sources": [
-            "dayprogress"
-          ]
-        },
-        {
-          "id": "day-blocks",
-          "kind": "dayprogress",
-          "name": "时块",
-          "sources": [
-            "dayprogress"
-          ]
-        },
-        {
-          "id": "year-dots",
-          "kind": "yearprogress",
-          "name": "年点",
-          "sources": [
-            "yearprogress"
-          ]
-        },
-        {
-          "id": "year-months",
-          "kind": "yearprogress",
-          "name": "十二月",
-          "sources": [
-            "yearprogress"
           ]
         },
         {
@@ -258,41 +138,9 @@
           ]
         },
         {
-          "id": "agenda-editorial",
-          "kind": "agenda",
-          "name": "留白日程",
-          "sources": [
-            "agenda"
-          ]
-        },
-        {
-          "id": "agenda-timeline",
-          "kind": "agenda",
-          "name": "时间轴",
-          "sources": [
-            "agenda"
-          ]
-        },
-        {
-          "id": "agenda-paper",
-          "kind": "agenda",
-          "name": "手帐",
-          "sources": [
-            "agenda"
-          ]
-        },
-        {
           "id": "course-bento",
           "kind": "timetable",
           "name": "课表双拼",
-          "sources": [
-            "timetable"
-          ]
-        },
-        {
-          "id": "course-next",
-          "kind": "timetable",
-          "name": "下节课",
           "sources": [
             "timetable"
           ]
@@ -303,38 +151,6 @@
           "name": "一周课表",
           "sources": [
             "timetable"
-          ]
-        },
-        {
-          "id": "course-slips",
-          "kind": "timetable",
-          "name": "课程纸条",
-          "sources": [
-            "timetable"
-          ]
-        },
-        {
-          "id": "world-duo",
-          "kind": "worldclock",
-          "name": "两地",
-          "sources": [
-            "worldclock"
-          ]
-        },
-        {
-          "id": "lunar-paper",
-          "kind": "lunar",
-          "name": "东方日历",
-          "sources": [
-            "lunar"
-          ]
-        },
-        {
-          "id": "lunar-night",
-          "kind": "lunar",
-          "name": "月白",
-          "sources": [
-            "lunar"
           ]
         },
         {
@@ -386,14 +202,6 @@
           ]
         },
         {
-          "id": "album-masthead",
-          "kind": "album",
-          "name": "叠印画报",
-          "sources": [
-            "album"
-          ]
-        },
-        {
           "id": "album-crate",
           "kind": "album",
           "name": "唱片双叠",
@@ -418,29 +226,11 @@
           ]
         },
         {
-          "id": "album-cover",
-          "kind": "album",
-          "name": "封面",
-          "sources": [
-            "album"
-          ]
-        },
-        {
           "id": "album-sleeve",
           "kind": "album",
           "name": "唱片袋",
           "sources": [
             "album"
-          ]
-        },
-        {
-          "id": "mix-nightstand",
-          "kind": "ensemble",
-          "name": "床头夜光",
-          "sources": [
-            "clock",
-            "agenda",
-            "battery"
           ]
         },
         {
@@ -454,42 +244,12 @@
           ]
         },
         {
-          "id": "mix-portrait",
-          "kind": "ensemble",
-          "name": "人物画报",
-          "sources": [
-            "clock",
-            "date",
-            "agenda"
-          ]
-        },
-        {
           "id": "mix-standby",
           "kind": "ensemble",
           "name": "桌边",
           "sources": [
             "clock",
             "calendar"
-          ]
-        },
-        {
-          "id": "mix-modular",
-          "kind": "ensemble",
-          "name": "今日",
-          "sources": [
-            "clock",
-            "agenda",
-            "battery"
-          ]
-        },
-        {
-          "id": "mix-study",
-          "kind": "ensemble",
-          "name": "课间",
-          "sources": [
-            "clock",
-            "timetable",
-            "dayprogress"
           ]
         },
         {
@@ -588,79 +348,6 @@
       },
       "compositions": [
         {
-          "id": "mix-nightstand",
-          "revision": 1,
-          "name": "床头夜光",
-          "slots": [
-            {
-              "id": "face-night-clock",
-              "kind": "clock",
-              "role": "主时间",
-              "x": 0,
-              "y": 0,
-              "w": 300,
-              "h": 300,
-              "primary": true
-            },
-            {
-              "id": "face-night-agenda",
-              "kind": "agenda",
-              "role": "夜间日程",
-              "x": 20,
-              "y": 162,
-              "w": 260,
-              "h": 66,
-              "primary": false
-            },
-            {
-              "id": "face-night-battery",
-              "kind": "battery",
-              "role": "充电与电量",
-              "x": 20,
-              "y": 238,
-              "w": 260,
-              "h": 42,
-              "primary": false
-            }
-          ],
-          "wide": {
-            "width": 300,
-            "height": 150,
-            "slots": [
-              {
-                "id": "face-night-clock",
-                "kind": "clock",
-                "role": "主时间",
-                "x": 0,
-                "y": 0,
-                "w": 300,
-                "h": 150,
-                "primary": true
-              },
-              {
-                "id": "face-night-agenda",
-                "kind": "agenda",
-                "role": "夜间日程",
-                "x": 174,
-                "y": 16,
-                "w": 110,
-                "h": 72,
-                "primary": false
-              },
-              {
-                "id": "face-night-battery",
-                "kind": "battery",
-                "role": "充电与电量",
-                "x": 174,
-                "y": 98,
-                "w": 110,
-                "h": 36,
-                "primary": false
-              }
-            ]
-          }
-        },
-        {
           "id": "mix-duo",
           "revision": 1,
           "name": "双栏看板",
@@ -734,79 +421,6 @@
           }
         },
         {
-          "id": "mix-portrait",
-          "revision": 1,
-          "name": "人物画报",
-          "slots": [
-            {
-              "id": "face-portrait-clock",
-              "kind": "clock",
-              "role": "景深时间与照片",
-              "x": 0,
-              "y": 0,
-              "w": 300,
-              "h": 300,
-              "primary": true
-            },
-            {
-              "id": "face-portrait-date",
-              "kind": "date",
-              "role": "刊头日期",
-              "x": 24,
-              "y": 18,
-              "w": 252,
-              "h": 20,
-              "primary": false
-            },
-            {
-              "id": "face-portrait-agenda",
-              "kind": "agenda",
-              "role": "底部日程",
-              "x": 24,
-              "y": 238,
-              "w": 252,
-              "h": 44,
-              "primary": false
-            }
-          ],
-          "wide": {
-            "width": 300,
-            "height": 150,
-            "slots": [
-              {
-                "id": "face-portrait-clock",
-                "kind": "clock",
-                "role": "景深时间与照片",
-                "x": 0,
-                "y": 0,
-                "w": 300,
-                "h": 150,
-                "primary": true
-              },
-              {
-                "id": "face-portrait-date",
-                "kind": "date",
-                "role": "刊头日期",
-                "x": 18,
-                "y": 14,
-                "w": 148,
-                "h": 18,
-                "primary": false
-              },
-              {
-                "id": "face-portrait-agenda",
-                "kind": "agenda",
-                "role": "底部日程",
-                "x": 18,
-                "y": 102,
-                "w": 148,
-                "h": 34,
-                "primary": false
-              }
-            ]
-          }
-        },
-        {
           "id": "mix-standby",
           "revision": 1,
           "name": "桌边",
@@ -854,152 +468,6 @@
                 "y": 16,
                 "w": 104,
                 "h": 120,
-                "primary": false
-              }
-            ]
-          }
-        },
-        {
-          "id": "mix-modular",
-          "revision": 1,
-          "name": "今日",
-          "slots": [
-            {
-              "id": "face-day-clock",
-              "kind": "clock",
-              "role": "主时间",
-              "x": 0,
-              "y": 0,
-              "w": 300,
-              "h": 300,
-              "primary": true
-            },
-            {
-              "id": "face-day-agenda",
-              "kind": "agenda",
-              "role": "接下来的日程",
-              "x": 24,
-              "y": 151,
-              "w": 252,
-              "h": 65,
-              "primary": false
-            },
-            {
-              "id": "face-day-battery",
-              "kind": "battery",
-              "role": "电量",
-              "x": 24,
-              "y": 238,
-              "w": 252,
-              "h": 40,
-              "primary": false
-            }
-          ],
-          "wide": {
-            "width": 300,
-            "height": 150,
-            "slots": [
-              {
-                "id": "face-day-clock",
-                "kind": "clock",
-                "role": "主时间",
-                "x": 0,
-                "y": 0,
-                "w": 300,
-                "h": 150,
-                "primary": true
-              },
-              {
-                "id": "face-day-agenda",
-                "kind": "agenda",
-                "role": "接下来的日程",
-                "x": 180,
-                "y": 18,
-                "w": 100,
-                "h": 67,
-                "primary": false
-              },
-              {
-                "id": "face-day-battery",
-                "kind": "battery",
-                "role": "电量",
-                "x": 180,
-                "y": 103,
-                "w": 100,
-                "h": 30,
-                "primary": false
-              }
-            ]
-          }
-        },
-        {
-          "id": "mix-study",
-          "revision": 1,
-          "name": "课间",
-          "slots": [
-            {
-              "id": "face-study-clock",
-              "kind": "clock",
-              "role": "时间",
-              "x": 0,
-              "y": 0,
-              "w": 300,
-              "h": 300,
-              "primary": true
-            },
-            {
-              "id": "face-study-course",
-              "kind": "timetable",
-              "role": "下节课",
-              "x": 22,
-              "y": 106,
-              "w": 256,
-              "h": 124,
-              "primary": false
-            },
-            {
-              "id": "face-study-progress",
-              "kind": "dayprogress",
-              "role": "今日进度",
-              "x": 22,
-              "y": 251,
-              "w": 256,
-              "h": 27,
-              "primary": false
-            }
-          ],
-          "wide": {
-            "width": 300,
-            "height": 150,
-            "slots": [
-              {
-                "id": "face-study-clock",
-                "kind": "clock",
-                "role": "时间",
-                "x": 0,
-                "y": 0,
-                "w": 300,
-                "h": 150,
-                "primary": true
-              },
-              {
-                "id": "face-study-course",
-                "kind": "timetable",
-                "role": "下节课",
-                "x": 156,
-                "y": 18,
-                "w": 124,
-                "h": 88,
-                "primary": false
-              },
-              {
-                "id": "face-study-progress",
-                "kind": "dayprogress",
-                "role": "今日进度",
-                "x": 18,
-                "y": 119,
-                "w": 262,
-                "h": 18,
                 "primary": false
               }
             ]

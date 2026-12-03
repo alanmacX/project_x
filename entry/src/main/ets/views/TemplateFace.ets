@@ -88,7 +88,7 @@ export struct TemplateFace {
   private photoAt(layer:number,index:number):TemplateMark{return this.photos(layer)[index]??new TemplateMark();}
   @Builder
   images(layer:number){ForEach(this.photos(layer).map((_mark:TemplateMark,index:number)=>index),(index:number)=>{
-    Image(sceneImage(this.photoAt(layer,index).src)).syncLoad(this.snapshot)
+    Image(sceneImage(this.photoAt(layer,index).src)).syncLoad(this.snapshot).autoResize(!this.snapshot)
       .width(this.photoAt(layer,index).w*this.unit()).height(this.photoAt(layer,index).h*this.unit())
       .position({x:(this.drawW()-this.scene().width*this.unit())/2+this.photoAt(layer,index).x*this.unit(),y:(this.drawH()-this.scene().height*this.unit())/2+this.photoAt(layer,index).y*this.unit()})
       .rotate({angle:this.photoAt(layer,index).angle})

@@ -5,6 +5,7 @@ import { BOARD_W, FridgeCard, CapBlock } from '../model/CardSchema';
 import { makeTemplateCards, applyPetTemplatePortrait, applyPetPoseAssets } from '../model/TemplateFactory';
 import { TemplateFace } from './TemplateFace';
 import { AppDesign } from '../model/AppDesign';
+import { immersiveChrome } from '../model/ChromeMaterial';
 import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
 
 interface PickerGroup {
@@ -65,12 +66,13 @@ export struct CardTemplatePicker {
   @State subFilter: string = 'all';
   @State gridWidth: number = 300;
   @State creativePressed: boolean = false;
-  loadPetPoses: () => Promise<PetPoseAsset[]> = async (): Promise<PetPoseAsset[]> => [];
+  loadPetPoses: (shouldAbort?: () => boolean) => Promise<PetPoseAsset[]> = async (): Promise<PetPoseAsset[]> => [];
   @State private petPoses: PetPoseAsset[] = [];
   @State private petPortrait: string = '';
   private tick: number = 0;
   private active: boolean = false;
   private portraitPending: boolean = false;
+  private posesPending: boolean = false;
   private source: TemplatePickerSource = new TemplatePickerSource();
   private gridScroller: Scroller = new Scroller();
   private cardCache: Map<string, FridgeCard> = new Map();
@@ -111,12 +113,20 @@ export struct CardTemplatePicker {
       this.loadPetPortrait().then((uri: string): void => {
         if (this.active) {
           this.petPortrait = uri;
-          this.loadPetPoses().then((assets: PetPoseAsset[]): void => {
-            if (this.active) this.petPoses = assets;
-          }).catch((): void => {});
+          this.requestPetPoses();
         }
       }).catch((): void => {}).finally((): void => { this.portraitPending = false; });
+    } else if (key === 'pet' && this.petPortrait && this.petPoses.length === 0) {
+      this.requestPetPoses();
     }
+  }
+
+  private requestPetPoses(): void {
+    if (this.posesPending || !this.active || this.groupKey !== 'pet') return;
+    this.posesPending = true;
+    this.loadPetPoses((): boolean => !this.active || this.groupKey !== 'pet').then((assets: PetPoseAsset[]): void => {
+      if (this.active && this.groupKey === 'pet' && assets.length > 0) this.petPoses = assets;
+    }).catch((): void => {}).finally((): void => { this.posesPending = false; });
   }
 
   private isWidePreview(): boolean {
@@ -163,6 +173,15 @@ export struct CardTemplatePicker {
 
   private activeGroup(): PickerGroup {
     return PICKER_GROUPS.find((g: PickerGroup): boolean => g.key === this.groupKey) ?? PICKER_GROUPS[0];
+  }
+
+  private availableKinds(): string[] {
+    const group = this.activeGroup();
+    return group.subKinds.filter((kind: string): boolean => {
+      if (kind === 'all') return true;
+      if (kind === 'depth') return CARD_TEMPLATES.some((t: TemplateDefinition): boolean => DEPTH_SHOWCASE_IDS.includes(t.id));
+      return CARD_TEMPLATES.some((t: TemplateDefinition): boolean => t.kind === kind);
+    });
   }
 
   private items(): TemplateDefinition[] {
@@ -219,7 +238,8 @@ export struct CardTemplatePicker {
         }
         .height(40)
         .padding({ left: 14, right: 14 })
-        .backgroundColor(AppDesign.surface(this.appDark))
+        .backgroundColor(Color.Transparent)
+        .attributeModifier(immersiveChrome(this.appDark, false))
         .visualEffect(illuminatedPillLight(false))
         .onClick(() => this.onMaterials())
 
@@ -231,7 +251,8 @@ export struct CardTemplatePicker {
         }
         .width(40)
         .height(40)
-        .backgroundColor(AppDesign.surface(this.appDark))
+        .backgroundColor(Color.Transparent)
+        .attributeModifier(immersiveChrome(this.appDark, false))
         .accessibilityText('关闭')
         .visualEffect(illuminatedPillLight(false))
         .onClick(() => this.onClose())
@@ -271,11 +292,11 @@ export struct CardTemplatePicker {
           .scrollBar(BarState.Off)
           .width('100%')
 
-          if (this.activeGroup().subKinds.length > 0) {
+          if (this.availableKinds().length > 1) {
             Scroll() {
               Row({ space: 6 }) {
-                ForEach(this.activeGroup().subKinds, (sk: string, idx: number) => {
-                  Button(this.activeGroup().subLabels[idx] ?? sk, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
+                ForEach(this.availableKinds(), (sk: string) => {
+                  Button(this.activeGroup().subLabels[this.activeGroup().subKinds.indexOf(sk)] ?? sk, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
                     .height(36)
                     .padding({ left: 12, right: 12 })
                     .fontSize(12)

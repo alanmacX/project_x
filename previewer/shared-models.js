@@ -4261,6 +4261,7 @@ exports.compositionLayout = compositionLayout;
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.petBodyMesh = exports.savePetProfile = exports.loadPetProfile = exports.petAppearanceKey = exports.interactWithPet = exports.recordPetBondEvent = exports.petBondStage = exports.petPoseFrame = exports.resolvePetAction = exports.normalizePetPlacement = exports.normalizePetProfile = exports.petPaletteById = exports.PET_PALETTES = exports.PET_SPECIES_LIST = exports.PetPlacement = exports.PetProfile = exports.PET_STORAGE_KEY = void 0;
+const PetWorld_1 = require("./PetWorld");
 exports.PET_STORAGE_KEY = 'fridge_pet_profile_v1';
 class PetProfile {
     constructor() {
@@ -4279,6 +4280,10 @@ class PetProfile {
         this.roomDetailsVisible = true;
         this.lampOn = false;
         this.lampConfigured = false;
+        this.world = 'room';
+        this.beachDecor = PetWorld_1.PET_WORLD_ALL;
+        this.beachPlay = PetWorld_1.PET_BEACH_DEFAULT;
+        this.glasshouseDecor = PetWorld_1.PET_WORLD_ALL;
         this.roomLighting = 'system';
         this.framePhotoId = '';
         this.framePhotoIds = [];
@@ -4359,6 +4364,11 @@ function normalizePetProfile(raw, now = Date.now()) {
     profile.roomDetailsVisible = raw.roomDetailsVisible !== false;
     profile.lampOn = raw.lampOn === true;
     profile.lampConfigured = raw.lampConfigured === true || profile.lampOn;
+    if (raw.world === 'beach' || raw.world === 'glasshouse')
+        profile.world = raw.world;
+    profile.beachDecor = (0, PetWorld_1.normalizePetWorldDecor)(raw.beachDecor);
+    profile.beachPlay = (0, PetWorld_1.normalizeBeachPlay)(raw.beachPlay);
+    profile.glasshouseDecor = (0, PetWorld_1.normalizePetWorldDecor)(raw.glasshouseDecor);
     if (raw.roomLighting === 'day' || raw.roomLighting === 'night')
         profile.roomLighting = raw.roomLighting;
     profile.framePhotoId = typeof raw.framePhotoId === 'string' && /^\d{13}-\d{6}$/.test(raw.framePhotoId)
@@ -4550,6 +4560,87 @@ function petBodyMesh(species) {
 exports.petBodyMesh = petBodyMesh;
 
 },
+"PetWorld":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.beachFlagOffset = exports.beachLidHalfAngle = exports.BeachMotionTrack = exports.PET_BEACH_FLAG_DROP = exports.PET_BEACH_LID_ANGLE = exports.normalizeBeachPlay = exports.PET_BEACH_DEFAULT = exports.PET_BEACH_OPEN = exports.PET_BEACH_FLAG = exports.PET_BEACH_CHEST = exports.PET_BEACH_CASTLE = exports.petWorldLightFixtures = exports.PET_OUTDOOR_FAR = exports.petWorldHas = exports.normalizePetWorldDecor = exports.PET_WORLD_ALL = exports.PET_WORLD_DETAIL = exports.PET_WORLD_PROP = exports.PET_WORLD_POWER = exports.PET_WORLD_LIGHTS = exports.petWorldBackdrop = exports.petWorldNode = exports.PET_WORLD_NODES = exports.PET_WORLD_LABELS = exports.PET_WORLDS = void 0;
+exports.PET_WORLDS = ['room', 'beach', 'glasshouse'];
+exports.PET_WORLD_LABELS = ['原来的房间', '沙滩海边', '林间温室'];
+exports.PET_WORLD_NODES = ['Room_Classic', 'Room_Beach_Day', 'Room_Beach_Night',
+    'Room_Glasshouse_Day', 'Room_Glasshouse_Night'];
+function petWorldNode(id, night) {
+    return id === 'room' ? 'Room_Classic' : (id === 'beach' ? 'Room_Beach_' : 'Room_Glasshouse_') + (night ? 'Night' : 'Day');
+}
+exports.petWorldNode = petWorldNode;
+function petWorldBackdrop(id, night) {
+    if (id === 'beach')
+        return night ? '#202B43' : '#F3E9D7';
+    if (id === 'glasshouse')
+        return night ? '#202C2D' : '#E9EDDF';
+    return night ? '#171816' : '#F6F3EB';
+}
+exports.petWorldBackdrop = petWorldBackdrop;
+exports.PET_WORLD_LIGHTS = 1;
+exports.PET_WORLD_POWER = 2;
+exports.PET_WORLD_PROP = 4;
+exports.PET_WORLD_DETAIL = 8;
+exports.PET_WORLD_ALL = 15;
+function normalizePetWorldDecor(flags) {
+    return typeof flags === 'number' && flags >= 0 && flags <= exports.PET_WORLD_ALL && Math.floor(flags) === flags ? flags : exports.PET_WORLD_ALL;
+}
+exports.normalizePetWorldDecor = normalizePetWorldDecor;
+function petWorldHas(flags, feature) { return (flags & feature) !== 0; }
+exports.petWorldHas = petWorldHas;
+exports.PET_OUTDOOR_FAR = 65;
+function petWorldLightFixtures(world) {
+    return world === 'beach' ? [1, 2] : [2, 3];
+}
+exports.petWorldLightFixtures = petWorldLightFixtures;
+exports.PET_BEACH_CASTLE = 1;
+exports.PET_BEACH_CHEST = 2;
+exports.PET_BEACH_FLAG = 4;
+exports.PET_BEACH_OPEN = 8;
+exports.PET_BEACH_DEFAULT = 7;
+function normalizeBeachPlay(flags) {
+    return typeof flags === 'number' && flags >= 0 && flags <= 15 && Math.floor(flags) === flags ? flags : exports.PET_BEACH_DEFAULT;
+}
+exports.normalizeBeachPlay = normalizeBeachPlay;
+exports.PET_BEACH_LID_ANGLE = 82 * Math.PI / 180;
+exports.PET_BEACH_FLAG_DROP = .075;
+class BeachMotionTrack {
+    constructor(duration) {
+        this.from = 0;
+        this.to = -1;
+        this.since = 0;
+        this.duration = duration;
+    }
+    sample(now) {
+        if (this.to < 0)
+            return 0;
+        const t = Math.min(1, Math.max(0, (now - this.since) / this.duration));
+        return this.from + (this.to - this.from) * t * t * (3 - 2 * t);
+    }
+    retarget(up, now, animated) {
+        const target = up ? 1 : 0;
+        if (!animated || this.to < 0) {
+            this.from = target;
+            this.to = target;
+            this.since = now;
+        }
+        else if (target !== this.to) {
+            this.from = this.sample(now);
+            this.to = target;
+            this.since = now;
+        }
+    }
+}
+exports.BeachMotionTrack = BeachMotionTrack;
+function beachLidHalfAngle(progress) { return -exports.PET_BEACH_LID_ANGLE * progress * .5; }
+exports.beachLidHalfAngle = beachLidHalfAngle;
+function beachFlagOffset(progress) { return (progress - 1) * exports.PET_BEACH_FLAG_DROP; }
+exports.beachFlagOffset = beachFlagOffset;
+
+},
 "TemplateGroupMigration":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -4613,12 +4704,10 @@ exports.CURATED_FEATURED_IDS = [
     'flip',
     'album-swiss',
     'clock-flux',
-    'mix-study',
     'agenda-receipt',
     'day-curtain',
     'album-crate',
-    'course-bento',
-    'countdown-poster'
+    'course-bento'
 ];
 exports.ALL_CARD_TEMPLATES = [
     { "id": "clock-flux", "kind": "clock", "name": "潮汐反色", "sources": ["clock"] },
@@ -4702,7 +4791,13 @@ const RETIRED_TEMPLATE_IDS = [
     'standby', 'clock-bezel', 'clock-duo', 'clock-solar', 'clock-california',
     'date-paper', 'anniversary-photo', 'day-rings', 'day-dial', 'year-arc',
     'battery-ring', 'battery-cell', 'battery-segments', 'world-dial', 'world-type',
-    'lunar-phase', 'mix-travel'
+    'lunar-phase', 'mix-travel',
+    'date-poster', 'date-strip', 'calendar-month', 'calendar-ledger', 'calendar-week',
+    'countdown-poster', 'countdown-orbit', 'countdown-paper', 'anniversary-zine', 'anniversary-type',
+    'anniversary-ritual', 'day-timeline', 'day-blocks', 'year-dots', 'year-months',
+    'agenda-editorial', 'agenda-timeline', 'agenda-paper', 'course-next', 'course-slips',
+    'world-duo', 'lunar-paper', 'lunar-night', 'album-masthead', 'album-cover',
+    'mix-nightstand', 'mix-portrait', 'mix-modular', 'mix-study'
 ];
 exports.CARD_TEMPLATES = exports.ALL_CARD_TEMPLATES.filter((definition) => !RETIRED_TEMPLATE_IDS.includes(definition.id));
 function templateDefinition(id) { const single = exports.ALL_CARD_TEMPLATES.find(d => d.id === id); if (single)
@@ -9612,4 +9707,4 @@ exports.creationDimension = creationDimension;
 function creationAspect(dimension) { return dimension === '2*4' ? 2 : 1; }
 exports.creationAspect = creationAspect;
 
-}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"ba6bec798403cafb7f6c8b6424e8aed925d71558d85f8529e57cac65a59c34f9"};})(globalThis);
+}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"c2ddf98eaab536b0fc84ad5dcb2f32eed9051f59465ca1f6c3537dfcd1d91ace"};})(globalThis);
