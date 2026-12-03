@@ -1,4 +1,5 @@
 import { PET_COURSE_PALETTE_NAMES } from '../model/PetTimetableScene';
+import { TemplateEditorSchema, templateEditorSchema } from '../model/TemplateEditorSchema';
 import { PetAppearanceArtwork, followsPetSpace, replacePetArtwork } from '../model/PetAppearanceProjection';
 import { PetClockSpaceFiles } from '../model/PetThumbnailCache';
 import { isPetTemplate } from '../model/CardTemplate';
@@ -413,22 +414,12 @@ export struct CardCustomizer {
       || this.editableCapabilities().length > 0;
   }
 
+  private editorSchema(): TemplateEditorSchema {
+    return templateEditorSchema(this.face);
+  }
+
   private contentTabLabel(): string {
-    const tid = this.face.template?.id ?? '';
-    if (this.supportsDepthSubject()) return tid === 'mix-memory' ? '照片与纪念' : '景深构图';
-    if (tid === 'pet-depth-clock') return '小贴与景深';
-    if (tid === 'pet-weather') return '小贴与天气';
-    if (tid === 'clock-bezel') return '表圈计时';
-    if (tid === 'anniversary-ritual') return '习惯打卡';
-    const k = this.face.capability?.k ?? '';
-    if (k === 'album') return '专辑封面';
-    if (k === WEATHER_KIND) return '城市天气';
-    if (k === 'timetable') return '课表设置';
-    if (k === 'agenda') return '日程待办';
-    if (k === 'worldclock') return '世界城市';
-    if (k === 'countdown' || k === 'anniversary') return '日期与标题';
-    if (isPetTemplate(tid)) return '小贴形象';
-    return '内容设置';
+    return this.editorSchema().contentTabLabel;
   }
 
   private editorTabKinds(): string[] {
@@ -895,8 +886,7 @@ export struct CardCustomizer {
 
   private paletteSwatchPair(p: string): string[] {
     const colors = this.palettePreviewColors(p);
-    const id = this.face.template?.id ?? '';
-    const useInk = ['day-curtain', 'clock-flux', 'flip', 'lunar-seal', 'album-record', 'album-sleeve', 'course-week', 'mix-memory'].includes(id)
+    const useInk = this.editorSchema().swatchUsesInk
       || colors[2].toUpperCase() === colors[0].toUpperCase();
     return [colors[0], useInk ? colors[1] : colors[2]];
   }
@@ -1568,7 +1558,7 @@ export struct CardCustomizer {
           }
         }
       } else if (this.photoTemplate() && this.currentPhoto()) {
-        if (this.face.template?.photoMode !== 'subject') {
+        if (this.editorSchema().supportsFilmTone) {
           Scroll() {
             Row({ space: 12 }) {
               ForEach(['原片', '暖胶片', '冷青调', '柔玫瑰', '银盐黑白'], (name: string, index: number) => {
@@ -1594,9 +1584,9 @@ export struct CardCustomizer {
           }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
         }
 
-        if (this.face.template && (this.face.template.photoMode === 'subject' || this.face.template.id === 'mix-memory')) {
+        if (this.face.template && this.editorSchema().supportsPaper) {
           Row({ space: 12 }) {
-            Text(this.face.template.id === 'mix-memory' ? '卡片底色' : '画报底色').fontSize(12).fontColor(AppDesign.muted(this.appDark))
+            Text(this.editorSchema().paperLabel).fontSize(12).fontColor(AppDesign.muted(this.appDark))
             ForEach(['', 'cream', 'cobalt', 'ink'], (pal: string) => {
               Button({ type: ButtonType.Circle }) {
                 Column()
@@ -1638,7 +1628,7 @@ export struct CardCustomizer {
           }
         }
       } else if (this.face.template) {
-        if (!(this.face.template.id === 'pet-depth-clock' && this.face.template.petBackdrop === 'space')) {
+        if (this.editorSchema().supportsPalette) {
           Row({ space: 18 }) {
             ForEach(['', 'cream', 'cobalt', 'ink'], (pal: string, index: number) => {
               Column({ space: 6 }) {
@@ -1671,10 +1661,10 @@ export struct CardCustomizer {
           }
         }
         Row({ space: 10 }) {
-          if (!(this.face.template.id === 'pet-depth-clock' && this.face.template.petBackdrop === 'space')) {
+          if (this.editorSchema().supportsPaper) {
             Column() {
               ColorSetting({
-                label: '底色',
+                label: this.editorSchema().paperLabel,
                 color: this.face.paper || templateColors(this.face)[0],
                 automatic: !this.face.paper,
                 canReset: !!this.face.paper,
@@ -1687,20 +1677,22 @@ export struct CardCustomizer {
               })
             }.layoutWeight(1)
           }
-          Column() {
-            ColorSetting({
-              label: this.face.template.id === 'pet-depth-clock' && this.face.template.petBackdrop === 'space' ? '时间颜色' : '主色',
-              color: this.face.ink || (this.face.template.id === 'pet-depth-clock' && this.face.template.petBackdrop === 'space' ? '#FFFFFF' : templateColors(this.face)[1]),
-              automatic: !this.face.ink,
-              canReset: !!this.face.ink,
-              sourceKey: this.face.id + ':ink',
-              appDark: this.appDark,
-              onPick: (c: string): void => {
-                this.face.ink = c;
-                this.publishFace();
-              }
-            })
-          }.layoutWeight(1)
+          if (this.editorSchema().supportsInk) {
+            Column() {
+              ColorSetting({
+                label: this.editorSchema().inkLabel,
+                color: this.face.ink || (!this.editorSchema().supportsPaper ? '#FFFFFF' : templateColors(this.face)[1]),
+                automatic: !this.face.ink,
+                canReset: !!this.face.ink,
+                sourceKey: this.face.id + ':ink',
+                appDark: this.appDark,
+                onPick: (c: string): void => {
+                  this.face.ink = c;
+                  this.publishFace();
+                }
+              })
+            }.layoutWeight(1)
+          }
         }.width('100%').padding({ left: 16, right: 16 })
       } else {
         Row({ space: 12 }) {
@@ -1765,10 +1757,10 @@ export struct CardCustomizer {
           Row({ space: 8 }) {
             if (this.currentPhoto()?.depthForeground) {
               Column() {
-                if (this.face.template?.id === 'mix-memory') {
+                if (this.editorSchema().photoModeKind === 'cutout2') {
                   SettingsSegmented({
                     labels: ['原图', '抠像'],
-                    selectedIndex: this.face.template.depth ? 1 : 0,
+                    selectedIndex: this.face.template?.depth ? 1 : 0,
                     appDark: this.appDark,
                     onSelect: (idx: number) => {
                       if (!this.face.template) return;
@@ -1823,7 +1815,7 @@ export struct CardCustomizer {
             SymbolGlyph($r('sys.symbol.minus')).fontSize(13).fontColor([AppDesign.muted(this.appDark)])
             Slider({
               value: this.face.template?.zoom ?? 1,
-              min: (this.face.template?.photoMode === 'photo' && this.face.template?.id !== 'mix-memory') ? 1 : 0.4,
+              min: this.editorSchema().minPhotoZoom,
               max: 3.6,
               step: 0.02
             })
@@ -1865,7 +1857,7 @@ export struct CardCustomizer {
                     })
                 }, (pos: string): string => pos + ':' + String(this.face.template?.clockAuto) + ':' + (this.face.template?.clockPosition ?? 'top'))
               }
-              if (this.face.template?.id !== 'mix-memory') {
+              if (this.editorSchema().supportsClockInkToggle) {
                 Button('白字', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
                   .height(32).fontSize(12).padding({ left: 12, right: 12 })
                   .fontColor(AppDesign.choiceText(this.appDark, this.clockInkIsWhite()))

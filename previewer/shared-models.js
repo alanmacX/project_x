@@ -6667,6 +6667,125 @@ function migrateTemplateCard(source, targetId, now = Date.now()) {
 exports.migrateTemplateCard = migrateTemplateCard;
 
 },
+"TemplateEditorSchema":function(require,module,exports){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.templateEditorSchema = exports.TemplateEditorSchema = void 0;
+const CardTemplate_1 = require("./CardTemplate");
+const TemplatePhotoComposition_1 = require("./TemplatePhotoComposition");
+const WeatherData_1 = require("./WeatherData");
+/**
+ * Single source of truth for template customizer controls.
+ * CardCustomizer renders controls strictly from this schema, and
+ * tests/template-invariants.test.cjs verifies that every exposed control
+ * actually affects the rendered scene (zero dead controls).
+ */
+class TemplateEditorSchema {
+    constructor() {
+        this.swatchUsesInk = false;
+        this.supportsPalette = true;
+        this.supportsPaper = true;
+        this.supportsInk = true;
+        this.supportsFilmTone = false;
+        this.supportsClockInkToggle = false;
+        /** 'none' | 'depth3' | 'cutout2' */
+        this.photoModeKind = 'none';
+        this.minPhotoZoom = 1;
+        this.paperLabel = '底色';
+        this.inkLabel = '主色';
+        this.contentTabLabel = '内容设置';
+    }
+}
+exports.TemplateEditorSchema = TemplateEditorSchema;
+const INK_SWATCH_TEMPLATES = [
+    'day-curtain',
+    'clock-flux',
+    'flip',
+    'lunar-seal',
+    'album-record',
+    'album-sleeve',
+    'course-week',
+    'mix-memory'
+];
+function templateEditorSchema(card) {
+    const s = new TemplateEditorSchema();
+    const t = card.template;
+    if (!t) {
+        s.supportsPalette = false;
+        s.contentTabLabel = '内容设置';
+        return s;
+    }
+    const id = t.id;
+    const k = card.capability?.k ?? '';
+    const isPhoto = (0, TemplatePhotoComposition_1.isDepthSubjectTemplate)(id);
+    const isSpaceClock = id === 'pet-depth-clock' && t.petBackdrop === 'space';
+    const isSubjectMode = t.photoMode === 'subject';
+    s.swatchUsesInk = INK_SWATCH_TEMPLATES.includes(id);
+    if (isPhoto) {
+        s.photoModeKind = id === 'mix-memory' ? 'cutout2' : 'depth3';
+        s.supportsFilmTone = !isSubjectMode;
+        s.supportsPalette = isSubjectMode || id === 'mix-memory';
+        s.supportsPaper = isSubjectMode || id === 'mix-memory';
+        s.supportsInk = false;
+        s.supportsClockInkToggle = id !== 'mix-memory';
+        s.minPhotoZoom = (t.photoMode === 'photo' && id !== 'mix-memory') ? 1 : 0.4;
+        s.paperLabel = id === 'mix-memory' ? '卡片底色' : '画报底色';
+    }
+    else if (isSpaceClock) {
+        s.supportsPalette = false;
+        s.supportsPaper = false;
+        s.supportsInk = true;
+        s.inkLabel = '时间颜色';
+    }
+    else {
+        s.supportsPalette = true;
+        s.supportsPaper = true;
+        s.supportsInk = true;
+    }
+    if (isPhoto) {
+        s.contentTabLabel = id === 'mix-memory' ? '照片与纪念' : ((0, TemplatePhotoComposition_1.isDepthClockTemplate)(id) ? '景深构图' : '景深构图');
+    }
+    else if (id === 'pet-depth-clock') {
+        s.contentTabLabel = '小贴与景深';
+    }
+    else if (id === 'pet-weather') {
+        s.contentTabLabel = '小贴与天气';
+    }
+    else if (id === 'clock-bezel') {
+        s.contentTabLabel = '表圈计时';
+    }
+    else if (id === 'anniversary-ritual') {
+        s.contentTabLabel = '习惯打卡';
+    }
+    else if (k === 'album') {
+        s.contentTabLabel = '专辑封面';
+    }
+    else if (k === WeatherData_1.WEATHER_KIND) {
+        s.contentTabLabel = '城市天气';
+    }
+    else if (k === 'timetable') {
+        s.contentTabLabel = '课表设置';
+    }
+    else if (k === 'agenda') {
+        s.contentTabLabel = '日程待办';
+    }
+    else if (k === 'worldclock') {
+        s.contentTabLabel = '世界城市';
+    }
+    else if (k === 'countdown' || k === 'anniversary') {
+        s.contentTabLabel = '日期与标题';
+    }
+    else if ((0, CardTemplate_1.isPetTemplate)(id)) {
+        s.contentTabLabel = '小贴形象';
+    }
+    else {
+        s.contentTabLabel = '内容设置';
+    }
+    return s;
+}
+exports.templateEditorSchema = templateEditorSchema;
+
+},
 "TemplateFactory":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -9831,4 +9950,4 @@ exports.creationDimension = creationDimension;
 function creationAspect(dimension) { return dimension === '2*4' ? 2 : 1; }
 exports.creationAspect = creationAspect;
 
-}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"fc747418e6771bb1c37c8e9217834ebac5dc118b89109f5ceaa04d01a17b06c4"};})(globalThis);
+}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"9c23c4d3d756cc1e73253ae0414c27117a6df6732f4749906753397c2158748f"};})(globalThis);
