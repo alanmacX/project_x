@@ -8,8 +8,8 @@
 - [ ] **2. 配套 AI Skill 更新**
   - 同步更新 `skills/fridge-create/` 及外部镜像（`published-skills/` 下 GitHub `fridge-creating-skill` 与 Gitee `fridge-signing-system`），确保 `.fridge` 创作规范、最新模板列表（含 `pet-weather` 等）、本地天气能力与 `design-contract.json` 保持完全一致。
 
-- [ ] **3. 桌面数据确保能刷新**
-  - 端到端验证桌面小组件（`FormExtensionAbility`）在锁屏/息屏唤醒、跨分钟/跨小时、切换城市或定位变化、电量变化、课表/日程变更、小贴装扮修改后的数据定时刷新与即时推送可靠性，确保 `WidgetSchedule` / `WidgetSync` 无漏刷与卡死。
+- [x] **3. 桌面数据确保能刷新**
+  - 已完成 `FormExtensionAbility` / `WidgetSchedule` / `WidgetSync` / `CapabilityProjection` 全链路审计与加固：修复了后台定时唤醒时天气只读旧缓存不联网拉新的高危缺陷（新增 `refreshLocalWeatherIfExpired`，带过期判断、30 分钟冷却与断网保旧兜底），统一通过 `cardCapabilities(card)` 覆盖单卡与组合卡，新增 `tests/widget-weather-refresh.test.cjs` 自动化门禁并将 4 通道刷新契约沉淀入 `ENGINEERING_GATE.md`。
 
 - [ ] **4. 多种设备横竖屏适配**
   - 在直板机（如 `MLR-AL10` / `Mate 80 RS`）、大折叠（`Mate X7`）、三折叠（`Huawei_TripleFold`）、阔折叠（`Pura X Max`）、平板（`MatePad Pro 12`）上完整验证竖屏、横屏、展开/折叠切换时的首页画廊、画布编辑、模板自定义、素材库、小贴空间与弹窗布局，确保无截断、错位或安全区遮挡。

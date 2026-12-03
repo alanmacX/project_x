@@ -135,3 +135,13 @@ export async function applyLocalWeather(context:Context, raw:WeatherConfig, inpu
     return next;
   }finally{busy=false;}
 }
+
+/** Background-safe refresh for FormExtensionAbility: fetches only when expired and preserves cached snapshot on failure. */
+export async function refreshLocalWeatherIfExpired(context:Context, now:number=Date.now()):Promise<LocalWeather> {
+  const current=await readLocalWeather(context);
+  if(current.config.source==='off')return current;
+  if(current.snapshot&&current.snapshot.expiresAt>now)return current;
+  if(current.snapshot&&now-current.snapshot.fetchedAt<30*60_000)return current;
+  try {return await applyLocalWeather(context,current.config,'');}
+  catch(_) {return current;}
+}

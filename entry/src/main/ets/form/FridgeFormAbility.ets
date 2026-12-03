@@ -89,7 +89,7 @@ export default class FridgeFormAbility extends FormExtensionAbility {
     const started=Date.now();
     const instance=await widgetInstance(this.context,formId);if(!instance||instance.removed||!instance.canvasId)return null; // Unknown/unbound restoration cannot clear cached desktop artwork.
     const scene=preloadedScene ?? await this.displayedScene(formId);
-    const live=await projectCapabilityData(scene.state,this.context);
+    const live=await projectCapabilityData(scene.state,this.context,true);
     if(onlyChanged&&hasUnavailableLiveData(live)){
       // A display-only poll must not replace a newer desktop reading with an old saved value.
       hilog.warn(0,'BatteryRefresh','form=%{public}s live data unavailable; retain displayed packet',formId);return scene;
@@ -112,7 +112,7 @@ export default class FridgeFormAbility extends FormExtensionAbility {
     const base=preloadedScene ? preloadedScene.normalState : await this.loadState(formId);
     const scene=preloadedScene ?? await this.displayedScene(formId, base);
     const prefs=await getLibraryPreferences(this.context),now=Date.now();
-    const weather=scene.state.cards.some(card=>!card.hidden&&card.capability?.k===WEATHER_KIND)
+    const weather=scene.state.cards.some(card=>!card.hidden&&cardCapabilities(card).some(cap=>cap.k===WEATHER_KIND))
       ?(await readLocalWeather(this.context)).snapshot:null;
     const weatherBoundary=nextWeatherBoundary(weather,now);
     await scheduleWidget(prefs,formId,Math.min(widgetBoundary(base,now),widgetBoundary(scene.state,now),weatherBoundary),now);

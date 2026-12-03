@@ -35,6 +35,14 @@
   - `ForEach` 回调禁止捕获可能陈旧的 item 闭包，必须通过实时索引函数（如 `liveCap(index, cap)`）读取最新状态；
   - 跨端 JS 桥接 `reply(id, value)` 必须对重复同序号调用保持幂等。
 
+### 6. 桌面小组件刷新架构规范（4 通道契约）
+- **通道分工**：
+  1. **卡片内置计时器（`TextTimer`）**：驱动时钟、翻页、进度条、课表节次、倒数日等纯时间跳动，零系统配额消耗。
+  2. **App 主动推送（`WidgetSync.pushWidgets`）**：画布编辑/装扮/手动改数据立即推桌面，**禁止阻塞在慢网络上**（`allowWeatherFetch = false`）。
+  3. **卡片亮屏脉冲（`refreshProvider`）**：亮屏可见时唤醒 `FridgeFormAbility` 现场刷新电量/系统日历。
+  4. **后台定时/定点唤醒（`updateDuration: 1` + `WidgetSchedule`）**：`FridgeFormAbility.pushForm` 传 `allowWeatherFetch = true`，仅当缓存过期且超过 30 分钟冷却时静默联网拉新；**断网或接口失败必须保留上次缓存，严禁白屏清空桌面**。
+- **能力遍历统一**：所有桌面投影与调度必须遍历 `cardCapabilities(card)`（同时覆盖单卡与组合卡 `template.sources`），禁止只查顶层 `card.capability`。
+
 ---
 
 ## 二、提交前必跑的交付门禁（Definition of Done）
