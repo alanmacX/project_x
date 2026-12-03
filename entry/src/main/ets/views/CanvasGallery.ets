@@ -6,7 +6,10 @@ import { widgetFrameMetrics } from '../model/WidgetFrameGeometry';
 import { widgetRectangles } from '../model/WidgetGeometry';
 import { GalleryThumbnail, rememberedGalleryPreview, rememberedGalleryRects, cachedGalleryPreview, saveGalleryPreview, removeGalleryPreview } from '../model/GalleryPreviewCache';
 import { HdsNavigation, HdsNavigationTitleMode, IconStyleMode, TextStyleMode } from '@kit.UIDesignKit';
-import { curves, SymbolGlyphModifier } from '@kit.ArkUI';
+import { AddFormMenuItem, curves, SymbolGlyphModifier } from '@kit.ArkUI';
+import { formBindingData, formInfo } from '@kit.FormKit';
+import { common, Want } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { navigationChrome } from '../model/NavigationChrome';
 import { CREATION_DIMENSIONS } from '../model/CanvasSize';
 import { image } from '@kit.ImageKit';
@@ -55,6 +58,7 @@ export struct CanvasGallery {
   onRename: (id: string, name: string) => void = () => {};
   onDuplicate: (id: string) => void = () => {};
   onShare: (id: string) => void = () => {};
+  onPinForm: (canvasId: string, dimension: string, formId: string) => void = () => {};
   onDelete: (id: string) => void = () => {};
   onImport: () => void = () => {};
   onOpenMaterialLibrary: () => void = () => {};
@@ -431,13 +435,45 @@ export struct CanvasGallery {
   private contentWidth(): number { return Math.min(1120, this.viewportWidth - (this.viewportWidth >= 720 ? 48 : 32)); }
   private tileWidth(item:GalleryItem):number {return galleryPreviewSize(item.dimension,item.aspect,this.contentWidth(),this.widgetRects)[0];}
   private previewHeight(item: GalleryItem, wide: boolean): number { return galleryPreviewSize(item.dimension,item.aspect,this.contentWidth(),this.widgetRects)[1]; }
-  private menu(item: GalleryItem): MenuElement[] {
-    return [
-      { value: '重命名', action: () => { this.renameId = item.id; this.renameName = item.name; } },
-      { value: '复制画布', action: () => this.onDuplicate(item.id) },
-      { value: '分享画布', action: () => this.onShare(item.id) },
-      { value: '删除画布', enabled: this.entries.length > 1, action: () => this.onDelete(item.id) }
-    ];
+  private formWant(item: GalleryItem): Want {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    const bundleName = ctx?.abilityInfo?.bundleName ?? 'com.fridgewidget.app';
+    const dim = item.dimension === '2*2'
+      ? formInfo.FormDimension.Dimension_2_2
+      : item.dimension === '2*4'
+        ? formInfo.FormDimension.Dimension_2_4
+        : formInfo.FormDimension.Dimension_4_4;
+    return {
+      bundleName: bundleName,
+      abilityName: 'FridgeFormAbility',
+      parameters: {
+        'ohos.extra.param.key.form_dimension': dim,
+        'ohos.extra.param.key.form_name': 'FridgeForm',
+        'ohos.extra.param.key.module_name': 'entry',
+        'canvasId': item.id
+      }
+    };
+  }
+  @Builder
+  private tileMenu(item: GalleryItem) {
+    Menu() {
+      AddFormMenuItem(this.formWant(item), 'canvasPreview_' + item.id, {
+        formBindingData: formBindingData.createFormBindingData({}),
+        style: { options: { content: '添加到桌面' } },
+        callback: (err: BusinessError, formId: string) => {
+          if (err && err.code !== 0) {
+            const msg = err.code === 16501017 ? '桌面空间不足，请清理桌面后重试' : '添加失败，请在桌面双指捏合添加';
+            this.getUIContext().getPromptAction().showToast({ message: msg });
+            return;
+          }
+          if (formId) this.onPinForm(item.id, item.dimension, formId);
+        }
+      })
+      MenuItem({ content: '重命名' }).onClick(() => { this.renameId = item.id; this.renameName = item.name; })
+      MenuItem({ content: '复制画布' }).onClick(() => this.onDuplicate(item.id))
+      MenuItem({ content: '分享画布' }).onClick(() => this.onShare(item.id))
+      MenuItem({ content: '删除画布' }).enabled(this.entries.length > 1).onClick(() => this.onDelete(item.id))
+    }
   }
   private saveName(item: GalleryItem): void {
     if (!this.renameName.trim() || this.busy) return;
@@ -481,6 +517,7 @@ export struct CanvasGallery {
         }.width('100%').height(this.previewHeight(item, wide)).backgroundColor(Color.Transparent).clip(true)
           .opacity(this.heroId===item.id ? .001 : 1)
       }.id('canvasPreview_'+item.id).width('100%').height(this.previewHeight(item, wide)).padding(0).borderRadius(widgetFrameMetrics(this.tileWidth(item),this.previewHeight(item,wide)).radius).clip(true).border({width:this.appDark?0.5:1,color:this.appDark?'#24FFFFFF':AppDesign.border(false)}).shadow({radius:18,color:this.appDark?'#36000000':'#12000000',offsetY:6}).backgroundColor(AppDesign.surface(this.appDark))
+        .bindContextMenu(this.tileMenu(item), ResponseType.LongPress)
         .accessibilityText('打开画布 ' + item.name).onClick(() => { if(!this.busy){this.controller.anchor(item.id,false);this.onOpen(item.id);} })
         .onVisibleAreaChange([0], (visible: boolean) => { if (visible) { this.visibleIds.add(item.id); const cachedDoc = this.documents.get(item.id); if (cachedDoc && item.preview && item.previewSource === this.previewSource(cachedDoc)) return; this.prepareReturn(item.id).then(()=>this.requestPreview(item.id)).catch(()=>{}); } else this.visibleIds.delete(item.id); })
       if (this.renameId === item.id) {
@@ -504,7 +541,7 @@ export struct CanvasGallery {
           Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
             SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(20).fontColor([AppDesign.muted(this.appDark)]).hitTestBehavior(HitTestMode.None)
           }.id('shareCanvas_' + item.id).width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.busy).accessibilityText(item.name + '的更多操作')
-            .bindMenu(this.menu(item))
+            .bindMenu(this.tileMenu(item))
         }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 2, right: 2, top: 4 })
       }
     }.width(this.tileWidth(item)).alignItems(HorizontalAlign.Start)

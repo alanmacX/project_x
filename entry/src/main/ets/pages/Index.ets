@@ -1,6 +1,7 @@
 import { loadPetArtwork, projectCurrentPet } from '../model/PetAppearanceHost';
 import { PetAppearanceArtwork, projectPetCard, followsPetSpace } from '../model/PetAppearanceProjection';
 import { WidgetFrameMetrics, widgetFrameMetrics } from '../model/WidgetFrameGeometry';
+import { selectWidgetCanvas } from '../model/WidgetRegistry';
 import { SecondaryMenu } from '../views/SecondaryMenu';
 import { SpaceCollection, collectableCard } from '../model/SpaceCollection';
 import { SpaceObjectSheet } from '../views/SpaceObjectSheet';
@@ -848,13 +849,27 @@ struct Index {
     Scroll() {WeatherSettings({appDark:this.appDark,onChanged:()=>this.weatherChanged()})}
       .width('100%').padding({left:20,right:20,top:18,bottom:24}).align(Alignment.Top)
   }
+  private async bindPinnedForm(canvasId: string, dimension: string, formId: string): Promise<void> {
+    const context = this.context as common.UIAbilityContext | null;
+    if (!context || !formId || !canvasId) return;
+    const dim = dimension === '2*2' || dimension === '2x2' ? '2*2' : (dimension === '2*4' || dimension === '2x4' ? '2*4' : '4*4');
+    try {
+      await selectWidgetCanvas(context, formId, canvasId, dim);
+      await this.store.refreshWidgets();
+      const title = this.canvasTitle(canvasId) || '画布';
+      if (this.alive) this.getUIContext().getPromptAction().showToast({ message: '已将「' + title + '」添加到桌面' });
+    } catch (e) {
+      if (this.alive) this.templateError('桌面绑定未完成', e as Error);
+    }
+  }
   private async pinCanvasToDesktop(): Promise<void> {
     const context = this.context as common.UIAbilityContext | null;
     if (!context) return;
-    const dimStr: string = this.store.state.canvasDimension || (this.store.state.canvasAspect >= 1.5 ? '2x4' : '4x4');
-    const dimension: number = dimStr === '2x2'
+    const rawDim: string = this.store.state.canvasDimension || (this.store.state.canvasAspect >= 1.5 ? '2*4' : '4*4');
+    const dimStr: string = rawDim === '2*2' || rawDim === '2x2' ? '2*2' : (rawDim === '2*4' || rawDim === '2x4' ? '2*4' : '4*4');
+    const dimension: number = dimStr === '2*2'
       ? formInfo.FormDimension.Dimension_2_2
-      : dimStr === '2x4'
+      : dimStr === '2*4'
         ? formInfo.FormDimension.Dimension_2_4
         : formInfo.FormDimension.Dimension_4_4;
     try {
@@ -2683,6 +2698,7 @@ struct Index {
             onOpen: (id: string) => this.openGalleryCanvas(id), onCreate: (name: string, dimension: string) => this.createGalleryCanvas(name, dimension),
             onRename: (id: string, name: string) => this.renameGalleryCanvas(id, name),
             onDuplicate: (id: string) => this.duplicateGalleryCanvas(id), onShare: (id: string) => this.shareCanvasById(id),
+            onPinForm: (canvasId: string, dimension: string, formId: string) => { this.bindPinnedForm(canvasId, dimension, formId); },
             onDelete: (id: string) => this.deleteCanvas(id), onImport: () => this.pickTemplate(),
             onRecovery: () => this.openRecoveryCenter(0),
             onExportBackup: () => this.exportFullPrivateBackup(), onImportBackup: () => this.importFullPrivateBackup(),
