@@ -16,10 +16,14 @@ import { clockOffset, clockCity, lunarReading } from './TimeCapabilities';
 export function compositionScene(card: FridgeCard, tick: number): TemplateScene | undefined {
     const composition=compositionDefinition(card.template?.id??'');
     if(composition){
-      const layout=compositionLayout(composition,card.w/card.h),out=new TemplateScene(),caps=cardCapabilities(card),colors=compositionColors(composition.id,card.template?.palette??'');
+      const layout=compositionLayout(composition,card.w/card.h),out=new TemplateScene(),caps=cardCapabilities(card),colors=compositionColors(composition.id,card.template?.palette??'').slice();
+      const hasPaper=/^#[0-9A-Fa-f]{6}$/.test(card.paper),hasInk=/^#[0-9A-Fa-f]{6}$/.test(card.ink);
+      if(hasPaper)colors[0]=card.paper;
+      if(hasInk)colors[1]=card.ink;
+      else if(hasPaper){const cBg=accentInk(colors[0]),cInk=accentInk(colors[1]);if(cBg===cInk)colors[1]=cBg;}
       out.width=layout.width;out.height=layout.height;out.background=colors[0];out.ink=colors[1];out.accent=colors[2];
       layout.slots.forEach((slot,index)=>{
-        const item=new FridgeCard();item.template=copyCardTemplate(card.template,false);item.template!.id=slot.id;item.template!.sources=undefined;item.capability=caps[index]??{k:slot.kind};item.elements=card.elements;item.w=slot.w;item.h=slot.h;
+        const item=new FridgeCard();item.template=copyCardTemplate(card.template,false);item.template!.id=slot.id;item.template!.sources=undefined;item.capability=caps[index]??{k:slot.kind};item.elements=card.elements;item.paper=card.paper;item.ink=card.ink;item.w=slot.w;item.h=slot.h;
         const scene=compositionScene(item,tick);if(!scene)return;const scale=slot.w/scene.width;
         for(const mark of scene.marks){const m=copyTemplateMark(mark);m.x=slot.x+m.x*scale;m.y=slot.y+m.y*scale;
           if(m.kind==='line'){m.w=slot.x+m.w*scale;m.h=slot.y+m.h*scale;}
@@ -32,7 +36,11 @@ export function compositionScene(card: FridgeCard, tick: number): TemplateScene 
     const id = card.template?.id ?? '', slot = compositionSlot(id), face = compositionOwner(id);
     if (!slot || !face)
         return undefined;
-    const s = new TemplateScene(), colors = compositionColors(face.id, card.template?.palette ?? '');
+    const s = new TemplateScene(), colors = compositionColors(face.id, card.template?.palette ?? '').slice();
+    const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper), hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
+    if (hasPaper) colors[0] = card.paper;
+    if (hasInk) colors[1] = card.ink;
+    else if (hasPaper) { const cBg = accentInk(colors[0]), cInk = accentInk(colors[1]); if (cBg === cInk) colors[1] = cBg; }
     s.background = colors[0];
     s.ink = colors[1];
     s.accent = colors[2];
@@ -52,17 +60,16 @@ export function compositionScene(card: FridgeCard, tick: number): TemplateScene 
         text(hh + ':' + mm, 18, wide ? 43 : 56, wide ? 66 : 81, wide ? 152 : 264, 'left', 'digits');
     }
     else if (id === 'face-desk-calendar') {
-        text(now.getFullYear() + ' / ' + ('0' + (now.getMonth() + 1)).slice(-2), 0, 0, H > 200 ? 30 : 17, 300);
         if (H > 200) {
-            ['日', '一', '二', '三', '四', '五', '六'].forEach((v, i) => { text(v, i * 43, 57, 20, 40, 'center'); });
+            ['日', '一', '二', '三', '四', '五', '六'].forEach((v, i) => { text(v, i * 43, 14, 20, 40, 'center'); });
             calendarCells(now).forEach((day, i) => { if (!day)
-                return; const x = i % 7 * 43, y = 101 + Math.floor(i / 7) * 41; if (day === now.getDate())
+                return; const x = i % 7 * 43, y = 60 + Math.floor(i / 7) * 44; if (day === now.getDate())
                 rect(x + 2, y - 2, 36, 36, s.accent, 18); const m = text(String(day), x, y, 24, 40, 'center'); if (day === now.getDate())
                 m.color = accentInk(s.accent); });
         }
         else {
             ['日', '一', '二', '三', '四', '五', '六'].forEach((v, i) => { const x = i * 43, d = new Date(now); d.setDate(now.getDate() - now.getDay() + i); if (i === now.getDay())
-                rect(x + 1, 35, 37, H - 36, s.accent, 18); const a = text(v, x, 44, 14, 39, 'center'), b = text(String(d.getDate()), x, 77, 25, 39, 'center', 'digits'); if (i === now.getDay()) {
+                rect(x + 1, 14, 37, H - 20, s.accent, 18); const a = text(v, x, 24, 14, 39, 'center'), b = text(String(d.getDate()), x, 58, 25, 39, 'center', 'digits'); if (i === now.getDay()) {
                 a.color = accentInk(s.accent);
                 b.color = accentInk(s.accent);
             } });
@@ -213,7 +220,7 @@ export function compositionScene(card: FridgeCard, tick: number): TemplateScene 
             const n = text(lbl, cx + Math.sin(a) * nr - 14, cy - Math.cos(a) * nr - 7, wide ? 12.5 : 11.5, 28, 'center');
             n.weight = 600;
         });
-        const lightSurface = card.template?.palette === 'cream';
+        const lightSurface = accentInk(s.background) !== '#FFFFFF';
         drawAppleWatchHands(s, cx, cy, hour, min, lightSurface ? '#2E343B' : '#DCDFE6', lightSurface ? '#FAF6EE' : '#FFFFFF', s.accent, hs);
         if (!wide) {
             const wk = text(date + ' · ' + week, 144, 34, 12.5, 136); wk.weight = 600; wk.color = s.accent;

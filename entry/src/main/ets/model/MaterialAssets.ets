@@ -100,6 +100,14 @@ export class MaterialAssets {
     return changed;
   }
   async categorizeAlbum(item:MaterialAsset):Promise<void>{if(item.category!=='专辑')item.photoSource=true;item.category='专辑';await this.flushAsync();}
+  async updateAlbumMeta(id:string,title:string,artist:string):Promise<void>{
+    const item=this.items.find((a:MaterialAsset):boolean=>a.id===id);
+    if(!item)return;
+    item.albumTitle=title.trim().slice(0,160);
+    item.albumArtist=artist.trim().slice(0,160);
+    if(item.albumTitle)item.name=item.albumTitle;
+    await this.flushAsync();
+  }
   async prepareAlbum(item:MaterialAsset):Promise<void>{
     if(!item.albumCover||!item.albumBackground){
       const cap=JSON.parse(await taskpool.execute(new taskpool.Task(prepareMaterialAlbum,item.original,this.context!.filesDir)) as string) as CapBlock;

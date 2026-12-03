@@ -562,7 +562,6 @@ export class PetPoseEngine {
       if (this.taps.length >= 6) this.taps.shift();
       this.taps.push(new Tap<PetStageTarget>(target, this.time));
     }
-    if (target === 'vinyl' && this.time - this.vinylAt >= 5.6) this.startVinyl();
   }
 
   private startVinyl(): void {

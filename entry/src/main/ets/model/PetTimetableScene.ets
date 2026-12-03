@@ -82,7 +82,24 @@ export function petLessonPosition(cap: CapBlock, tick: number, wide: boolean): P
 }
 
 export function petTimetableScene(card: FridgeCard, tick: number, wide: boolean): TemplateScene {
-  const scene = new TemplateScene(), c = courseColors(card.template?.palette ?? '');
+  const scene = new TemplateScene(), base = courseColors(card.template?.palette ?? '');
+  const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
+  const hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
+  const bg = hasPaper ? card.paper : base.background;
+  const bgLight = parseInt(bg.slice(1, 3), 16) * 0.2126 + parseInt(bg.slice(3, 5), 16) * 0.7152 + parseInt(bg.slice(5, 7), 16) * 0.0722 > 155;
+  const baseInkLight = parseInt(base.ink.slice(1, 3), 16) * 0.2126 + parseInt(base.ink.slice(3, 5), 16) * 0.7152 + parseInt(base.ink.slice(5, 7), 16) * 0.0722 > 155;
+  const ink = hasInk ? card.ink : (hasPaper && bgLight === baseInkLight ? (bgLight ? '#26312A' : '#F6F0DF') : base.ink);
+  const adaptInk = hasInk || (hasPaper && bgLight === baseInkLight);
+  const c: CourseColors = {
+    background: bg,
+    ink,
+    accent: base.accent,
+    soft: adaptInk ? ink + 'AA' : base.soft,
+    rule: adaptInk ? ink + '26' : base.rule,
+    future: base.future,
+    elapsed: base.elapsed,
+    fill: base.fill
+  };
   scene.height = wide ? 150 : 300; scene.background = c.background; scene.ink = c.ink; scene.accent = c.accent;
   const cap: CapBlock = card.capability ?? { k: 'timetable' };
   const p = petLessonPosition(cap, tick, wide);

@@ -252,6 +252,6 @@ export struct CapabilitySettings {
         }
       }
       if(this.message || this.cap.refreshState==='failed') {Text(this.message||this.cap.desc||'更新失败，显示上次数据').fontSize(12).fontColor(AppDesign.muted(this.appDark)).width('100%')}
-    }.width('100%').bindSheet($$this.timetableImportOpen,this.timetableImportSheet,{height:'92%',preferType:this.viewportWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(960,this.viewportWidth-24),showClose:false,dragBar:false,keyboardAvoidMode:SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,backgroundColor:AppDesign.surface(this.appDark),onDisappear:()=>this.timetableImportOpen=false})
+    }.width('100%').bindSheet($$this.timetableImportOpen,this.timetableImportSheet,{height:'100%',preferType:this.viewportWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:this.viewportWidth>=600?Math.min(1200,this.viewportWidth-32):'100%',showClose:false,dragBar:false,keyboardAvoidMode:SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,backgroundColor:AppDesign.surface(this.appDark),onDisappear:()=>this.timetableImportOpen=false})
   }
 }

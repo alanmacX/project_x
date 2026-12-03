@@ -24,6 +24,8 @@ export struct SchoolImportDialog {
   @State request:SchoolRequest|undefined=undefined;
   @State input:string='';
   @State ready:boolean=false;
+  @State replying:boolean=false;
+  @State editingUrl:boolean=false;
   private searchController:TextInputController=new TextInputController();
   private web:webview.WebviewController=new webview.WebviewController();
   private alive:boolean=true;
@@ -48,15 +50,15 @@ export struct SchoolImportDialog {
   aboutToDisappear():void {this.alive=false;this.stop();if(this.searchTimer>=0)clearTimeout(this.searchTimer);}
   private filter():void {const q=this.query.trim().toLowerCase();this.visible=this.schools.filter((s)=>!q||s.name.toLowerCase().includes(q)||s.id.toLowerCase().includes(q)).slice(0,this.limit);}
   private search(v:string):void {this.query=v;this.limit=40;if(this.searchTimer>=0)clearTimeout(this.searchTimer);this.searchTimer=setTimeout(()=>{if(this.alive)this.filter();},120);}
-  private resetSchool():void {this.stop();this.page='';this.selected=undefined;this.adapters=[];this.schoolName='';this.frames=[];this.error='';this.message='';}
+  private resetSchool():void {this.stop();this.page='';this.editingUrl=false;this.selected=undefined;this.adapters=[];this.schoolName='';this.frames=[];this.error='';this.message='';}
   private choose(s:ImportSchool|undefined):void {if(!s)return;this.searchController.stopEditing();this.schoolName=s.name;this.adapters=s.adapters;if(s.adapters.length===1)this.select(s.adapters[0]);}
   private select(a:SchoolAdapter):void {this.selected=a;this.url=a.url;this.error='';if(a.url)this.open();}
   private open():void {
-    try{const url=schoolUrl(this.url);this.stop();this.error='';this.failedUrl='';this.ready=false;if(this.page){this.web.loadUrl(url);}else{this.page=url;}this.url=url;}
+    try{const url=schoolUrl(this.url);this.stop();this.error='';this.failedUrl='';this.ready=false;this.editingUrl=false;if(this.page){this.web.loadUrl(url);}else{this.page=url;}this.url=url;}
     catch(e){this.error=(e as Error).message;}
   }
   private stop():void {
-    if(this.timer>=0)clearTimeout(this.timer);this.timer=-1;this.busy=false;this.request=undefined;this.token='';
+    if(this.timer>=0)clearTimeout(this.timer);this.timer=-1;this.busy=false;this.replying=false;this.request=undefined;this.token='';
     if(this.page)try{this.web.runJavaScript('if(window.__fridgeSchool)window.__fridgeSchool.cancel();').catch(()=>{});}catch(_){}
   }
   private back():void {if(this.busy)return;try{if(this.web.accessBackward())this.web.backward();}catch(_) {}}
@@ -90,19 +92,27 @@ export struct SchoolImportDialog {
     }catch(e){if(this.alive&&this.token===token){this.stop();this.error=(e as Error).message;}}
   }
   private async reply(value:string|number|boolean):Promise<void> {
-    if(!this.request)return;const token=this.token,id=this.request.id;
-    try {const result=webString(await this.web.runJavaScript('window.__fridgeSchool.reply('+id+','+JSON.stringify(value)+')'));
-      if(!this.alive||this.token!==token)return;if(result){this.error=result;return;}this.request=undefined;this.error='';this.poll(token);
-    }catch(_){if(this.alive){this.stop();this.error='选择已失效，请重新读取';}}
+    if(!this.request||this.replying)return;const token=this.token,id=this.request.id;this.replying=true;
+    try {const result=webString(await this.web.runJavaScript('window.__fridgeSchool?window.__fridgeSchool.reply('+id+','+JSON.stringify(value)+'):"请求已失效"'));
+      if(!this.alive||this.token!==token)return;
+      if(result==='请求已失效'){this.request=undefined;this.error='';this.poll(token);return;}
+      if(result){this.error=result;return;}
+      this.request=undefined;this.error='';this.poll(token);
+    }catch(_){if(this.alive&&this.token===token){this.stop();this.error='选择已失效，请重新读取';}}
+    finally{this.replying=false;}
+  }
+  private urlHost():string {
+    const m=this.url.match(/^https?:\/\/([^/?#]+)/i);
+    return m?m[1]:this.url;
   }
   build() {
-    Column({space:12}) {
-      Row({space:10}) {
-        SettingsAction({label:'关闭',onPress:()=>{this.searchController.stopEditing();this.stop();this.onClose();},appDark:this.appDark,isEnabled:true})
-        Text(this.schoolName||'导入课程').fontSize(18).fontWeight(FontWeight.Medium).fontColor(AppDesign.text(this.appDark)).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).layoutWeight(1)
-        if(this.page||this.selected||this.adapters.length>1){SettingsAction({label:'换学校',onPress:()=>this.resetSchool(),appDark:this.appDark,isEnabled:!this.busy})}
-      }.width('100%')
+    Column({space:this.page?0:12}) {
       if(!this.page) {
+        Row({space:10}) {
+          SettingsAction({label:'关闭',onPress:()=>{this.searchController.stopEditing();this.stop();this.onClose();},appDark:this.appDark,isEnabled:true})
+          Text(this.schoolName||'导入课程').fontSize(18).fontWeight(FontWeight.Medium).fontColor(AppDesign.text(this.appDark)).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).layoutWeight(1)
+          if(this.selected||this.adapters.length>1){SettingsAction({label:'换学校',onPress:()=>this.resetSchool(),appDark:this.appDark,isEnabled:!this.busy})}
+        }.width('100%')
         if(!this.selected) {
           TextInput({text:this.query,placeholder:'搜索学校全名或简称',controller:this.searchController}).id('schoolSearch').height(44).borderRadius(12).backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).placeholderColor(AppDesign.muted(this.appDark)).onChange((v:string)=>this.search(v))
           List({space:8}) {
@@ -129,11 +139,28 @@ export struct SchoolImportDialog {
             SettingsAction({label:'打开教务',onPress:()=>this.open(),appDark:this.appDark,isEnabled:true})
           }.width('100%')}.width('100%').layoutWeight(1)
         }
+        if(this.error){Text(this.error).fontSize(12).fontColor('#B34735').width('100%').maxLines(3)}
       }else{
-        Row({space:8}) {SettingsAction({label:'返回',onPress:()=>this.back(),appDark:this.appDark,isEnabled:!this.busy});TextInput({text:this.url,placeholder:'教务网址'}).height(44).borderRadius(12).layoutWeight(1).backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).placeholderColor(AppDesign.muted(this.appDark)).enabled(!this.busy).onChange((v:string)=>this.url=v);SettingsAction({label:'打开',onPress:()=>this.open(),appDark:this.appDark,isEnabled:!this.busy})}.width('100%')
-        if(this.frames.length){SettingsAction({label:this.showFrames?'收起子页面':'打开课表子页面',onPress:()=>this.showFrames=!this.showFrames,appDark:this.appDark,isEnabled:!this.busy})}
-        if(this.showFrames){Scroll(){Column({space:8}){ForEach(this.frames,(url:string)=>{SettingsAction({label:url,onPress:()=>this.frame(url),appDark:this.appDark,fillWidth:true})},(url:string)=>url)}.width('100%')}.height(120).width('100%')}
-        if(this.message){Text(this.display(this.message)).fontSize(12).maxLines(2).fontColor(AppDesign.muted(this.appDark)).width('100%')}
+        /* Compact single-row browser bar for maximum WebView viewport */
+        Row({space:6}) {
+          Button({type:ButtonType.Circle, buttonStyle:ButtonStyleMode.NORMAL}){
+            SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(16).fontColor([AppDesign.text(this.appDark)])
+          }.width(36).height(36).backgroundColor(AppDesign.control(this.appDark)).enabled(!this.busy).onClick(()=>this.back())
+          if(this.editingUrl){
+            TextInput({text:this.url,placeholder:'教务网址 https://…'}).height(36).fontSize(13).borderRadius(18).layoutWeight(1).backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).placeholderColor(AppDesign.muted(this.appDark)).enabled(!this.busy).onChange((v:string)=>this.url=v).onSubmit(()=>this.open())
+            Button('前往',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL}).height(36).fontSize(12).padding({left:12,right:12}).backgroundColor(AppDesign.selected(this.appDark)).fontColor(AppDesign.onSelected(this.appDark)).enabled(!this.busy).onClick(()=>this.open())
+          }else{
+            Row({space:6}){
+              Text(this.schoolName||'教务系统').fontSize(13).fontWeight(FontWeight.Medium).fontColor(AppDesign.text(this.appDark)).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis})
+              Text(this.urlHost()).fontSize(11).fontColor(AppDesign.muted(this.appDark)).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).layoutWeight(1)
+            }.height(36).padding({left:12,right:12}).borderRadius(18).backgroundColor(AppDesign.control(this.appDark)).layoutWeight(1).onClick(()=>{if(!this.busy)this.editingUrl=true;})
+            Button('换校',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL}).height(34).fontSize(12).padding({left:10,right:10}).backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).enabled(!this.busy).onClick(()=>this.resetSchool())
+          }
+          Button({type:ButtonType.Circle, buttonStyle:ButtonStyleMode.NORMAL}){
+            SymbolGlyph($r('sys.symbol.xmark')).fontSize(15).fontColor([AppDesign.text(this.appDark)])
+          }.width(36).height(36).backgroundColor(AppDesign.control(this.appDark)).onClick(()=>{this.searchController.stopEditing();this.stop();this.onClose();})
+        }.width('100%').padding({left:10,right:10,top:8,bottom:6})
+        if(this.showFrames&&this.frames.length){Scroll(){Column({space:6}){ForEach(this.frames,(url:string)=>{SettingsAction({label:url,onPress:()=>this.frame(url),appDark:this.appDark,fillWidth:true})},(url:string)=>url)}.width('100%').padding({left:10,right:10,bottom:6})}.constraintSize({maxHeight:112}).width('100%')}
         if(this.progress<100){Progress({value:this.progress,total:100,type:ProgressType.Linear}).width('100%').height(2)}
         Stack({alignContent:Alignment.Center}) {
           Web({src:this.page,controller:this.web,incognitoMode:true}).javaScriptAccess(true).domStorageAccess(true).zoomAccess(true).fileAccess(false)
@@ -150,14 +177,20 @@ export struct SchoolImportDialog {
               Scroll(){Text(this.display(this.request.content)).fontSize(13).fontColor(AppDesign.muted(this.appDark)).width('100%')}.constraintSize({maxHeight:140}).width('100%').scrollBar(BarState.Off)
               if(this.request.kind==='prompt'){TextInput({text:this.input}).onChange((v:string)=>this.input=v).borderRadius(12).backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).placeholderColor(AppDesign.muted(this.appDark))}
               if(this.request.kind==='select'){
-                Scroll(){Column({space:8}){ForEach(this.request.items,(v:string,i:number)=>{SettingsAction({label:v,onPress:()=>this.reply(i),appDark:this.appDark,isEnabled:true})},(v:string,i:number)=>String(this.request?.id)+':'+i+':'+v)}.width('100%')}.constraintSize({maxHeight:200}).width('100%')
-              }else{Row({space:10}){SettingsAction({label:'取消',onPress:()=>this.stop(),appDark:this.appDark,isEnabled:true});SettingsAction({label:this.request.kind==='prompt'?'确定':(this.request.value||'继续'),onPress:()=>this.reply(this.request?.kind==='prompt'?this.input:true),appDark:this.appDark,isEnabled:true})}}
+                Scroll(){Column({space:8}){ForEach(this.request.items,(v:string,i:number)=>{SettingsAction({label:v,onPress:()=>this.reply(i),appDark:this.appDark,isEnabled:!this.replying})},(v:string,i:number)=>String(this.request?.id)+':'+i+':'+v)}.width('100%')}.constraintSize({maxHeight:200}).width('100%')
+              }else{Row({space:10}){SettingsAction({label:'取消',onPress:()=>this.stop(),appDark:this.appDark,isEnabled:!this.replying});SettingsAction({label:this.request.kind==='prompt'?'确定':(this.request.value||'继续'),onPress:()=>this.reply(this.request?.kind==='prompt'?this.input:true),appDark:this.appDark,isEnabled:!this.replying})}}
             }.padding(20).width('90%').constraintSize({maxWidth:480}).borderRadius(20).backgroundColor(AppDesign.surface(this.appDark))
           }
-        }.width('100%').layoutWeight(1).borderRadius(16).clip(true)
-        Row({space:10}){if(this.busy){SettingsAction({label:'取消读取',onPress:()=>this.stop(),appDark:this.appDark,isEnabled:true});}Button(this.busy?'正在读取':'导入课程',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL}).height(44).layoutWeight(1).fontSize(15).backgroundColor(AppDesign.selected(this.appDark)).fontColor(AppDesign.onSelected(this.appDark)).enabled(!this.busy&&this.ready).onClick(()=>this.run())}.width('100%')
+        }.width('100%').layoutWeight(1).clip(true)
+        if(this.error||this.message){
+          Text(this.error||this.display(this.message)).fontSize(12).fontColor(this.error?'#B34735':AppDesign.muted(this.appDark)).maxLines(2).width('100%').padding({left:12,right:12,top:4})
+        }
+        Row({space:8}){
+          if(this.frames.length){Button(this.showFrames?'收起子页':'子页面',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL}).height(40).fontSize(13).padding({left:12,right:12}).backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).enabled(!this.busy).onClick(()=>this.showFrames=!this.showFrames)}
+          if(this.busy){Button('取消',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL}).height(40).fontSize(13).padding({left:14,right:14}).backgroundColor(AppDesign.control(this.appDark)).fontColor(AppDesign.text(this.appDark)).onClick(()=>this.stop())}
+          Button(this.busy?'正在读取…':'导入课程',{type:ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL}).height(40).layoutWeight(1).fontSize(15).backgroundColor(AppDesign.selected(this.appDark)).fontColor(AppDesign.onSelected(this.appDark)).enabled(!this.busy&&this.ready).onClick(()=>this.run())
+        }.width('100%').padding({left:12,right:12,top:6,bottom:8})
       }
-      if(this.error){Text(this.error).fontSize(12).fontColor('#B34735').width('100%').maxLines(3)}
-    }.padding(16).width('100%').height('100%').clip(true).backgroundColor(AppDesign.surface(this.appDark))
+    }.padding(this.page?0:16).width('100%').height('100%').clip(true).backgroundColor(AppDesign.surface(this.appDark))
   }
 }

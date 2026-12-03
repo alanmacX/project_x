@@ -42,6 +42,8 @@ export function paintTemplate(ctx: CanvasRenderingContext2D, scene: TemplateScen
         ctx.fillRect(0, 0, width, height);
     }
     const scale = Math.min(width / scene.width, height / scene.height);
+    const padX = Math.max(0, (width / scale - scene.width) / 2) + 2;
+    const padY = Math.max(0, (height / scale - scene.height) / 2) + 2;
     ctx.translate((width - scene.width * scale) / 2, (height - scene.height * scale) / 2);
     ctx.scale(scale, scale);
     for (const m of scene.marks) {
@@ -60,8 +62,8 @@ export function paintTemplate(ctx: CanvasRenderingContext2D, scene: TemplateScen
             ctx.translate(-m.x - m.w / 2, -m.y - m.h / 2);
         }
         if (m.shadowBlur > 0) {
-            ctx.shadowBlur = m.shadowBlur;
-            ctx.shadowOffsetY = m.shadowY;
+            ctx.shadowBlur = m.shadowBlur * scale;
+            ctx.shadowOffsetY = m.shadowY * scale;
             ctx.shadowColor = cssColor(m.shadowColor || '#00000055');
         }
         ctx.fillStyle = cssColor(m.color);
@@ -90,7 +92,16 @@ export function paintTemplate(ctx: CanvasRenderingContext2D, scene: TemplateScen
         if (m.kind === 'rect') {
             if (m.r <= 0) {
                 if (m.stroke > 0) ctx.strokeRect(m.x, m.y, m.w, m.h);
-                else ctx.fillRect(m.x, m.y, m.w, m.h);
+                else {
+                    let rx = m.x, ry = m.y, rw = m.w, rh = m.h;
+                    if (!m.angle) {
+                        if (m.x <= 0.5) { rx -= padX; rw += padX; }
+                        if (m.x + m.w >= scene.width - 0.5) { rw += padX; }
+                        if (m.y <= 0.5) { ry -= padY; rh += padY; }
+                        if (m.y + m.h >= scene.height - 0.5) { rh += padY; }
+                    }
+                    ctx.fillRect(rx, ry, rw, rh);
+                }
             } else {
                 rounded(ctx, m);
                 if (m.stroke > 0) ctx.stroke();

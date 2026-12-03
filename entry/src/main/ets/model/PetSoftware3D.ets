@@ -5,7 +5,7 @@ import { util } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
 import { resourceManager } from '@kit.LocalizationKit';
 import { fileIo } from '@kit.CoreFileKit';
-import { CAMERA_HALF_FOV, PetCameraFocus, PetCameraShot, petRoomShot } from './PetCamera';
+import { CAMERA_HALF_FOV, PetCameraFocus, PetCameraShot, petRoomShot, petClockSpaceShot } from './PetCamera';
 import { PetEyewear, PetHat, PetSpecies, petBodyMesh } from './PetProfile';
 import { PetPose, PetStageTarget, petFlexHat, petGroundY, poseRotation } from './PetPoseEngine';
 import { petStateSpec } from './PetStateMachine';
@@ -71,6 +71,11 @@ class ProjectedPetBounds {
   top: number = Infinity;
   bottom: number = -Infinity;
   depth: number = Infinity;
+}
+
+export interface PetClockSpacePair {
+  backdrop: image.PixelMap;
+  foreground: image.PixelMap;
 }
 
 export interface PetRenderedPortrait {
@@ -311,6 +316,7 @@ export class PetSoftware3D {
   private framedPhotoUri: string = '';
   private frameRequest: number = 0;
   private roomKey: string = '';
+  private clockShotOverride: PetCameraShot | undefined = undefined;
   private formKey: string = '';
   private floatingVinylBounds: ProjectedPetBounds | undefined;
   private bounds: Map<PetStageTarget, ProjectedPetBounds> = new Map();
@@ -614,7 +620,7 @@ export class PetSoftware3D {
         projection[14]=-2*PET_OUTDOOR_FAR*CLIP_NEAR/(PET_OUTDOOR_FAR-CLIP_NEAR);
       }
       const shortEdge = Math.min(this.rasterW, this.rasterH);
-      const shot = petRoomShot(state.focus??'',this.stagedWorld);
+      const shot = this.clockShotOverride ?? petRoomShot(state.focus??'',this.stagedWorld);
       const roomZoom = Math.tan(CAMERA_HALF_FOV) / Math.tan(shot.halfFov);
       projection[0] *= roomZoom * shortEdge / this.rasterW;
       projection[5] *= roomZoom * shortEdge / this.rasterH;
@@ -697,6 +703,44 @@ export class PetSoftware3D {
     }
     const renderer = await PetSoftware3D.portraitRenderer;
     return renderer.portrait(state, size, performance);
+  }
+
+  static async renderClockSpacePair(resources: resourceManager.ResourceManager, state: PetSoftwareState,
+    viewportW: number = 384, viewportH: number = 384): Promise<PetClockSpacePair> {
+    if (!PetSoftware3D.portraitRenderer) {
+      PetSoftware3D.portraitRenderer = PetSoftware3D.load(resources).catch((err: Error): PetSoftware3D => {
+        PetSoftware3D.portraitRenderer = undefined;
+        throw err;
+      });
+    }
+    const renderer = await PetSoftware3D.portraitRenderer;
+    return renderer.clockSpacePair(state, viewportW, viewportH);
+  }
+
+  clockSpacePair(state: PetSoftwareState, viewportW: number = 384, viewportH: number = 384): PetClockSpacePair {
+    this.roomKey = '';
+    const pose = new PetPose();
+    pose.face = 'calm';
+    pose.faceAmount = 0;
+    const wide = viewportW / Math.max(1, viewportH) >= 1.5;
+    this.clockShotOverride = petClockSpaceShot(wide);
+    try {
+      this.render(state, pose, viewportW, viewportH);
+      const roomOnly = new Uint32Array(this.roomPixels);
+      const roomDepth = new Float32Array(this.roomDepth);
+      // Backdrop: exact close-up 3D room/world without XiaoTie.
+      this.pixels.set(roomOnly);
+      const backdrop = this.pixelMap();
+      // Foreground: exact same close-up camera & depth buffer, rendering ONLY XiaoTie on transparent pixels.
+      this.pixels.fill(0);
+      this.depth.set(roomDepth);
+      this.drawTree(this.rig, this.identity);
+      const foreground = this.pixelMap();
+      return { backdrop: backdrop, foreground: foreground };
+    } finally {
+      this.clockShotOverride = undefined;
+      this.roomKey = '';
+    }
   }
 
   portrait(state: PetSoftwareState, size: number, performance: PetPortraitPose = 'rest', expression?: PetFaceKind): PetRenderedPortrait {

@@ -198,8 +198,6 @@ export struct PetSpaceOverlay {
     if (!this.open) return;
     if (this.profile.world==='beach' && (target==='beach-castle'||target==='beach-chest')) {
       this.toggleBeachPlay(target==='beach-castle'?PET_BEACH_FLAG:PET_BEACH_OPEN);
-      this.actionTriggerKind=target==='beach-castle'?'wave':'peek';
-      this.actionTriggerSeq++;
       return;
     }
     if (this.profile.world !== 'room') {

@@ -66,3 +66,78 @@ export async function ensurePetPoseAssets(resources: resourceManager.ResourceMan
   }
   return assets;
 }
+
+export interface PetClockSpaceFiles {
+  backdrop: string;
+  foreground: string;
+}
+
+const pendingClockPairs: Map<string, Promise<PetClockSpaceFiles>> = new Map();
+
+export async function ensurePetClockSpaceFiles(resources: resourceManager.ResourceManager, filesDir: string,
+  profile: PetProfile, darkMode: boolean, wide: boolean): Promise<PetClockSpaceFiles> {
+  const effectiveDark = profile.roomLighting === 'night' ? true : profile.roomLighting === 'day' ? false : darkMode;
+  const effectiveLamp = profile.lampConfigured ? profile.lampOn : effectiveDark;
+  const key = [
+    profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear,
+    profile.world ?? 'room',
+    effectiveDark ? 'n' : 'd',
+    profile.lampVisible ? (effectiveLamp ? 'l1' : 'l0') : 'lx',
+    profile.plantVisible ? 'p1' : 'p0',
+    profile.vinylVisible ? 'v1' : 'v0',
+    profile.roomDetailsVisible ? 'r1' : 'r0',
+    wide ? 'w' : 's'
+  ].join('_');
+  const bgPath = filesDir + '/pet_clock_bg_v2_' + key + '.png';
+  const fgPath = filesDir + '/pet_clock_fg_v2_' + key + '.png';
+  const pending = pendingClockPairs.get(key);
+  if (pending) return pending;
+  if (fileIo.accessSync(bgPath) && fileIo.accessSync(fgPath)) {
+    return { backdrop: 'file://' + bgPath, foreground: 'file://' + fgPath };
+  }
+  const state: PetSoftwareState = {
+    species: profile.species,
+    materialId: profile.materialId,
+    color: petStageSwatch(profile.paletteId).color,
+    hat: profile.hat,
+    eyewear: profile.eyewear,
+    showLamp: profile.lampVisible,
+    showPlant: profile.plantVisible,
+    showVinyl: profile.vinylVisible,
+    showRoomDetails: profile.roomDetailsVisible,
+    lampOn: effectiveLamp,
+    darkMode: effectiveDark,
+    world: profile.world
+  };
+  const writeMap = async (pixel: image.PixelMap, dest: string): Promise<void> => {
+    const packer = image.createImagePacker();
+    const temp = dest + '.tmp';
+    try {
+      const file = await fileIo.open(temp, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
+      try {
+        await packer.packToFile(pixel, file.fd, { format: 'image/png', quality: 100 });
+      } finally {
+        await fileIo.close(file);
+      }
+      await fileIo.rename(temp, dest);
+    } finally {
+      try { await fileIo.unlink(temp); } catch (_) {}
+      try { await packer.release(); } catch (_) {}
+    }
+  };
+  const job = (async (): Promise<PetClockSpaceFiles> => {
+    const w = wide ? 512 : 384;
+    const h = wide ? 256 : 384;
+    const pair = await PetSoftware3D.renderClockSpacePair(resources, state, w, h);
+    try {
+      await writeMap(pair.backdrop, bgPath);
+      await writeMap(pair.foreground, fgPath);
+      return { backdrop: 'file://' + bgPath, foreground: 'file://' + fgPath };
+    } finally {
+      try { await pair.backdrop.release(); } catch (_) {}
+      try { await pair.foreground.release(); } catch (_) {}
+    }
+  })();
+  pendingClockPairs.set(key, job);
+  try { return await job; } finally { pendingClockPairs.delete(key); }
+}

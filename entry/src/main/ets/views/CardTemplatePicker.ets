@@ -1,8 +1,11 @@
+import { fileIo } from '@kit.CoreFileKit';
 import { PetPoseAsset, petTemplatePoses } from '../model/PetTemplatePerformance';
 import { prepareTemplateDigits } from '../model/TemplateFont';
 import { CARD_TEMPLATES, CURATED_FEATURED_IDS, ADAPTIVE_ALBUM_IDS, PET_TEMPLATE_IDS, isPetTemplate, TemplateDefinition } from '../model/CardTemplate';
-import { BOARD_W, FridgeCard, CapBlock } from '../model/CardSchema';
+import { BOARD_W, FridgeCard, CapBlock, CanvasElement, AgendaItem, CourseItem, AlbumCover } from '../model/CardSchema';
 import { makeTemplateCards, applyPetTemplatePortrait, applyPetPoseAssets } from '../model/TemplateFactory';
+import { cardCapabilities } from '../model/TemplateSources';
+import { WEATHER_KIND, WeatherSnapshot } from '../model/WeatherData';
 import { TemplateFace } from './TemplateFace';
 import { AppDesign } from '../model/AppDesign';
 import { immersiveChrome } from '../model/ChromeMaterial';
@@ -69,6 +72,8 @@ export struct CardTemplatePicker {
   loadPetPoses: (shouldAbort?: () => boolean) => Promise<PetPoseAsset[]> = async (): Promise<PetPoseAsset[]> => [];
   @State private petPoses: PetPoseAsset[] = [];
   @State private petPortrait: string = '';
+  @State private samplePhoto: string = '';
+  @State private sampleCutout: string = '';
   private tick: number = 0;
   private active: boolean = false;
   private portraitPending: boolean = false;
@@ -83,6 +88,31 @@ export struct CardTemplatePicker {
     prepareTemplateDigits(this.getUIContext());
     this.tick = Math.floor(Date.now() / 60000) * 60000;
     this.source.replace(this.items());
+    this.prepareSampleAssets();
+  }
+
+  private async prepareSampleAssets(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (!context) return;
+    const ensureRaw = async (name: string): Promise<string> => {
+      const path = context.filesDir + '/' + name;
+      try {
+        if (!fileIo.accessSync(path)) {
+          const bytes = await context.resourceManager.getRawFileContent(name);
+          const file = await fileIo.open(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE);
+          try { await fileIo.write(file.fd, bytes.buffer); } finally { await fileIo.close(file); }
+        }
+        return 'file://' + path;
+      } catch (_) { return ''; }
+    };
+    const photo = await ensureRaw('sample-tabby.jpg');
+    const cutout = await ensureRaw('sample-tabby-cutout.png');
+    if (this.active && (photo || cutout)) {
+      this.samplePhoto = photo;
+      this.sampleCutout = cutout;
+      this.cardCache.clear();
+      this.source.replace(this.items());
+    }
   }
 
   aboutToDisappear(): void {
@@ -96,19 +126,20 @@ export struct CardTemplatePicker {
       this.subFilter = filter;
       this.source.replace(this.items());
     }
-    if (key === 'pet' && !this.batteryRequested) {
+    const needsPet = this.items().some((t: TemplateDefinition): boolean => isPetTemplate(t.id));
+    if (needsPet && !this.batteryRequested) {
       this.batteryRequested = true;
       this.loadPetBattery().then((cap: CapBlock): void => {
         if (this.active && cap.k === 'battery') this.petBattery = cap;
       }).catch((): void => {});
     }
-    if (key === 'pet' && !this.coursesRequested) {
+    if (needsPet && !this.coursesRequested) {
       this.coursesRequested = true;
       this.loadPetTimetable().then((cap: CapBlock): void => {
         if (this.active && cap.k === 'timetable') this.petCourses = cap;
       }).catch((): void => {});
     }
-    if (key === 'pet' && !this.petPortrait && !this.portraitPending) {
+    if (needsPet && !this.petPortrait && !this.portraitPending) {
       this.portraitPending = true;
       this.loadPetPortrait().then((uri: string): void => {
         if (this.active) {
@@ -116,16 +147,20 @@ export struct CardTemplatePicker {
           this.requestPetPoses();
         }
       }).catch((): void => {}).finally((): void => { this.portraitPending = false; });
-    } else if (key === 'pet' && this.petPortrait && this.petPoses.length === 0) {
+    } else if (needsPet && this.petPortrait && this.petPoses.length === 0) {
       this.requestPetPoses();
     }
   }
 
+  private hasPetItems(): boolean {
+    return this.items().some((t: TemplateDefinition): boolean => isPetTemplate(t.id));
+  }
+
   private requestPetPoses(): void {
-    if (this.posesPending || !this.active || this.groupKey !== 'pet') return;
+    if (this.posesPending || !this.active || !this.hasPetItems()) return;
     this.posesPending = true;
-    this.loadPetPoses((): boolean => !this.active || this.groupKey !== 'pet').then((assets: PetPoseAsset[]): void => {
-      if (this.active && this.groupKey === 'pet' && assets.length > 0) this.petPoses = assets;
+    this.loadPetPoses((): boolean => !this.active || !this.hasPetItems()).then((assets: PetPoseAsset[]): void => {
+      if (this.active && this.hasPetItems() && assets.length > 0) this.petPoses = assets;
     }).catch((): void => {}).finally((): void => { this.posesPending = false; });
   }
 
@@ -146,12 +181,100 @@ export struct CardTemplatePicker {
     return this.isWidePreview() ? this.thumbnailWidth() / 2 : this.thumbnailWidth();
   }
 
+  private hydratePreviewCard(id: string, card: FridgeCard): void {
+    const now = new Date(this.tick);
+    const dayKey = (offsetDays: number): string => {
+      const d = new Date(this.tick + offsetDays * 86400000);
+      return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    };
+    if ((DEPTH_SHOWCASE_IDS.includes(id) || id === 'mix-memory') && this.samplePhoto) {
+      const el = new CanvasElement();
+      el.id = id + '-sample-photo';
+      el.kind = 'image';
+      el.src = this.samplePhoto;
+      el.depthForeground = this.sampleCutout;
+      el.depthEnabled = !!this.sampleCutout;
+      el.depthSourceAspect = 830 / 1280;
+      el.w = 1;
+      el.h = 1;
+      card.elements = [el];
+      if (card.template) {
+        card.template.photoMode = 'photo';
+        card.template.photoFraming = 'cover';
+        card.template.depth = !!this.sampleCutout;
+        card.template.depthGrid = '0044000000000000008f400008f60000008ffd98cfd00000007fffffff800000006fffffff400000005fffffff82000000efffffffff840000ffffffffffff50009fffffffffff80002fffffffffff80000fffffffffff400009fffffffffb000008fe88ffff10000007f804ff0000000008fc08ff0000000007840000000000';
+        if (id === 'portrait' || id === 'portrait-magazine') {
+          card.template.clockPosition = 'top';
+          card.template.clockInk = '#FFFFFF';
+        }
+      }
+    }
+    for (const cap of cardCapabilities(card)) {
+      if (cap.k === 'album' && this.samplePhoto) {
+        const cover: AlbumCover = {
+          id: 'sample-album',
+          cover: this.samplePhoto,
+          background: '',
+          title: '午夜漫游',
+          artist: '橘子海',
+          tint: '#3558B0'
+        };
+        cap.albumId = cover.id;
+        cap.albumCover = cover.cover;
+        cap.albumBackground = cover.background;
+        cap.title = cover.title;
+        cap.artist = cover.artist;
+        cap.readingTint = cover.tint;
+        cap.albumItems = [cover];
+      } else if (cap.k === 'agenda' && (!cap.events || cap.events.length === 0)) {
+        const items: AgendaItem[] = [
+          { id: 'e1', title: '产品视觉评审', start: this.tick + 1800000, end: this.tick + 5400000, location: '3F 工作室', allDay: false },
+          { id: 'e2', title: '手冲咖啡小憩', start: this.tick + 7200000, end: this.tick + 9000000, location: '窗边吧台', allDay: false },
+          { id: 'e3', title: '傍晚河滨散步', start: this.tick + 10800000, end: this.tick + 14400000, location: '滨江步道', allDay: true }
+        ];
+        cap.events = items;
+      } else if (cap.k === 'timetable' && (!cap.courses || cap.courses.length === 0)) {
+        const weekday = now.getDay() === 0 ? 7 : now.getDay();
+        const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (weekday - 1));
+        cap.semester = monday.getFullYear() + '-' + ('0' + (monday.getMonth() + 1)).slice(-2) + '-' + ('0' + monday.getDate()).slice(-2);
+        const courses: CourseItem[] = [
+          { id: 'c1', name: '交互设计', room: 'A-302', day: weekday, start: '08:30', end: '10:05', firstWeek: 1, lastWeek: 18, parity: 0 },
+          { id: 'c2', name: '色彩构成', room: 'B-204', day: weekday, start: '10:25', end: '12:00', firstWeek: 1, lastWeek: 18, parity: 0 },
+          { id: 'c3', name: '摄影实践', room: '影棚 1', day: weekday, start: '14:00', end: '15:35', firstWeek: 1, lastWeek: 18, parity: 0 },
+          { id: 'c4', name: '现代建筑', room: 'C-108', day: weekday < 7 ? weekday + 1 : 1, start: '09:00', end: '10:35', firstWeek: 1, lastWeek: 18, parity: 0 }
+        ];
+        cap.courses = courses;
+      } else if (cap.k === 'countdown') {
+        cap.title = '东京休假';
+        cap.date = dayKey(18);
+        cap.seed = dayKey(0);
+      } else if (cap.k === 'anniversary') {
+        cap.title = '橘猫安家';
+        cap.date = dayKey(-365);
+        cap.seed = cap.date;
+      } else if (cap.k === WEATHER_KIND) {
+        const snap = new WeatherSnapshot();
+        snap.source = 'metno';
+        snap.city = '上海';
+        snap.celsius = 22;
+        snap.condition = '晴';
+        snap.observedAt = this.tick;
+        snap.fetchedAt = this.tick;
+        snap.expiresAt = this.tick + 10800000;
+        cap.weatherSnapshot = snap;
+      } else if (cap.k === 'battery' && (cap.percent === undefined || cap.percent < 0)) {
+        cap.percent = 86;
+        cap.charging = false;
+      }
+    }
+  }
+
   private card(id: string): FridgeCard {
     const pet = isPetTemplate(id);
     const portrait = pet ? this.petPortrait : '';
     const battery = id === 'pet-battery' ? this.petBattery : undefined;
     const courses = id === 'pet-timetable' ? this.petCourses : undefined;
-    const key = id + ':' + (this.isWidePreview() ? 'wide' : 'sq') + ':' + portrait + ':' +
+    const key = id + ':' + (this.isWidePreview() ? 'wide' : 'sq') + ':' + portrait + ':' + this.samplePhoto + ':' +
       (battery ? [battery.percent, battery.charging, battery.chargeState, battery.refreshState].join('/') : '') +
       (petTemplatePoses(id).length ? ':' + this.petPoses.length : '') + (courses ? ':' + (courses.courses?.length ?? 0) : '');
     let cached = this.cardCache.get(key);
@@ -161,8 +284,9 @@ export struct CardTemplatePicker {
       if (cached?.template) {
         cached.template.fill = false;
       }
-      if (battery) cached.capability = battery;
-      if (courses) cached.capability = courses;
+      if (battery) cached.capability = JSON.parse(JSON.stringify(battery)) as CapBlock;
+      if (courses && (courses.courses?.length ?? 0) > 0) cached.capability = JSON.parse(JSON.stringify(courses)) as CapBlock;
+      this.hydratePreviewCard(id, cached);
       applyPetTemplatePortrait(cached, portrait, () => id + '-portrait');
       let poseId = 0;
       if (petTemplatePoses(id).length) applyPetPoseAssets(cached, this.petPoses, () => id + '-pose-' + String(poseId++));

@@ -4,9 +4,12 @@ export class GalleryAnchor { id:string='';preview:string='';x:number=0;y:number=
 export function galleryReturnTargetVisible(anchor:GalleryAnchor|null,width:number,height:number,safeTop:number,safeBottom:number):boolean{
   if(!anchor||![anchor.x,anchor.y,anchor.w,anchor.h,width,height,safeTop,safeBottom].every((value:number)=>Number.isFinite(value)))return false;
   if(anchor.w<=0||anchor.h<=0)return false;
+  const padLayout = width >= 600;
+  const bottomInset = padLayout ? 56 : 104;
+  const minRatio = padLayout ? .35 : .5;
   const visibleW=Math.max(0,Math.min(width,anchor.x+anchor.w)-Math.max(0,anchor.x));
-  const visibleH=Math.max(0,Math.min(height-safeBottom-104,anchor.y+anchor.h)-Math.max(safeTop+76,anchor.y));
-  return visibleW*visibleH>=anchor.w*anchor.h*.5;
+  const visibleH=Math.max(0,Math.min(height-safeBottom-bottomInset,anchor.y+anchor.h)-Math.max(safeTop+76,anchor.y));
+  return visibleW*visibleH>=anchor.w*anchor.h*minRatio;
 }
 export class GalleryController {
   refreshVisible: () => void = () => {};

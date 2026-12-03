@@ -73,8 +73,8 @@ export struct AlbumSettings {
     Column({space:12}) {
       if(this.showPresentation) {SettingsSegmented({labels:['纯封面','经典信息','横向信息'],selectedIndex:Math.max(0,['cover','classic','row'].indexOf(this.cap.albumPresentation??'cover')),appDark:this.appDark,onSelect:(i:number)=>this.setPresentation(i)})}
       if(this.section==='all'||this.section==='library') {
-      if(this.cap.albumCover) {Image(this.cap.albumCover).width(64).height(64).borderRadius(6).objectFit(ImageFit.Contain).draggable(false)}
-      SettingsAction({label:this.busy?'处理中':this.cap.albumCover?'添加到封面库':'选择本地封面',appDark:this.appDark,fillWidth:true,isEnabled:!this.busy&&albumLibrary(this.cap).length<12,onPress:()=>{if(this.useMaterialLibrary)this.onChooseAlbum();else this.choose();}})
+      if(this.cap.albumCover) {Image(this.cap.albumCover).autoResize(true).width(64).height(64).borderRadius(6).objectFit(ImageFit.Contain).draggable(false)}
+      SettingsAction({label:this.busy?'处理中':'从专辑库选择',appDark:this.appDark,fillWidth:true,isEnabled:!this.busy&&albumLibrary(this.cap).length<12,onPress:()=>{if(this.useMaterialLibrary)this.onChooseAlbum();else this.choose();}})
       }
       if(this.section==='all'||this.section==='metadata') {
       TextInput({text:this.currentAlbum().title,placeholder:'专辑名（可选）'}).height(44).maxLength(160).fontColor(AppDesign.text(this.appDark)).placeholderColor(AppDesign.muted(this.appDark)).backgroundColor(AppDesign.control(this.appDark)).borderRadius(14).enabled(!this.busy).onChange((v:string)=>this.text(v,false))
@@ -103,16 +103,6 @@ export struct AlbumSettings {
       Text('定时轮换').fontSize(14).fontColor(AppDesign.text(this.appDark)).width('100%')
       SettingsSegmented({labels:['关闭','1小时','3小时','6小时','每天'],selectedIndex:Math.max(0,[0,60,180,360,1440].indexOf(this.cap.albumRotationMinutes??0)),appDark:this.appDark,onSelect:(i:number)=>{if(i>0&&albumLibrary(this.cap).length<2){this.message='请先添加至少两张封面';return;}this.message='';this.setRotation(i);}})
 
-      }
-      if(this.section==='all'||this.section==='library') {
-
-      SettingsAction({label:this.sources?'收起封面来源建议':'封面来源建议',appDark:this.appDark,fillWidth:true,onPress:()=>this.getUIContext().animateTo(settingsExpansionMotion(),()=>{this.sources=!this.sources;})})
-      if(this.sources) {
-        Column({space:12}) {
-        SettingsAction({label:'iSearch · 中文封面搜索 ↗',appDark:this.appDark,fillWidth:true,onPress:()=>this.source('https://i.oppsu.cn/')})
-        SettingsAction({label:'CoverBox · 备用搜索 ↗',appDark:this.appDark,fillWidth:true,onPress:()=>this.source('https://coverbox.henry-hu.com/')})
-        }.width('100%').transition(settingsReveal())
-      }
       }
       if(this.message) {Text(this.message).fontSize(12).fontColor(AppDesign.muted(this.appDark)).width('100%')}
     }.width('100%').enabled(!this.busy)

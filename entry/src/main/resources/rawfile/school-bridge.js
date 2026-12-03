@@ -7,7 +7,7 @@
   state.validators={};
   const pending=new Map();let next=0,alive=true;
   const ensure=()=>{if(!alive)throw Error('导入已结束');};
-  const bounded=(json,max)=>{ensure();if(typeof json!=='string'||json.length>524288)throw Error('课程数据过大');const v=JSON.parse(json);if(max&&(!Array.isArray(v)||v.length>max))throw Error('课程数据条目过多');return v;};
+  const bounded=(json,max)=>{ensure();const v=Array.isArray(json)?json:(()=>{if(typeof json!=='string'||json.length>524288)throw Error('课程数据过大');return JSON.parse(json);})();if(max&&(!Array.isArray(v)||v.length>max))throw Error('课程数据条目过多');return v;};
   const ask=(kind,title,content,value,validator)=>new Promise((resolve,reject)=>{
     ensure();if(state.requests.length>=4)return reject(Error('请求过多'));
     const id=++next;pending.set(id,{resolve,reject,validator});
@@ -30,11 +30,13 @@
     async saveCourseConfig(v){state.config=bounded(v,0);return true;}
   };
   state.reply=(id,value)=>{
-    ensure();const p=pending.get(id);if(!p)return '请求已失效';
+    ensure();const key=Number(id),p=pending.get(key);
+    if(!p){if(key>0&&key<=next)return '';return '请求已失效';}
     if(typeof p.validator==='string'&&typeof state.validators[p.validator]==='function'){
-      const error=state.validators[p.validator](value);if(error)return String(error).slice(0,200);
+      try{const error=state.validators[p.validator](value);if(error)return String(error).slice(0,200);}
+      catch(e){return String((e&&e.message)||'输入格式有误').slice(0,200);}
     }
-    pending.delete(id);state.requests=state.requests.filter(r=>r.id!==id);p.resolve(value);return '';
+    pending.delete(key);state.requests=state.requests.filter(r=>r.id!==key);p.resolve(value);return '';
   };
   const failure=e=>{if(alive)state.error='教务读取未完成，请确认已登录并打开个人课表，再重试。';};
   window.addEventListener('unhandledrejection',failure);

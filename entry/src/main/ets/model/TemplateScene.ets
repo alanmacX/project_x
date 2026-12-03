@@ -21,7 +21,32 @@ import { petBatteryDial, petTemplatePortraitBox } from './TemplateActions';
 import { compositionScene } from './CompositionScene';
 export { TemplateMark, TemplateScene } from './TemplateSceneTypes';
 
+function relativeLum(hex: string): number {
+    if (!/^#[0-9A-Fa-f]{6}/.test(hex)) return 0.5;
+    const ch = [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)].map((v: number): number => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+
+export function ensureReadableInk(bg: string, ink: string): string {
+    const l1 = relativeLum(bg), l2 = relativeLum(ink);
+    const cr = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    return cr >= 3.0 ? ink : templateContrastInk(bg);
+}
+
 export function templateColors(card: FridgeCard): string[] {
+    const base = presetTemplateColors(card).slice();
+    const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
+    const hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
+    if (hasPaper) base[0] = card.paper;
+    if (hasInk) base[1] = card.ink;
+    else if (hasPaper) base[1] = ensureReadableInk(base[0], base[1]);
+    return base;
+}
+
+function presetTemplateColors(card: FridgeCard): string[] {
     const id = card.template?.id ?? '', p = card.template?.palette ?? '';
     if (id === 'pet-timetable') return petTimetableColors(p);
     const face = compositionDefinition(id) ?? compositionOwner(id);
@@ -31,13 +56,20 @@ export function templateColors(card: FridgeCard): string[] {
         const cap: CapBlock = card.capability ?? { k: 'album' };
         const album = activeAlbum(cap);
         const scheme = deriveAlbumScheme(album.tint || cap.readingTint || '#2855BC');
-        if (p === 'cream') return [scheme.lightSurface, scheme.lightInk, scheme.posterBg];
+        if (p === 'cream') return id === 'album-bento' ? ['#F5EFE4', '#2C241B', scheme.posterBg] : [scheme.lightSurface, scheme.lightInk, scheme.posterBg];
         if (p === 'ink') return [scheme.darkSurface, scheme.darkInk, scheme.accentBg];
-        if (p === 'cobalt') return [scheme.posterBg, scheme.posterInk, scheme.accentBg];
+        if (p === 'cobalt') return id === 'album-swiss' ? [scheme.accentBg, scheme.accentInk, scheme.posterBg] : [scheme.posterBg, scheme.posterInk, scheme.accentBg];
         if (id === 'album-swiss') return [scheme.posterBg, scheme.posterInk, scheme.accentBg];
         if (id === 'album-masthead') return [scheme.accentBg, scheme.accentInk, scheme.posterBg];
         if (id === 'album-bento') return [scheme.lightSurface, scheme.lightInk, scheme.posterBg];
+        if (id === 'album-crate') return ['#2B231D', '#F5EFE4', scheme.accentBg];
         return [scheme.darkSurface, scheme.darkInk, scheme.accentBg];
+    }
+    if (id === 'dial') {
+        if (p === 'cobalt') return ['#16223A', '#FFFAF0', '#638ED9'];
+        if (p === 'cream') return ['#EFE7D8', '#2E2620', '#DB8D9E'];
+        if (p === 'ink') return ['#16191C', '#FFFAF0', '#AA8CE0'];
+        return ['#171A1D', '#FFFAF0', '#D07DE8'];
     }
 
     if (id === 'clock-flux') {
@@ -148,7 +180,7 @@ export function templateColors(card: FridgeCard): string[] {
     return ['#F1EDE3', '#403B30', '#9A6048'];
 }
 export function templateContrastInk(color:string):string {const light=parseInt(color.slice(1,3),16)*.2126+parseInt(color.slice(3,5),16)*.7152+parseInt(color.slice(5,7),16)*.0722;return light>155?'#26312A':'#FFFFFF';}
-export function templatePhoto(card: FridgeCard): CanvasElement | undefined { return card.elements.find(e => e.kind === 'image' && e.src.length > 0); }
+export function templatePhoto(card: FridgeCard): CanvasElement | undefined { return card.elements.find(e => e.kind === 'image' && e.src.length > 0 && e.text !== 'pet-room-backdrop' && e.text !== 'pet-room-foreground'); }
 
 function blendBatteryPigment(base: string, light: string, amount: number): string {
     let mixed = '#';
@@ -209,20 +241,21 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         s.height = wide ? 150 : 300;
         const tideRatio = Math.max(0.18, Math.min(0.82, 1 - dayP));
         const tideY = Math.round(s.height * tideRatio);
+        const invInk = ensureReadableInk(s.ink, s.accent);
         if (wide) {
             const topNum = text(hh + ':' + mm, 14, 18, 98, s.ink, 272, 'center', 900);
             topNum.font = 'digits';
             clipMark(topNum, 0, 0, 300, tideY);
             rect(0, tideY, 300, s.height - tideY, s.ink, 0);
-            const botNum = text(hh + ':' + mm, 14, 18, 98, s.accent, 272, 'center', 900);
+            const botNum = text(hh + ':' + mm, 14, 18, 98, invInk, 272, 'center', 900);
             botNum.font = 'digits';
             clipMark(botNum, 0, tideY, 300, s.height - tideY);
         } else {
             const h1 = text(hh, 16, 16, 122, s.ink, 268, 'center', 900); h1.font = 'digits'; clipMark(h1, 0, 0, 300, tideY);
             const m1 = text(mm, 16, 148, 122, s.ink, 268, 'center', 900); m1.font = 'digits'; clipMark(m1, 0, 0, 300, tideY);
             rect(0, tideY, 300, 300 - tideY, s.ink, 0);
-            const h2 = text(hh, 16, 16, 122, s.accent, 268, 'center', 900); h2.font = 'digits'; clipMark(h2, 0, tideY, 300, 300 - tideY);
-            const m2 = text(mm, 16, 148, 122, s.accent, 268, 'center', 900); m2.font = 'digits'; clipMark(m2, 0, tideY, 300, 300 - tideY);
+            const h2 = text(hh, 16, 16, 122, invInk, 268, 'center', 900); h2.font = 'digits'; clipMark(h2, 0, tideY, 300, 300 - tideY);
+            const m2 = text(mm, 16, 148, 122, invInk, 268, 'center', 900); m2.font = 'digits'; clipMark(m2, 0, tideY, 300, 300 - tideY);
         }
         return s;
     }
@@ -249,9 +282,10 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         const label = pct + '%';
         const fSize = wide ? 88 : 116;
         const ty = wide ? 26 : 84;
+        const invInk = ensureReadableInk(s.ink, s.accent);
         const baseT = text(label, 14, ty, fSize, s.ink, 272, 'center', 900); baseT.font = 'digits'; clipMark(baseT, cx, 0, 300 - cx, s.height);
         rect(0, 0, cx, s.height, s.ink, 0);
-        const fillT = text(label, 14, ty, fSize, s.accent, 272, 'center', 900); fillT.font = 'digits'; clipMark(fillT, 0, 0, cx, s.height);
+        const fillT = text(label, 14, ty, fSize, invInk, 272, 'center', 900); fillT.font = 'digits'; clipMark(fillT, 0, 0, cx, s.height);
         return s;
     }
     if (id === 'agenda-timeblock') {
@@ -259,8 +293,9 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         const events = agendaItems(cap, tick);
         const first = events[0], second = events[1];
         const cardInk = templateContrastInk(s.accent);
-        const darkMode = personal.palette === 'cobalt' || personal.palette === 'ink';
+        const darkMode = templateContrastInk(s.background) === '#FFFFFF';
         const subBg = darkMode ? '#1A202C' : '#FFFFFF';
+        const subInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? s.ink : (darkMode ? '#F8FAFC' : '#14161D');
         const prog = first && first.end > first.start ? Math.max(0, Math.min(1, (tick - first.start) / (first.end - first.start))) : 0;
         if (wide) {
             rect(12, 12, 172, 126, s.accent, 22);
@@ -269,7 +304,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             const t1 = text(first ? first.title : '暂无日程', 26, 62, 22, cardInk, 144, 'left', 800); t1.lines = 2; t1.h = 58;
             rect(194, 12, 94, 126, subBg, 22);
             text(second ? (second.allDay ? '全天' : timeText(second.start)) : '接下来', 206, 24, 17, s.accent, 70, 'left', 700);
-            const t2 = text(second ? second.title : '暂无后续', 206, 62, 18, s.ink, 70, 'left', 700); t2.lines = 2; t2.h = 56;
+            const t2 = text(second ? second.title : '暂无后续', 206, 62, 18, subInk, 70, 'left', 700); t2.lines = 2; t2.h = 56;
         } else {
             rect(16, 16, 268, 184, s.accent, 28);
             if (prog > 0) rect(16, 16, 268 * prog, 184, '#FFFFFF22', 28);
@@ -277,7 +312,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             add('circle', 248, 38, 14, 14, cardInk);
             const t1 = text(first ? first.title : '暂无日程', 34, 88, 30, cardInk, 232, 'left', 800); t1.lines = 2; t1.h = 82;
             rect(16, 212, 268, 72, subBg, 24);
-            text(second ? second.title : '暂无后续', 34, 234, 20, s.ink, 166, 'left', 700);
+            text(second ? second.title : '暂无后续', 34, 234, 20, subInk, 166, 'left', 700);
             text(second ? (second.allDay ? '全天' : timeText(second.start)) : shortWeek, 204, 234, 19, s.accent, 64, 'right', 800);
         }
         return s;
@@ -289,6 +324,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         const offset = all.length > pageSize ? (Math.max(0, Math.round(cap.calendarOffset ?? 0)) * pageSize) % all.length : 0;
         const shown = all.slice(offset, offset + pageSize);
         const paperColor = personal.palette === 'ink' ? '#FFF5F7' : '#FAF8F2';
+        const receiptInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? s.ink : '#16181D';
         add('circle', 266, 10, 7, 7, '#22C55E');
         rect(18, 18, 264, 16, '#07080B', 8);
         line(28, 24, 272, 24, '#CBD5E1', 2);
@@ -306,20 +342,20 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         slip.shadowBlur = 10; slip.shadowY = 5; slip.shadowColor = '#00000058';
         const shade = rect(28, 25, 244, 14, '#00000028', 0); shade.end = '#00000000';
         if (!shown.length) {
-            text('今日无待办事项', 44, wide ? 56 : 96, 22, '#16181D', 212, 'center', 800);
+            text('今日无待办事项', 44, wide ? 56 : 96, 22, receiptInk, 212, 'center', 800);
         } else {
             shown.forEach((ev, idx) => {
                 const ry = wide ? (44 + idx * 34) : (48 + idx * 48);
-                text(ev.allDay ? '全天' : timeText(ev.start), 42, ry, 19, idx === 0 ? s.accent : '#16181D', 68, 'left', 800);
-                text(ev.title, 114, ry, 19, '#16181D', 144, 'right', 800);
+                text(ev.allDay ? '全天' : timeText(ev.start), 42, ry, 19, idx === 0 ? s.accent : receiptInk, 68, 'left', 800);
+                text(ev.title, 114, ry, 19, receiptInk, 144, 'right', 800);
             });
         }
         if (!wide) {
-            line(42, 198, 258, 198, '#16181D', 1.2).opacity = 0.25;
+            line(42, 198, 258, 198, receiptInk, 1.2).opacity = 0.25;
             const widths: number[] = [4, 2, 5, 2, 3, 6, 2, 4, 3, 2, 5, 3, 2, 4, 3, 2, 6, 3, 2, 4];
             let bx = 44;
             widths.forEach((bw, bi) => {
-                if (bi % 2 === 0 && bx + bw <= 256) rect(bx, 214, bw, 36, '#16181D', 0.5);
+                if (bi % 2 === 0 && bx + bw <= 256) rect(bx, 214, bw, 36, receiptInk, 0.5);
                 bx += bw + 3.8;
             });
         }
@@ -329,12 +365,13 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         s.height = wide ? 150 : 300;
         const upcoming = courseInstances(cap, tick).filter(e => e.end > tick);
         const cur = upcoming[0];
-        const darkMode = personal.palette === 'ink';
+        const darkMode = templateContrastInk(s.background) === '#FFFFFF';
+        const hasCustomInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
         const timeBg = darkMode ? '#1C2230' : '#FFFFFF';
-        const timeInk = darkMode ? '#F8FAFC' : s.ink;
+        const timeInk = hasCustomInk ? s.ink : (darkMode ? '#F8FAFC' : '#14161D');
         const roomInk = templateContrastInk(s.accent);
-        const mainBg = personal.palette === 'cream' ? s.accent : (personal.palette === 'cobalt' ? '#FFFFFF' : '#14161F');
-        const mainInk = personal.palette === 'cream' ? roomInk : (personal.palette === 'cobalt' ? '#064E3B' : '#FFFFFF');
+        const mainBg = hasCustomInk ? s.ink : (personal.palette === 'cream' ? s.accent : (personal.palette === 'cobalt' ? '#FFFFFF' : '#14161F'));
+        const mainInk = hasCustomInk ? templateContrastInk(s.ink) : (personal.palette === 'cream' ? roomInk : (personal.palette === 'cobalt' ? '#064E3B' : '#FFFFFF'));
         if (wide) {
             rect(12, 12, 98, 72, timeBg, 20);
             text(cur ? timeText(cur.start) : hh + ':' + mm, 18, 30, 28, timeInk, 86, 'center', 800).font = 'digits';
@@ -399,8 +436,10 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         const title = album.title || (cover ? '精选唱片' : '轻点选择封面');
         const artist = album.artist || (cover ? '本地典藏' : '音乐专辑');
 
+        const hasCustomPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
+        const hasCustomInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
         if (id === 'album-halo') {
-            if (personal.palette === '' && fluid) image(fluid, 0, 0, 300, s.height, 0);
+            if (personal.palette === '' && !hasCustomPaper && fluid) image(fluid, 0, 0, 300, s.height, 0);
             const sz = wide ? 122 : 252, cx = (300 - sz) / 2, cy = (s.height - sz) / 2, rad = wide ? 20 : 28;
             if (cover) image(cover, cx, cy, sz, sz, 1, rad);
             else {
@@ -410,12 +449,13 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             return s;
         }
         if (id === 'album-mat') {
-            if (personal.palette === '' && fluid) {
+            const useFluid = personal.palette === '' && !hasCustomPaper && !!fluid;
+            if (useFluid) {
                 image(fluid, 0, 0, 300, s.height, 0);
                 rect(0, 0, 300, s.height, '#080B1258', 0);
             }
-            const mainInk = personal.palette === '' && fluid ? '#FFFFFF' : s.ink;
-            const subInk = personal.palette === 'cream' ? scheme.lightSub : scheme.darkSub;
+            const mainInk = hasCustomInk ? s.ink : (useFluid ? '#FFFFFF' : templateContrastInk(s.background));
+            const subInk = hasCustomInk ? s.ink : (useFluid ? scheme.darkSub : (templateContrastInk(s.background) === '#FFFFFF' ? scheme.darkSub : scheme.lightSub));
             if (wide) {
                 if (cover) image(cover, 14, 14, 122, 122, 1, 20);
                 else rect(14, 14, 122, 122, scheme.posterBg, 20);
@@ -430,25 +470,27 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             return s;
         }
         if (id === 'album-fullbleed') {
-            const pillBg = personal.palette === 'cream' ? scheme.lightSurface : scheme.posterBg;
-            const pillInk = templateContrastInk(pillBg);
+            const useFluid = personal.palette === '' && !hasCustomPaper && !!fluid;
+            const pillBg = hasCustomPaper ? s.background : (personal.palette === 'cream' ? scheme.lightSurface : personal.palette === 'ink' ? scheme.darkSurface : personal.palette === 'cobalt' ? scheme.accentBg : scheme.posterBg);
+            const pillInk = hasCustomInk ? s.ink : templateContrastInk(pillBg);
             if (wide) {
-                if (fluid) image(fluid, 0, 0, 300, 150, 0);
+                if (useFluid) image(fluid, 0, 0, 300, 150, 0);
                 if (cover) image(cover, 0, 0, 150, 150, 1, 0);
-                else rect(0, 0, 150, 150, scheme.accentBg, 0);
+                else rect(0, 0, 150, 150, s.accent, 0);
                 const pr = rect(132, 92, 154, 42, pillBg, 21); pr.layer = 2;
                 const pt = text(title, 146, 102, 19, pillInk, 126, 'left', 800); pt.layer = 2;
             } else {
                 if (cover) image(cover, 0, 0, 300, 300, 1, 0);
-                else rect(0, 0, 300, 300, scheme.accentBg, 0);
+                else rect(0, 0, 300, 300, s.accent, 0);
                 const pr = rect(18, 236, 216, 46, pillBg, 23); pr.layer = 2;
                 const pt = text(title, 34, 248, 20, pillInk, 184, 'left', 800); pt.layer = 2;
             }
             return s;
         }
         if (id === 'album-bento') {
-            const useDark = personal.palette === 'ink';
+            const useDark = templateContrastInk(s.background) === '#FFFFFF';
             const cardBg = useDark ? scheme.darkCard : scheme.lightCard;
+            const cardInk = hasCustomInk ? s.ink : templateContrastInk(cardBg);
             const badgeBg = s.accent, badgeInk = templateContrastInk(badgeBg);
             if (wide) {
                 if (cover) image(cover, 12, 12, 126, 126, 1, 22);
@@ -457,7 +499,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
                 text(trackNo, 160, 24, 26, badgeInk, 44, 'left', 900).font = 'digits';
                 text(artist, 206, 27, 18, badgeInk, 72, 'right', 700);
                 rect(148, 72, 140, 66, cardBg, 18);
-                text(title, 160, 93, 20, s.ink, 116, 'left', 800);
+                text(title, 160, 93, 20, cardInk, 116, 'left', 800);
             } else {
                 if (cover) image(cover, 14, 14, 192, 192, 1, 26);
                 else rect(14, 14, 192, 192, badgeBg, 26);
@@ -465,7 +507,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
                 text(trackNo, 224, 30, 34, badgeInk, 54, 'center', 900).font = 'digits';
                 add('circle', 244, 174, 14, 14, badgeInk);
                 rect(14, 216, 272, 70, cardBg, 24);
-                text(title, 30, 238, 21, s.ink, 152, 'left', 800);
+                text(title, 30, 238, 21, cardInk, 152, 'left', 800);
                 text(artist, 188, 240, 18, useDark ? scheme.darkSub : scheme.lightSub, 82, 'right', 700);
             }
             return s;
@@ -477,7 +519,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
                 if (cover) image(cover, 168, 16, 118, 118, 1, 14);
                 else rect(168, 16, 118, 118, s.accent, 14);
             } else {
-                text(artist, 20, 18, 20, s.ink, 120, 'left', 800);
+                text(artist, 20, 18, 18, s.ink, 90, 'left', 800);
                 if (cover) image(cover, 116, 18, 166, 166, 1, 16);
                 else rect(116, 18, 166, 166, s.accent, 16);
                 const st = text(title, 20, 206, 28, s.ink, 260, 'left', 900); st.lines = 2; st.h = 72;
@@ -555,10 +597,11 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             b.color = '#E2BEDD';
             b.end = '#949FDA';
         }
-        const hand = (deg: number, len: number, width: number): void => { const rad = deg * Math.PI / 180; line(150 - Math.sin(rad) * 7, 150 + Math.cos(rad) * 7, 150 + Math.sin(rad) * len, 150 - Math.cos(rad) * len, '#FFFAF0', width); };
+        const handInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? s.ink : (personal.palette === 'cream' ? '#2E2620' : '#FFFAF0');
+        const hand = (deg: number, len: number, width: number): void => { const rad = deg * Math.PI / 180; line(150 - Math.sin(rad) * 7, 150 + Math.cos(rad) * 7, 150 + Math.sin(rad) * len, 150 - Math.cos(rad) * len, handInk, width); };
         hand((hour % 12) * 30 + minute / 2, 65, 7);
         hand(minute * 6, 99, 3.6);
-        add('circle', 146, 146, 8, 8, '#FFFAF0');
+        add('circle', 146, 146, 8, 8, handInk);
     }
     else if (id === 'standby') {
         text(hh + ':' + mm, 16, 104, 82, s.ink, 268, 'center', 200);
@@ -669,13 +712,14 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         drawAppleWatchHands(s, 150, 150, hour, minute, lightDial ? '#2F2A24' : '#DDD6C7', lightDial ? '#FAF5E8' : '#FAF3E3', s.accent, .95);
     }
     else if (id === 'flip') {
-        [hh, mm].forEach((v, i) => { const x = 15 + i * 141; rect(x, 54, 128, 190, '#30322F', 12).end = '#212320'; text(v, x, 80, 100, '#F0EEE5', 128, 'center', 800).font = 'digits'; line(x, 149, x + 128, 149, '#121412', 2); });
+        const digitInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? s.ink : '#F0EEE5';
+        [hh, mm].forEach((v, i) => { const x = 15 + i * 141; rect(x, 54, 128, 190, '#30322F', 12).end = '#212320'; text(v, x, 80, 100, digitInk, 128, 'center', 800).font = 'digits'; line(x, 149, x + 128, 149, '#121412', 2); });
         date();
     }
     else if (id === 'portrait' || id === 'portrait-magazine') {
         s.height=300*card.h/card.w;
         const subject=photo?.depthEnabled&&!!photo.depthForeground,subjectMode=subject&&personal.photoMode!=='photo',safeDepth=photoClockDepthAllowed(card);
-        const pos=personal.clockPosition??'top',clock=photoClockLayout(300,s.height,pos,id),ink=personal.clockInk||(id==='portrait-magazine'&&photo?'#FFFFFF':s.ink);
+        const pos=personal.clockPosition??'top',clock=photoClockLayout(300,s.height,pos,id),ink=personal.clockInk||(id==='portrait-magazine'&&photo&&!subjectMode?'#FFFFFF':s.ink);
         if(photo){
           const frame=portraitPhotoFrame(card,photo);
           if(subjectMode){const fg=image(photo.depthForeground,frame.x,frame.y,frame.w,frame.h,safeDepth?3:1);if(fg)fg.fit='contain';}
@@ -683,8 +727,8 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
             image(photo.src,frame.x,frame.y,frame.w,frame.h);
             if(id==='portrait-magazine'&&ink==='#FFFFFF'){
               const scrimH=Math.min(108,s.height*.38);
-              if(pos.startsWith('bottom')){const sc=rect(0,Math.max(0,s.height-scrimH),300,scrimH,'#06090F00');sc.end='#06090F58';sc.layer=1;}
-              else{const sc=rect(0,0,300,scrimH,'#06090F4E');sc.end='#06090F00';sc.layer=1;}
+              if(pos.startsWith('bottom')){const sc=rect(0,Math.max(0,s.height-scrimH),300,scrimH,'#06090F00');sc.end='#06090F58';sc.layer=2;}
+              else{const sc=rect(0,0,300,scrimH,'#06090F4E');sc.end='#06090F00';sc.layer=2;}
             }
             if(subject&&personal.depth){const box=templateSubjectBox(photo,frame);const fg=image(photo.depthForeground,box.x,box.y,box.w,box.h,safeDepth?3:1);if(fg)fg.fit='contain';}
           }
@@ -1133,17 +1177,50 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         const performance = weatherMode ? weatherPerf : (clock ? undefined : petCountdownPerformance(left));
         const offset = (!weatherMode && performance) ? petDuetOffset(id, wide, performance.readout) : 0;
         const box = petTemplatePortraitBox(id, wide, offset), px = box.x, py = box.y, size = box.size;
+        let hasMatchedSpace = false;
         if (clock) {
-            text(month + '月' + day + '日 · ' + shortWeek, 22, wide ? 117 : 20, wide ? 13 : 15, s.ink,
+            const roomBg = personal.petBackdrop === 'space'
+                ? card.elements.find(e => e.kind === 'image' && e.text === 'pet-room-backdrop' && e.src.length > 0)
+                : undefined;
+            const roomFg = personal.petBackdrop === 'space'
+                ? card.elements.find(e => e.kind === 'image' && e.text === 'pet-room-foreground' && e.src.length > 0)
+                : undefined;
+            const hasRoom = !!roomBg;
+            hasMatchedSpace = !!roomBg && !!roomFg;
+            if (roomBg) {
+                const bgImg = image(roomBg.src, 0, 0, 300, s.height, 0);
+                if (bgImg) bgImg.fit = 'cover';
+                // Soft readability veil over the upper clock area so numerals stay crisp in any lighting.
+                const veil = rect(0, 0, 300, wide ? 150 : 188, '#0E11166C', 0);
+                veil.end = '#0E111600';
+                veil.layer = 0;
+            }
+            const customInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? card.ink : '';
+            const clockColor = hasRoom ? (customInk || '#FFFFFF') : s.ink;
+            const dateLabel = text(month + '月' + day + '日 · ' + shortWeek, 22, wide ? 117 : 20, wide ? 13 : 15, clockColor,
                 wide ? 119 : 256, wide ? 'left' : 'center', 600);
+            if (hasRoom) {
+                dateLabel.shadowBlur = 10;
+                dateLabel.shadowY = 2;
+                dateLabel.shadowColor = '#00000080';
+            }
             // Let the silhouette cross the lower edge of the numerals; keep the date and the upper glyphs clear.
-            const clockDigits = text(hh + ':' + mm, wide ? 20 : 14, wide ? 13 : 43, wide ? 78 : 99, s.ink,
+            const clockDigits = text(hh + ':' + mm, wide ? 20 : 14, wide ? 13 : 43, wide ? 78 : 99, clockColor,
                 wide ? 255 : 272, wide ? 'left' : 'center', 800);
             clockDigits.font = 'digits';
+            if (hasRoom) {
+                clockDigits.shadowBlur = 18;
+                clockDigits.shadowY = 4;
+                clockDigits.shadowColor = '#00000078';
+            }
             if (!front) clockDigits.layer = 2;
+            if (roomFg) {
+                const fgImg = image(roomFg.src, 0, 0, 300, s.height, front ? 3 : 1);
+                if (fgImg) fgImg.fit = 'cover';
+            }
         }
         if (weatherMode && weatherPerf) {
-            const cityLabel = snapshot?.city ? snapshot.city + (weatherCond ? ' · ' + weatherCond : '') : '本地天气';
+            const cityLabel = snapshot?.city ? snapshot.city + (weatherCond ? ' · ' + weatherCond : '') : '点此设置城市';
             if (wide) {
                 const deg = text(weatherPerf.readout, 16, 14, 94, s.ink, 174, 'left', 800);
                 deg.font = 'digits';
@@ -1156,10 +1233,11 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
                 deg.font = 'digits';
                 deg.h = 128;
                 if (!front) deg.layer = 2;
-                if (!snapshot) text('点此设置城市', 20, 268, 12, s.ink, 260, 'center', 500).opacity = .56;
             }
         }
-        if (photo) {
+        if (hasMatchedSpace) {
+            // Matched 3D space foreground already renders XiaoTie in exact perspective.
+        } else if (photo) {
             const face = performance?.pose ?? (!photo.depthEnabled && (hour < 6 || hour >= 22) ? 'sleep' : 'rest');
             const posed = petPoseSource(card.elements, face);
             const src = posed || (clock && photo.depthEnabled && photo.depthForeground ? photo.depthForeground : photo.src);
@@ -1194,7 +1272,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
     else if (id.startsWith('album-')) {
         const album = activeAlbum(cap, tick), cover = album.cover;
         if (id === 'album-standby') {
-            drawTactileTurntable(s, cover, album.title, album.artist, s.ink, s.accent, personal.palette === 'ink' || personal.palette === 'cobalt');
+            drawTactileTurntable(s, cover, album.title, album.artist, s.ink, s.accent, templateContrastInk(s.background) === '#FFFFFF');
         }
         else {
             if (id === 'album-record') {

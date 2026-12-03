@@ -39,7 +39,10 @@ const FRAME = new PetCameraShot(-1.17, 1.02, -.035, .81, -.13, 8.2);
 
 const BEACH = new PetCameraShot(.02,.64,-.15,.18,-.27,17.6);
 const GLASSHOUSE = new PetCameraShot(.06,.81,-.21,.19,-.24,18.1);
+const CLOCK_SPACE_SQ = new PetCameraShot(-.02, .76, .04, .22, -.16, 11.8);
+const CLOCK_SPACE_WIDE = new PetCameraShot(-.42, .56, .04, .22, -.16, 10.6);
 export function petHomeShot(): PetCameraShot { return HOME; }
+export function petClockSpaceShot(wide: boolean): PetCameraShot { return wide ? CLOCK_SPACE_WIDE : CLOCK_SPACE_SQ; }
 
 export function petRoomShot(focus: PetCameraFocus, world:PetWorld='room'): PetCameraShot {
   if (focus === 'pet') return PET;

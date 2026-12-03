@@ -111,7 +111,7 @@ exports.offsetTemplatePath = offsetTemplatePath;
 "TemplateScene":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.cardTemplateScene = exports.templatePhoto = exports.templateContrastInk = exports.templateColors = exports.TemplateScene = exports.TemplateMark = void 0;
+exports.cardTemplateScene = exports.templatePhoto = exports.templateContrastInk = exports.templateColors = exports.ensureReadableInk = exports.TemplateScene = exports.TemplateMark = void 0;
 const PetTimetableScene_1 = require("./PetTimetableScene");
 const PetStagePalette_1 = require("./PetStagePalette");
 const WeatherData_1 = require("./WeatherData");
@@ -135,7 +135,35 @@ const CompositionScene_1 = require("./CompositionScene");
 var TemplateSceneTypes_2 = require("./TemplateSceneTypes");
 Object.defineProperty(exports, "TemplateMark", { enumerable: true, get: function () { return TemplateSceneTypes_2.TemplateMark; } });
 Object.defineProperty(exports, "TemplateScene", { enumerable: true, get: function () { return TemplateSceneTypes_2.TemplateScene; } });
+function relativeLum(hex) {
+    if (!/^#[0-9A-Fa-f]{6}/.test(hex))
+        return 0.5;
+    const ch = [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)].map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+function ensureReadableInk(bg, ink) {
+    const l1 = relativeLum(bg), l2 = relativeLum(ink);
+    const cr = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    return cr >= 3.0 ? ink : templateContrastInk(bg);
+}
+exports.ensureReadableInk = ensureReadableInk;
 function templateColors(card) {
+    const base = presetTemplateColors(card).slice();
+    const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
+    const hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
+    if (hasPaper)
+        base[0] = card.paper;
+    if (hasInk)
+        base[1] = card.ink;
+    else if (hasPaper)
+        base[1] = ensureReadableInk(base[0], base[1]);
+    return base;
+}
+exports.templateColors = templateColors;
+function presetTemplateColors(card) {
     const id = card.template?.id ?? '', p = card.template?.palette ?? '';
     if (id === 'pet-timetable')
         return (0, PetTimetableScene_1.petTimetableColors)(p);
@@ -147,18 +175,29 @@ function templateColors(card) {
         const album = (0, AlbumRotation_1.activeAlbum)(cap);
         const scheme = (0, AlbumAdaptiveColor_1.deriveAlbumScheme)(album.tint || cap.readingTint || '#2855BC');
         if (p === 'cream')
-            return [scheme.lightSurface, scheme.lightInk, scheme.posterBg];
+            return id === 'album-bento' ? ['#F5EFE4', '#2C241B', scheme.posterBg] : [scheme.lightSurface, scheme.lightInk, scheme.posterBg];
         if (p === 'ink')
             return [scheme.darkSurface, scheme.darkInk, scheme.accentBg];
         if (p === 'cobalt')
-            return [scheme.posterBg, scheme.posterInk, scheme.accentBg];
+            return id === 'album-swiss' ? [scheme.accentBg, scheme.accentInk, scheme.posterBg] : [scheme.posterBg, scheme.posterInk, scheme.accentBg];
         if (id === 'album-swiss')
             return [scheme.posterBg, scheme.posterInk, scheme.accentBg];
         if (id === 'album-masthead')
             return [scheme.accentBg, scheme.accentInk, scheme.posterBg];
         if (id === 'album-bento')
             return [scheme.lightSurface, scheme.lightInk, scheme.posterBg];
+        if (id === 'album-crate')
+            return ['#2B231D', '#F5EFE4', scheme.accentBg];
         return [scheme.darkSurface, scheme.darkInk, scheme.accentBg];
+    }
+    if (id === 'dial') {
+        if (p === 'cobalt')
+            return ['#16223A', '#FFFAF0', '#638ED9'];
+        if (p === 'cream')
+            return ['#EFE7D8', '#2E2620', '#DB8D9E'];
+        if (p === 'ink')
+            return ['#16191C', '#FFFAF0', '#AA8CE0'];
+        return ['#171A1D', '#FFFAF0', '#D07DE8'];
     }
     if (id === 'clock-flux') {
         if (p === 'cream')
@@ -295,10 +334,9 @@ function templateColors(card) {
         return ['#1C2C63', '#E9EDFF', '#A4B7EA'];
     return ['#F1EDE3', '#403B30', '#9A6048'];
 }
-exports.templateColors = templateColors;
 function templateContrastInk(color) { const light = parseInt(color.slice(1, 3), 16) * .2126 + parseInt(color.slice(3, 5), 16) * .7152 + parseInt(color.slice(5, 7), 16) * .0722; return light > 155 ? '#26312A' : '#FFFFFF'; }
 exports.templateContrastInk = templateContrastInk;
-function templatePhoto(card) { return card.elements.find(e => e.kind === 'image' && e.src.length > 0); }
+function templatePhoto(card) { return card.elements.find(e => e.kind === 'image' && e.src.length > 0 && e.text !== 'pet-room-backdrop' && e.text !== 'pet-room-foreground'); }
 exports.templatePhoto = templatePhoto;
 function blendBatteryPigment(base, light, amount) {
     let mixed = '#';
@@ -376,12 +414,13 @@ function cardTemplateScene(card, tick) {
         s.height = wide ? 150 : 300;
         const tideRatio = Math.max(0.18, Math.min(0.82, 1 - dayP));
         const tideY = Math.round(s.height * tideRatio);
+        const invInk = ensureReadableInk(s.ink, s.accent);
         if (wide) {
             const topNum = text(hh + ':' + mm, 14, 18, 98, s.ink, 272, 'center', 900);
             topNum.font = 'digits';
             clipMark(topNum, 0, 0, 300, tideY);
             rect(0, tideY, 300, s.height - tideY, s.ink, 0);
-            const botNum = text(hh + ':' + mm, 14, 18, 98, s.accent, 272, 'center', 900);
+            const botNum = text(hh + ':' + mm, 14, 18, 98, invInk, 272, 'center', 900);
             botNum.font = 'digits';
             clipMark(botNum, 0, tideY, 300, s.height - tideY);
         }
@@ -393,10 +432,10 @@ function cardTemplateScene(card, tick) {
             m1.font = 'digits';
             clipMark(m1, 0, 0, 300, tideY);
             rect(0, tideY, 300, 300 - tideY, s.ink, 0);
-            const h2 = text(hh, 16, 16, 122, s.accent, 268, 'center', 900);
+            const h2 = text(hh, 16, 16, 122, invInk, 268, 'center', 900);
             h2.font = 'digits';
             clipMark(h2, 0, tideY, 300, 300 - tideY);
-            const m2 = text(mm, 16, 148, 122, s.accent, 268, 'center', 900);
+            const m2 = text(mm, 16, 148, 122, invInk, 268, 'center', 900);
             m2.font = 'digits';
             clipMark(m2, 0, tideY, 300, 300 - tideY);
         }
@@ -428,11 +467,12 @@ function cardTemplateScene(card, tick) {
         const label = pct + '%';
         const fSize = wide ? 88 : 116;
         const ty = wide ? 26 : 84;
+        const invInk = ensureReadableInk(s.ink, s.accent);
         const baseT = text(label, 14, ty, fSize, s.ink, 272, 'center', 900);
         baseT.font = 'digits';
         clipMark(baseT, cx, 0, 300 - cx, s.height);
         rect(0, 0, cx, s.height, s.ink, 0);
-        const fillT = text(label, 14, ty, fSize, s.accent, 272, 'center', 900);
+        const fillT = text(label, 14, ty, fSize, invInk, 272, 'center', 900);
         fillT.font = 'digits';
         clipMark(fillT, 0, 0, cx, s.height);
         return s;
@@ -442,8 +482,9 @@ function cardTemplateScene(card, tick) {
         const events = (0, CapabilityData_1.agendaItems)(cap, tick);
         const first = events[0], second = events[1];
         const cardInk = templateContrastInk(s.accent);
-        const darkMode = personal.palette === 'cobalt' || personal.palette === 'ink';
+        const darkMode = templateContrastInk(s.background) === '#FFFFFF';
         const subBg = darkMode ? '#1A202C' : '#FFFFFF';
+        const subInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? s.ink : (darkMode ? '#F8FAFC' : '#14161D');
         const prog = first && first.end > first.start ? Math.max(0, Math.min(1, (tick - first.start) / (first.end - first.start))) : 0;
         if (wide) {
             rect(12, 12, 172, 126, s.accent, 22);
@@ -455,7 +496,7 @@ function cardTemplateScene(card, tick) {
             t1.h = 58;
             rect(194, 12, 94, 126, subBg, 22);
             text(second ? (second.allDay ? '全天' : (0, CapabilityData_1.timeText)(second.start)) : '接下来', 206, 24, 17, s.accent, 70, 'left', 700);
-            const t2 = text(second ? second.title : '暂无后续', 206, 62, 18, s.ink, 70, 'left', 700);
+            const t2 = text(second ? second.title : '暂无后续', 206, 62, 18, subInk, 70, 'left', 700);
             t2.lines = 2;
             t2.h = 56;
         }
@@ -469,7 +510,7 @@ function cardTemplateScene(card, tick) {
             t1.lines = 2;
             t1.h = 82;
             rect(16, 212, 268, 72, subBg, 24);
-            text(second ? second.title : '暂无后续', 34, 234, 20, s.ink, 166, 'left', 700);
+            text(second ? second.title : '暂无后续', 34, 234, 20, subInk, 166, 'left', 700);
             text(second ? (second.allDay ? '全天' : (0, CapabilityData_1.timeText)(second.start)) : shortWeek, 204, 234, 19, s.accent, 64, 'right', 800);
         }
         return s;
@@ -481,6 +522,7 @@ function cardTemplateScene(card, tick) {
         const offset = all.length > pageSize ? (Math.max(0, Math.round(cap.calendarOffset ?? 0)) * pageSize) % all.length : 0;
         const shown = all.slice(offset, offset + pageSize);
         const paperColor = personal.palette === 'ink' ? '#FFF5F7' : '#FAF8F2';
+        const receiptInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? s.ink : '#16181D';
         add('circle', 266, 10, 7, 7, '#22C55E');
         rect(18, 18, 264, 16, '#07080B', 8);
         line(28, 24, 272, 24, '#CBD5E1', 2);
@@ -501,22 +543,22 @@ function cardTemplateScene(card, tick) {
         const shade = rect(28, 25, 244, 14, '#00000028', 0);
         shade.end = '#00000000';
         if (!shown.length) {
-            text('今日无待办事项', 44, wide ? 56 : 96, 22, '#16181D', 212, 'center', 800);
+            text('今日无待办事项', 44, wide ? 56 : 96, 22, receiptInk, 212, 'center', 800);
         }
         else {
             shown.forEach((ev, idx) => {
                 const ry = wide ? (44 + idx * 34) : (48 + idx * 48);
-                text(ev.allDay ? '全天' : (0, CapabilityData_1.timeText)(ev.start), 42, ry, 19, idx === 0 ? s.accent : '#16181D', 68, 'left', 800);
-                text(ev.title, 114, ry, 19, '#16181D', 144, 'right', 800);
+                text(ev.allDay ? '全天' : (0, CapabilityData_1.timeText)(ev.start), 42, ry, 19, idx === 0 ? s.accent : receiptInk, 68, 'left', 800);
+                text(ev.title, 114, ry, 19, receiptInk, 144, 'right', 800);
             });
         }
         if (!wide) {
-            line(42, 198, 258, 198, '#16181D', 1.2).opacity = 0.25;
+            line(42, 198, 258, 198, receiptInk, 1.2).opacity = 0.25;
             const widths = [4, 2, 5, 2, 3, 6, 2, 4, 3, 2, 5, 3, 2, 4, 3, 2, 6, 3, 2, 4];
             let bx = 44;
             widths.forEach((bw, bi) => {
                 if (bi % 2 === 0 && bx + bw <= 256)
-                    rect(bx, 214, bw, 36, '#16181D', 0.5);
+                    rect(bx, 214, bw, 36, receiptInk, 0.5);
                 bx += bw + 3.8;
             });
         }
@@ -526,12 +568,13 @@ function cardTemplateScene(card, tick) {
         s.height = wide ? 150 : 300;
         const upcoming = (0, CapabilityData_1.courseInstances)(cap, tick).filter(e => e.end > tick);
         const cur = upcoming[0];
-        const darkMode = personal.palette === 'ink';
+        const darkMode = templateContrastInk(s.background) === '#FFFFFF';
+        const hasCustomInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
         const timeBg = darkMode ? '#1C2230' : '#FFFFFF';
-        const timeInk = darkMode ? '#F8FAFC' : s.ink;
+        const timeInk = hasCustomInk ? s.ink : (darkMode ? '#F8FAFC' : '#14161D');
         const roomInk = templateContrastInk(s.accent);
-        const mainBg = personal.palette === 'cream' ? s.accent : (personal.palette === 'cobalt' ? '#FFFFFF' : '#14161F');
-        const mainInk = personal.palette === 'cream' ? roomInk : (personal.palette === 'cobalt' ? '#064E3B' : '#FFFFFF');
+        const mainBg = hasCustomInk ? s.ink : (personal.palette === 'cream' ? s.accent : (personal.palette === 'cobalt' ? '#FFFFFF' : '#14161F'));
+        const mainInk = hasCustomInk ? templateContrastInk(s.ink) : (personal.palette === 'cream' ? roomInk : (personal.palette === 'cobalt' ? '#064E3B' : '#FFFFFF'));
         if (wide) {
             rect(12, 12, 98, 72, timeBg, 20);
             text(cur ? (0, CapabilityData_1.timeText)(cur.start) : hh + ':' + mm, 18, 30, 28, timeInk, 86, 'center', 800).font = 'digits';
@@ -607,8 +650,10 @@ function cardTemplateScene(card, tick) {
         const scheme = (0, AlbumAdaptiveColor_1.deriveAlbumScheme)(album.tint || cap.readingTint || '#2855BC');
         const title = album.title || (cover ? '精选唱片' : '轻点选择封面');
         const artist = album.artist || (cover ? '本地典藏' : '音乐专辑');
+        const hasCustomPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
+        const hasCustomInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
         if (id === 'album-halo') {
-            if (personal.palette === '' && fluid)
+            if (personal.palette === '' && !hasCustomPaper && fluid)
                 image(fluid, 0, 0, 300, s.height, 0);
             const sz = wide ? 122 : 252, cx = (300 - sz) / 2, cy = (s.height - sz) / 2, rad = wide ? 20 : 28;
             if (cover)
@@ -620,12 +665,13 @@ function cardTemplateScene(card, tick) {
             return s;
         }
         if (id === 'album-mat') {
-            if (personal.palette === '' && fluid) {
+            const useFluid = personal.palette === '' && !hasCustomPaper && !!fluid;
+            if (useFluid) {
                 image(fluid, 0, 0, 300, s.height, 0);
                 rect(0, 0, 300, s.height, '#080B1258', 0);
             }
-            const mainInk = personal.palette === '' && fluid ? '#FFFFFF' : s.ink;
-            const subInk = personal.palette === 'cream' ? scheme.lightSub : scheme.darkSub;
+            const mainInk = hasCustomInk ? s.ink : (useFluid ? '#FFFFFF' : templateContrastInk(s.background));
+            const subInk = hasCustomInk ? s.ink : (useFluid ? scheme.darkSub : (templateContrastInk(s.background) === '#FFFFFF' ? scheme.darkSub : scheme.lightSub));
             if (wide) {
                 if (cover)
                     image(cover, 14, 14, 122, 122, 1, 20);
@@ -651,15 +697,16 @@ function cardTemplateScene(card, tick) {
             return s;
         }
         if (id === 'album-fullbleed') {
-            const pillBg = personal.palette === 'cream' ? scheme.lightSurface : scheme.posterBg;
-            const pillInk = templateContrastInk(pillBg);
+            const useFluid = personal.palette === '' && !hasCustomPaper && !!fluid;
+            const pillBg = hasCustomPaper ? s.background : (personal.palette === 'cream' ? scheme.lightSurface : personal.palette === 'ink' ? scheme.darkSurface : personal.palette === 'cobalt' ? scheme.accentBg : scheme.posterBg);
+            const pillInk = hasCustomInk ? s.ink : templateContrastInk(pillBg);
             if (wide) {
-                if (fluid)
+                if (useFluid)
                     image(fluid, 0, 0, 300, 150, 0);
                 if (cover)
                     image(cover, 0, 0, 150, 150, 1, 0);
                 else
-                    rect(0, 0, 150, 150, scheme.accentBg, 0);
+                    rect(0, 0, 150, 150, s.accent, 0);
                 const pr = rect(132, 92, 154, 42, pillBg, 21);
                 pr.layer = 2;
                 const pt = text(title, 146, 102, 19, pillInk, 126, 'left', 800);
@@ -669,7 +716,7 @@ function cardTemplateScene(card, tick) {
                 if (cover)
                     image(cover, 0, 0, 300, 300, 1, 0);
                 else
-                    rect(0, 0, 300, 300, scheme.accentBg, 0);
+                    rect(0, 0, 300, 300, s.accent, 0);
                 const pr = rect(18, 236, 216, 46, pillBg, 23);
                 pr.layer = 2;
                 const pt = text(title, 34, 248, 20, pillInk, 184, 'left', 800);
@@ -678,8 +725,9 @@ function cardTemplateScene(card, tick) {
             return s;
         }
         if (id === 'album-bento') {
-            const useDark = personal.palette === 'ink';
+            const useDark = templateContrastInk(s.background) === '#FFFFFF';
             const cardBg = useDark ? scheme.darkCard : scheme.lightCard;
+            const cardInk = hasCustomInk ? s.ink : templateContrastInk(cardBg);
             const badgeBg = s.accent, badgeInk = templateContrastInk(badgeBg);
             if (wide) {
                 if (cover)
@@ -690,7 +738,7 @@ function cardTemplateScene(card, tick) {
                 text(trackNo, 160, 24, 26, badgeInk, 44, 'left', 900).font = 'digits';
                 text(artist, 206, 27, 18, badgeInk, 72, 'right', 700);
                 rect(148, 72, 140, 66, cardBg, 18);
-                text(title, 160, 93, 20, s.ink, 116, 'left', 800);
+                text(title, 160, 93, 20, cardInk, 116, 'left', 800);
             }
             else {
                 if (cover)
@@ -701,7 +749,7 @@ function cardTemplateScene(card, tick) {
                 text(trackNo, 224, 30, 34, badgeInk, 54, 'center', 900).font = 'digits';
                 add('circle', 244, 174, 14, 14, badgeInk);
                 rect(14, 216, 272, 70, cardBg, 24);
-                text(title, 30, 238, 21, s.ink, 152, 'left', 800);
+                text(title, 30, 238, 21, cardInk, 152, 'left', 800);
                 text(artist, 188, 240, 18, useDark ? scheme.darkSub : scheme.lightSub, 82, 'right', 700);
             }
             return s;
@@ -718,7 +766,7 @@ function cardTemplateScene(card, tick) {
                     rect(168, 16, 118, 118, s.accent, 14);
             }
             else {
-                text(artist, 20, 18, 20, s.ink, 120, 'left', 800);
+                text(artist, 20, 18, 18, s.ink, 90, 'left', 800);
                 if (cover)
                     image(cover, 116, 18, 166, 166, 1, 16);
                 else
@@ -821,10 +869,11 @@ function cardTemplateScene(card, tick) {
             b.color = '#E2BEDD';
             b.end = '#949FDA';
         }
-        const hand = (deg, len, width) => { const rad = deg * Math.PI / 180; line(150 - Math.sin(rad) * 7, 150 + Math.cos(rad) * 7, 150 + Math.sin(rad) * len, 150 - Math.cos(rad) * len, '#FFFAF0', width); };
+        const handInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? s.ink : (personal.palette === 'cream' ? '#2E2620' : '#FFFAF0');
+        const hand = (deg, len, width) => { const rad = deg * Math.PI / 180; line(150 - Math.sin(rad) * 7, 150 + Math.cos(rad) * 7, 150 + Math.sin(rad) * len, 150 - Math.cos(rad) * len, handInk, width); };
         hand((hour % 12) * 30 + minute / 2, 65, 7);
         hand(minute * 6, 99, 3.6);
-        add('circle', 146, 146, 8, 8, '#FFFAF0');
+        add('circle', 146, 146, 8, 8, handInk);
     }
     else if (id === 'standby') {
         text(hh + ':' + mm, 16, 104, 82, s.ink, 268, 'center', 200);
@@ -963,13 +1012,14 @@ function cardTemplateScene(card, tick) {
         (0, TemplateHorology_1.drawAppleWatchHands)(s, 150, 150, hour, minute, lightDial ? '#2F2A24' : '#DDD6C7', lightDial ? '#FAF5E8' : '#FAF3E3', s.accent, .95);
     }
     else if (id === 'flip') {
-        [hh, mm].forEach((v, i) => { const x = 15 + i * 141; rect(x, 54, 128, 190, '#30322F', 12).end = '#212320'; text(v, x, 80, 100, '#F0EEE5', 128, 'center', 800).font = 'digits'; line(x, 149, x + 128, 149, '#121412', 2); });
+        const digitInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? s.ink : '#F0EEE5';
+        [hh, mm].forEach((v, i) => { const x = 15 + i * 141; rect(x, 54, 128, 190, '#30322F', 12).end = '#212320'; text(v, x, 80, 100, digitInk, 128, 'center', 800).font = 'digits'; line(x, 149, x + 128, 149, '#121412', 2); });
         date();
     }
     else if (id === 'portrait' || id === 'portrait-magazine') {
         s.height = 300 * card.h / card.w;
         const subject = photo?.depthEnabled && !!photo.depthForeground, subjectMode = subject && personal.photoMode !== 'photo', safeDepth = (0, TemplatePhotoComposition_1.photoClockDepthAllowed)(card);
-        const pos = personal.clockPosition ?? 'top', clock = (0, TemplatePhotoComposition_1.photoClockLayout)(300, s.height, pos, id), ink = personal.clockInk || (id === 'portrait-magazine' && photo ? '#FFFFFF' : s.ink);
+        const pos = personal.clockPosition ?? 'top', clock = (0, TemplatePhotoComposition_1.photoClockLayout)(300, s.height, pos, id), ink = personal.clockInk || (id === 'portrait-magazine' && photo && !subjectMode ? '#FFFFFF' : s.ink);
         if (photo) {
             const frame = (0, TemplatePhotoComposition_1.portraitPhotoFrame)(card, photo);
             if (subjectMode) {
@@ -984,12 +1034,12 @@ function cardTemplateScene(card, tick) {
                     if (pos.startsWith('bottom')) {
                         const sc = rect(0, Math.max(0, s.height - scrimH), 300, scrimH, '#06090F00');
                         sc.end = '#06090F58';
-                        sc.layer = 1;
+                        sc.layer = 2;
                     }
                     else {
                         const sc = rect(0, 0, 300, scrimH, '#06090F4E');
                         sc.end = '#06090F00';
-                        sc.layer = 1;
+                        sc.layer = 2;
                     }
                 }
                 if (subject && personal.depth) {
@@ -1522,16 +1572,51 @@ function cardTemplateScene(card, tick) {
         const performance = weatherMode ? weatherPerf : (clock ? undefined : (0, PetTemplatePerformance_1.petCountdownPerformance)(left));
         const offset = (!weatherMode && performance) ? (0, PetTemplatePerformance_1.petDuetOffset)(id, wide, performance.readout) : 0;
         const box = (0, TemplateActions_1.petTemplatePortraitBox)(id, wide, offset), px = box.x, py = box.y, size = box.size;
+        let hasMatchedSpace = false;
         if (clock) {
-            text(month + '月' + day + '日 · ' + shortWeek, 22, wide ? 117 : 20, wide ? 13 : 15, s.ink, wide ? 119 : 256, wide ? 'left' : 'center', 600);
+            const roomBg = personal.petBackdrop === 'space'
+                ? card.elements.find(e => e.kind === 'image' && e.text === 'pet-room-backdrop' && e.src.length > 0)
+                : undefined;
+            const roomFg = personal.petBackdrop === 'space'
+                ? card.elements.find(e => e.kind === 'image' && e.text === 'pet-room-foreground' && e.src.length > 0)
+                : undefined;
+            const hasRoom = !!roomBg;
+            hasMatchedSpace = !!roomBg && !!roomFg;
+            if (roomBg) {
+                const bgImg = image(roomBg.src, 0, 0, 300, s.height, 0);
+                if (bgImg)
+                    bgImg.fit = 'cover';
+                // Soft readability veil over the upper clock area so numerals stay crisp in any lighting.
+                const veil = rect(0, 0, 300, wide ? 150 : 188, '#0E11166C', 0);
+                veil.end = '#0E111600';
+                veil.layer = 0;
+            }
+            const customInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink) ? card.ink : '';
+            const clockColor = hasRoom ? (customInk || '#FFFFFF') : s.ink;
+            const dateLabel = text(month + '月' + day + '日 · ' + shortWeek, 22, wide ? 117 : 20, wide ? 13 : 15, clockColor, wide ? 119 : 256, wide ? 'left' : 'center', 600);
+            if (hasRoom) {
+                dateLabel.shadowBlur = 10;
+                dateLabel.shadowY = 2;
+                dateLabel.shadowColor = '#00000080';
+            }
             // Let the silhouette cross the lower edge of the numerals; keep the date and the upper glyphs clear.
-            const clockDigits = text(hh + ':' + mm, wide ? 20 : 14, wide ? 13 : 43, wide ? 78 : 99, s.ink, wide ? 255 : 272, wide ? 'left' : 'center', 800);
+            const clockDigits = text(hh + ':' + mm, wide ? 20 : 14, wide ? 13 : 43, wide ? 78 : 99, clockColor, wide ? 255 : 272, wide ? 'left' : 'center', 800);
             clockDigits.font = 'digits';
+            if (hasRoom) {
+                clockDigits.shadowBlur = 18;
+                clockDigits.shadowY = 4;
+                clockDigits.shadowColor = '#00000078';
+            }
             if (!front)
                 clockDigits.layer = 2;
+            if (roomFg) {
+                const fgImg = image(roomFg.src, 0, 0, 300, s.height, front ? 3 : 1);
+                if (fgImg)
+                    fgImg.fit = 'cover';
+            }
         }
         if (weatherMode && weatherPerf) {
-            const cityLabel = snapshot?.city ? snapshot.city + (weatherCond ? ' · ' + weatherCond : '') : '本地天气';
+            const cityLabel = snapshot?.city ? snapshot.city + (weatherCond ? ' · ' + weatherCond : '') : '点此设置城市';
             if (wide) {
                 const deg = text(weatherPerf.readout, 16, 14, 94, s.ink, 174, 'left', 800);
                 deg.font = 'digits';
@@ -1547,11 +1632,12 @@ function cardTemplateScene(card, tick) {
                 deg.h = 128;
                 if (!front)
                     deg.layer = 2;
-                if (!snapshot)
-                    text('点此设置城市', 20, 268, 12, s.ink, 260, 'center', 500).opacity = .56;
             }
         }
-        if (photo) {
+        if (hasMatchedSpace) {
+            // Matched 3D space foreground already renders XiaoTie in exact perspective.
+        }
+        else if (photo) {
             const face = performance?.pose ?? (!photo.depthEnabled && (hour < 6 || hour >= 22) ? 'sleep' : 'rest');
             const posed = (0, PetTemplatePerformance_1.petPoseSource)(card.elements, face);
             const src = posed || (clock && photo.depthEnabled && photo.depthForeground ? photo.depthForeground : photo.src);
@@ -1584,7 +1670,7 @@ function cardTemplateScene(card, tick) {
     else if (id.startsWith('album-')) {
         const album = (0, AlbumRotation_1.activeAlbum)(cap, tick), cover = album.cover;
         if (id === 'album-standby') {
-            (0, TemplateHorology_1.drawTactileTurntable)(s, cover, album.title, album.artist, s.ink, s.accent, personal.palette === 'ink' || personal.palette === 'cobalt');
+            (0, TemplateHorology_1.drawTactileTurntable)(s, cover, album.title, album.artist, s.ink, s.accent, templateContrastInk(s.background) === '#FFFFFF');
         }
         else {
             if (id === 'album-record') {
@@ -1709,7 +1795,24 @@ function petLessonPosition(cap, tick, wide) {
 }
 exports.petLessonPosition = petLessonPosition;
 function petTimetableScene(card, tick, wide) {
-    const scene = new TemplateSceneTypes_1.TemplateScene(), c = courseColors(card.template?.palette ?? '');
+    const scene = new TemplateSceneTypes_1.TemplateScene(), base = courseColors(card.template?.palette ?? '');
+    const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
+    const hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
+    const bg = hasPaper ? card.paper : base.background;
+    const bgLight = parseInt(bg.slice(1, 3), 16) * 0.2126 + parseInt(bg.slice(3, 5), 16) * 0.7152 + parseInt(bg.slice(5, 7), 16) * 0.0722 > 155;
+    const baseInkLight = parseInt(base.ink.slice(1, 3), 16) * 0.2126 + parseInt(base.ink.slice(3, 5), 16) * 0.7152 + parseInt(base.ink.slice(5, 7), 16) * 0.0722 > 155;
+    const ink = hasInk ? card.ink : (hasPaper && bgLight === baseInkLight ? (bgLight ? '#26312A' : '#F6F0DF') : base.ink);
+    const adaptInk = hasInk || (hasPaper && bgLight === baseInkLight);
+    const c = {
+        background: bg,
+        ink,
+        accent: base.accent,
+        soft: adaptInk ? ink + 'AA' : base.soft,
+        rule: adaptInk ? ink + '26' : base.rule,
+        future: base.future,
+        elapsed: base.elapsed,
+        fill: base.fill
+    };
     scene.height = wide ? 150 : 300;
     scene.background = c.background;
     scene.ink = c.ink;
@@ -4814,12 +4917,12 @@ function normalizeCardTemplate(raw) {
         return undefined;
     const definition = templateDefinition(raw.id);
     const sources = definition.kind === 'ensemble' ? definition.sources.slice(1).map((k, index) => { const cap = raw.sources?.[index]; return cap?.k === k ? JSON.parse(JSON.stringify(cap)) : { k: k }; }) : undefined;
-    return { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: typeof raw.depthGrid === 'string' && /^[0-9a-f]{256}$/i.test(raw.depthGrid) ? raw.depthGrid.toLowerCase() : undefined, clockPosition: ['top-left', 'top', 'top-right', 'bottom-left', 'bottom', 'bottom-right'].includes(raw.clockPosition ?? '') ? raw.clockPosition : 'top', clockAuto: raw.clockAuto === true, clockInk: ['#FFFFFF', '#202222'].includes(raw.clockInk ?? '') ? raw.clockInk : '', photoFraming: raw.photoFraming === 'cover' ? 'cover' : 'fit', photoMode: raw.photoMode === 'photo' ? 'photo' : 'subject', background: raw.background === 'smart' ? 'smart' : 'template', sources: sources, version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, petAppearance: isPetTemplate(raw.id) && (raw.petAppearance === 'space' || raw.petAppearance === 'photo') ? raw.petAppearance : undefined, petForeground: (raw.id === 'pet-depth-clock' || raw.id === 'pet-weather') && raw.petForeground === false ? false : undefined, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) };
+    return { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: typeof raw.depthGrid === 'string' && /^[0-9a-f]{256}$/i.test(raw.depthGrid) ? raw.depthGrid.toLowerCase() : undefined, clockPosition: ['top-left', 'top', 'top-right', 'bottom-left', 'bottom', 'bottom-right'].includes(raw.clockPosition ?? '') ? raw.clockPosition : 'top', clockAuto: raw.clockAuto === true, clockInk: ['#FFFFFF', '#202222'].includes(raw.clockInk ?? '') ? raw.clockInk : '', photoFraming: raw.photoFraming === 'cover' ? 'cover' : 'fit', photoMode: raw.photoMode === 'photo' ? 'photo' : 'subject', background: raw.background === 'smart' ? 'smart' : 'template', sources: sources, version: 1, id: raw.id, palette: ['', 'cobalt', 'cream', 'ink'].includes(raw.palette) ? raw.palette : '', fill: raw.fill === true, depth: raw.depth !== false, petAppearance: isPetTemplate(raw.id) && (raw.petAppearance === 'space' || raw.petAppearance === 'photo') ? raw.petAppearance : undefined, petBackdrop: raw.id === 'pet-depth-clock' && raw.petBackdrop === 'space' ? 'space' : undefined, petForeground: (raw.id === 'pet-depth-clock' || raw.id === 'pet-weather') && raw.petForeground === false ? false : undefined, zoom: Math.max(.25, Math.min(4, Number.isFinite(raw.zoom) ? raw.zoom : 1)), offsetX: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetX) ? raw.offsetX : 0)), offsetY: Math.max(-1, Math.min(1, Number.isFinite(raw.offsetY) ? raw.offsetY : 0)) };
 }
 exports.normalizeCardTemplate = normalizeCardTemplate;
 function newCardTemplate(id) { const cover = id === 'portrait-magazine' || id === 'mix-portrait' || id === 'anniversary-photo'; return { photoMode: cover ? 'photo' : 'subject', photoFraming: cover ? 'cover' : 'fit', background: 'template', version: 1, id, palette: '', fill: false, depth: true, petAppearance: isPetTemplate(id) ? 'space' : undefined, zoom: 1, offsetX: 0, offsetY: 0 }; }
 exports.newCardTemplate = newCardTemplate;
-function copyCardTemplate(raw, includeSources = true) { return raw ? { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: raw.depthGrid, clockPosition: raw.clockPosition, clockAuto: raw.clockAuto, clockInk: raw.clockInk, photoFraming: raw.photoFraming, photoMode: raw.photoMode, background: raw.background, sources: includeSources && raw.sources ? JSON.parse(JSON.stringify(raw.sources)) : undefined, version: raw.version, id: raw.id, palette: raw.palette, fill: raw.fill, depth: raw.depth, petForeground: raw.petForeground, petAppearance: raw.petAppearance, zoom: raw.zoom, offsetX: raw.offsetX, offsetY: raw.offsetY } : undefined; }
+function copyCardTemplate(raw, includeSources = true) { return raw ? { freePlacement: normalizeTemplatePlacement(raw.freePlacement), depthGrid: raw.depthGrid, clockPosition: raw.clockPosition, clockAuto: raw.clockAuto, clockInk: raw.clockInk, photoFraming: raw.photoFraming, photoMode: raw.photoMode, background: raw.background, sources: includeSources && raw.sources ? JSON.parse(JSON.stringify(raw.sources)) : undefined, version: raw.version, id: raw.id, palette: raw.palette, fill: raw.fill, depth: raw.depth, petForeground: raw.petForeground, petAppearance: raw.petAppearance, petBackdrop: raw.petBackdrop, zoom: raw.zoom, offsetX: raw.offsetX, offsetY: raw.offsetY } : undefined; }
 exports.copyCardTemplate = copyCardTemplate;
 
 },
@@ -6033,7 +6136,17 @@ const TimeCapabilities_1 = require("./TimeCapabilities");
 function compositionScene(card, tick) {
     const composition = (0, CompositionCatalog_2.compositionDefinition)(card.template?.id ?? '');
     if (composition) {
-        const layout = (0, CompositionCatalog_2.compositionLayout)(composition, card.w / card.h), out = new TemplateSceneTypes_1.TemplateScene(), caps = (0, TemplateSources_1.cardCapabilities)(card), colors = (0, CompositionCatalog_1.compositionColors)(composition.id, card.template?.palette ?? '');
+        const layout = (0, CompositionCatalog_2.compositionLayout)(composition, card.w / card.h), out = new TemplateSceneTypes_1.TemplateScene(), caps = (0, TemplateSources_1.cardCapabilities)(card), colors = (0, CompositionCatalog_1.compositionColors)(composition.id, card.template?.palette ?? '').slice();
+        const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper), hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
+        if (hasPaper)
+            colors[0] = card.paper;
+        if (hasInk)
+            colors[1] = card.ink;
+        else if (hasPaper) {
+            const cBg = accentInk(colors[0]), cInk = accentInk(colors[1]);
+            if (cBg === cInk)
+                colors[1] = cBg;
+        }
         out.width = layout.width;
         out.height = layout.height;
         out.background = colors[0];
@@ -6046,6 +6159,8 @@ function compositionScene(card, tick) {
             item.template.sources = undefined;
             item.capability = caps[index] ?? { k: slot.kind };
             item.elements = card.elements;
+            item.paper = card.paper;
+            item.ink = card.ink;
             item.w = slot.w;
             item.h = slot.h;
             const scene = compositionScene(item, tick);
@@ -6082,7 +6197,17 @@ function compositionScene(card, tick) {
     const id = card.template?.id ?? '', slot = (0, CompositionCatalog_1.compositionSlot)(id), face = (0, CompositionCatalog_1.compositionOwner)(id);
     if (!slot || !face)
         return undefined;
-    const s = new TemplateSceneTypes_1.TemplateScene(), colors = (0, CompositionCatalog_1.compositionColors)(face.id, card.template?.palette ?? '');
+    const s = new TemplateSceneTypes_1.TemplateScene(), colors = (0, CompositionCatalog_1.compositionColors)(face.id, card.template?.palette ?? '').slice();
+    const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper), hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
+    if (hasPaper)
+        colors[0] = card.paper;
+    if (hasInk)
+        colors[1] = card.ink;
+    else if (hasPaper) {
+        const cBg = accentInk(colors[0]), cInk = accentInk(colors[1]);
+        if (cBg === cInk)
+            colors[1] = cBg;
+    }
     s.background = colors[0];
     s.ink = colors[1];
     s.accent = colors[2];
@@ -6102,13 +6227,12 @@ function compositionScene(card, tick) {
         text(hh + ':' + mm, 18, wide ? 43 : 56, wide ? 66 : 81, wide ? 152 : 264, 'left', 'digits');
     }
     else if (id === 'face-desk-calendar') {
-        text(now.getFullYear() + ' / ' + ('0' + (now.getMonth() + 1)).slice(-2), 0, 0, H > 200 ? 30 : 17, 300);
         if (H > 200) {
-            ['日', '一', '二', '三', '四', '五', '六'].forEach((v, i) => { text(v, i * 43, 57, 20, 40, 'center'); });
+            ['日', '一', '二', '三', '四', '五', '六'].forEach((v, i) => { text(v, i * 43, 14, 20, 40, 'center'); });
             (0, CapabilityCalendar_1.calendarCells)(now).forEach((day, i) => {
                 if (!day)
                     return;
-                const x = i % 7 * 43, y = 101 + Math.floor(i / 7) * 41;
+                const x = i % 7 * 43, y = 60 + Math.floor(i / 7) * 44;
                 if (day === now.getDate())
                     rect(x + 2, y - 2, 36, 36, s.accent, 18);
                 const m = text(String(day), x, y, 24, 40, 'center');
@@ -6121,8 +6245,8 @@ function compositionScene(card, tick) {
                 const x = i * 43, d = new Date(now);
                 d.setDate(now.getDate() - now.getDay() + i);
                 if (i === now.getDay())
-                    rect(x + 1, 35, 37, H - 36, s.accent, 18);
-                const a = text(v, x, 44, 14, 39, 'center'), b = text(String(d.getDate()), x, 77, 25, 39, 'center', 'digits');
+                    rect(x + 1, 14, 37, H - 20, s.accent, 18);
+                const a = text(v, x, 24, 14, 39, 'center'), b = text(String(d.getDate()), x, 58, 25, 39, 'center', 'digits');
                 if (i === now.getDay()) {
                     a.color = accentInk(s.accent);
                     b.color = accentInk(s.accent);
@@ -6291,7 +6415,7 @@ function compositionScene(card, tick) {
             const n = text(lbl, cx + Math.sin(a) * nr - 14, cy - Math.cos(a) * nr - 7, wide ? 12.5 : 11.5, 28, 'center');
             n.weight = 600;
         });
-        const lightSurface = card.template?.palette === 'cream';
+        const lightSurface = accentInk(s.background) !== '#FFFFFF';
         (0, TemplateHorology_1.drawAppleWatchHands)(s, cx, cy, hour, min, lightSurface ? '#2E343B' : '#DCDFE6', lightSurface ? '#FAF6EE' : '#FFFFFF', s.accent, hs);
         if (!wide) {
             const wk = text(date + ' · ' + week, 144, 34, 12.5, 136);
@@ -9707,4 +9831,4 @@ exports.creationDimension = creationDimension;
 function creationAspect(dimension) { return dimension === '2*4' ? 2 : 1; }
 exports.creationAspect = creationAspect;
 
-}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"c2ddf98eaab536b0fc84ad5dcb2f32eed9051f59465ca1f6c3537dfcd1d91ace"};})(globalThis);
+}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"fc747418e6771bb1c37c8e9217834ebac5dc118b89109f5ceaa04d01a17b06c4"};})(globalThis);

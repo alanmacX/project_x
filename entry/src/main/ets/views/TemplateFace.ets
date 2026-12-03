@@ -28,7 +28,7 @@ export struct TemplateFace {
   private decodedWeatherKey:string='';
   private decodedWeather:WeatherSnapshot|null=null;
   @State cachedScene:TemplateScene=new TemplateScene();
-  private scene():TemplateScene{if(this.cachedCard!==this.card||this.cachedTick!==this.tick||this.cachedWeatherKey!==this.cachedWeather){this.cachedCard=this.card;this.cachedTick=this.tick;this.cachedWeatherKey=this.cachedWeather;this.cachedScene=cardTemplateScene(this.cardForScene(),this.tick);}return this.cachedScene;}
+  private scene():TemplateScene{if(this.cachedCard!==this.card||this.cachedTick!==this.tick||this.cachedWeatherKey!==this.cachedWeather){if(this.card.template?.id==='pet-timetable')preparePetCourseFont(this.getUIContext());this.cachedCard=this.card;this.cachedTick=this.tick;this.cachedWeatherKey=this.cachedWeather;this.cachedScene=cardTemplateScene(this.cardForScene(),this.tick);}return this.cachedScene;}
   private cardForScene():FridgeCard {
     if(this.card.capability?.k!=='weatherLocal'||this.card.capability.weatherSnapshot||!this.cachedWeather)return this.card;
     if(this.decodedWeatherKey!==this.cachedWeather){
