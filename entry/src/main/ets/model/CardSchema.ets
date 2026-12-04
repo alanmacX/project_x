@@ -240,7 +240,16 @@ export function shapeRadius(shape: string, scale: number = 1): BorderRadiuses | 
 }
 /** Album geometry approved in the interactive demo; shared by app, export and widget. */
 export function cardCornerRadius(card:FridgeCard,scale:number=1):BorderRadiuses | Length {
-  return card.capability?.k==='album'?ALBUM_CARD_CORNER_RADIUS*scale:shapeRadius(card.shape,scale);
+  const minEdge = Math.min(card.w, card.h);
+  if (card.capability?.k === 'album') {
+    const r = minEdge > 0 ? Math.min(ALBUM_CARD_CORNER_RADIUS, minEdge * 0.12) : ALBUM_CARD_CORNER_RADIUS;
+    return r * scale;
+  }
+  if (card.shape === 'rect') {
+    const r = minEdge > 0 ? Math.min(RECT_CORNER_RADIUS, minEdge * 0.10) : RECT_CORNER_RADIUS;
+    return r * scale;
+  }
+  return shapeRadius(card.shape, scale);
 }
 export function defaultState(): FridgeState { return new FridgeState(); }
 export function bounded(value: number, min: number, max: number, fallback: number): number {

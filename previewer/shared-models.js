@@ -4207,7 +4207,16 @@ function shapeRadius(shape, scale = 1) {
 exports.shapeRadius = shapeRadius;
 /** Album geometry approved in the interactive demo; shared by app, export and widget. */
 function cardCornerRadius(card, scale = 1) {
-    return card.capability?.k === 'album' ? exports.ALBUM_CARD_CORNER_RADIUS * scale : shapeRadius(card.shape, scale);
+    const minEdge = Math.min(card.w, card.h);
+    if (card.capability?.k === 'album') {
+        const r = minEdge > 0 ? Math.min(exports.ALBUM_CARD_CORNER_RADIUS, minEdge * 0.12) : exports.ALBUM_CARD_CORNER_RADIUS;
+        return r * scale;
+    }
+    if (card.shape === 'rect') {
+        const r = minEdge > 0 ? Math.min(exports.RECT_CORNER_RADIUS, minEdge * 0.10) : exports.RECT_CORNER_RADIUS;
+        return r * scale;
+    }
+    return shapeRadius(card.shape, scale);
 }
 exports.cardCornerRadius = cardCornerRadius;
 function defaultState() { return new FridgeState(); }
@@ -10142,4 +10151,4 @@ exports.creationDimension = creationDimension;
 function creationAspect(dimension) { return dimension === '2*4' ? 2 : 1; }
 exports.creationAspect = creationAspect;
 
-}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"24a64854e5f672f9269e06caa6f59f42a831e3e4e58ea354bee8aff6941f2832"};})(globalThis);
+}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"e1b3a059a705831e7e6534e8b3f2b75053f56f0e7359ba36161f2a5388a66e00"};})(globalThis);

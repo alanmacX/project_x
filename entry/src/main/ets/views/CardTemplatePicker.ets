@@ -78,7 +78,7 @@ export struct CardTemplatePicker {
   @State private petPortrait: string = '';
   @State private samplePhoto: string = '';
   @State private sampleCutout: string = '';
-  @State private sampleAlbumCover: string = '';
+  @State private sampleAlbumCovers: string[] = [];
   private tick: number = 0;
   private active: boolean = false;
   private portraitPending: boolean = false;
@@ -112,11 +112,14 @@ export struct CardTemplatePicker {
     };
     const photo = await ensureRaw('sample-tabby.jpg');
     const cutout = await ensureRaw('sample-tabby-cutout.png');
-    const albumCover = await ensureRaw('sample-album-cover.jpg');
-    if (this.active && (photo || cutout || albumCover)) {
+    const album1 = await ensureRaw('sample-album-cover.jpg');
+    const album2 = await ensureRaw('sample-album-cover-3.jpg');
+    const album3 = await ensureRaw('sample-album-cover-2.jpg');
+    const albums: string[] = [album1, album2, album3].filter((u: string): boolean => u.length > 0);
+    if (this.active && (photo || cutout || albums.length > 0)) {
       this.samplePhoto = photo;
       this.sampleCutout = cutout;
-      this.sampleAlbumCover = albumCover;
+      this.sampleAlbumCovers = albums;
       this.cardCache.clear();
       this.source.replace(this.items());
     }
@@ -244,23 +247,31 @@ export struct CardTemplatePicker {
       }
     }
     for (const cap of cardCapabilities(card)) {
-      if (cap.k === 'album' && (this.sampleAlbumCover || this.samplePhoto)) {
-        const albumSrc = this.sampleAlbumCover || this.samplePhoto;
-        const cover: AlbumCover = {
-          id: 'sample-album',
-          cover: albumSrc,
-          background: '',
-          title: '海岸夜行',
-          artist: '落日航线',
-          tint: '#2D487B'
-        };
+      if (cap.k === 'album' && (this.sampleAlbumCovers.length > 0 || this.samplePhoto)) {
+        const srcs = this.sampleAlbumCovers.length > 0 ? this.sampleAlbumCovers : [this.samplePhoto];
+        const catalog: AlbumCover[] = [
+          { id: 'sample-album-1', cover: srcs[0], background: '', title: '海岸夜行', artist: '落日航线', tint: '#2D487B' },
+          { id: 'sample-album-2', cover: srcs[1] || srcs[0], background: '', title: '林檎标本', artist: '植物志', tint: '#A6382A' },
+          { id: 'sample-album-3', cover: srcs[2] || srcs[0], background: '', title: '海风邮政', artist: '岛屿电台', tint: '#2A6C7E' }
+        ];
+        const primaryIdx = (id === 'album-mat' || id === 'album-bento' || id === 'album-ink')
+          ? 1
+          : (id === 'album-fullbleed' || id === 'album-sleeve-stage')
+            ? 2
+            : 0;
+        const ordered: AlbumCover[] = [
+          catalog[primaryIdx],
+          catalog[(primaryIdx + 1) % catalog.length],
+          catalog[(primaryIdx + 2) % catalog.length]
+        ];
+        const cover = ordered[0];
         cap.albumId = cover.id;
         cap.albumCover = cover.cover;
         cap.albumBackground = cover.background;
         cap.title = cover.title;
         cap.artist = cover.artist;
         cap.readingTint = cover.tint;
-        cap.albumItems = [cover];
+        cap.albumItems = ordered;
       } else if (cap.k === 'agenda' && (!cap.events || cap.events.length === 0)) {
         const items: AgendaItem[] = [
           { id: 'e1', title: '产品视觉评审', start: this.tick + 1800000, end: this.tick + 5400000, location: '3F 工作室', allDay: false },
