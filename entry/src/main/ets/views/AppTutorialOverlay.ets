@@ -1,18 +1,24 @@
 import { HdsNavigation, HdsNavigationTitleMode, IconStyleMode, TextStyleMode } from '@kit.UIDesignKit';
 import { curves, SymbolGlyphModifier } from '@kit.ArkUI';
+import { fileIo } from '@kit.CoreFileKit';
 import { AppDesign } from '../model/AppDesign';
-import { BOARD_W, FridgeCard } from '../model/CardSchema';
+import { BOARD_W, CapBlock, CanvasElement, ElementBox, FridgeCard, ShapePoint } from '../model/CardSchema';
 import { CanvasEntry } from '../model/CanvasLibrary';
 import { CanvasRotation } from '../model/CanvasRotation';
 import { SceneRule } from '../model/SceneScheduleSchema';
 import { makeTemplateCards, applyPetTemplatePortrait } from '../model/TemplateFactory';
 import { PetClockSpaceFiles, setPetClockRoomAssets } from '../model/PetAppearanceProjection';
 import { widgetFrameMetrics } from '../model/WidgetFrameGeometry';
-import { immersiveChrome, menuBackground } from '../model/ChromeMaterial';
+import { immersiveChrome, menuBackground, sheetBackground } from '../model/ChromeMaterial';
 import { navigationChrome } from '../model/NavigationChrome';
 import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
+import { editorReadingPlacement } from '../model/EditorVisualChoices';
+import { MET_SOURCE, WEATHER_KIND, WeatherSnapshot } from '../model/WeatherData';
 import { CardFace } from './CardFace';
+import { CardTemplatePicker } from './CardTemplatePicker';
+import { EditorVisualChoices } from './EditorVisualChoices';
 import { SceneSchedulePanel } from './SceneSchedulePanel';
+import { SettingsSegmented } from './SettingsSegmented';
 
 interface TutorialStepSpec {
   id: string;
@@ -22,9 +28,14 @@ interface TutorialStepSpec {
 
 const TUTORIAL_STEPS: TutorialStepSpec[] = [
   {
-    id: 'canvas',
-    title: '自由贴放，也能直接铺满',
-    body: '点右下角「+」加卡片，选中后可编辑，或点「铺满」占满整张画布。'
+    id: 'scratch',
+    title: '从 0 做出一张专属卡片',
+    body: '用「主体抠图」做出异形贴纸，再叠加「天气」等动态能力，自由拼出你的卡片。'
+  },
+  {
+    id: 'templates',
+    title: '精致模版等你来探索',
+    body: '小贴空间、景深照片、台历日程与一体表盘，挑一张套用，再按自己喜好微调。'
   },
   {
     id: 'schedule',
@@ -43,13 +54,33 @@ const TUTORIAL_STEPS: TutorialStepSpec[] = [
   },
   {
     id: 'ai',
-    title: '让 AI 直接帮你做画布',
-    body: '装好官方 Skill，跟 Coding Agent 说出想要的风格，导出 .fridge 就能直接导入微调。'
+    title: '用 AI 生成专属自定义画布',
+    body: '装好 fridge-create Skill，在 Antigravity 里直接生成自由拼贴的 .fridge 画布，导入就能继续编辑。'
   }
 ];
 
 const REAL_W: number = 390;
 const REAL_H: number = 560;
+
+// Normalized outer silhouette polygon of resources/rawfile/tutorial-mascot-cutout.png
+const MASCOT_OUTLINE: ShapePoint[] = [
+  { x: 0.484, y: 0.059 }, { x: 0.525, y: 0.064 }, { x: 0.561, y: 0.086 }, { x: 0.591, y: 0.120 },
+  { x: 0.614, y: 0.160 }, { x: 0.633, y: 0.201 }, { x: 0.652, y: 0.242 }, { x: 0.672, y: 0.283 },
+  { x: 0.687, y: 0.324 }, { x: 0.696, y: 0.365 }, { x: 0.703, y: 0.406 }, { x: 0.710, y: 0.447 },
+  { x: 0.715, y: 0.488 }, { x: 0.715, y: 0.529 }, { x: 0.708, y: 0.570 }, { x: 0.693, y: 0.611 },
+  { x: 0.678, y: 0.652 }, { x: 0.668, y: 0.693 }, { x: 0.662, y: 0.734 }, { x: 0.658, y: 0.775 },
+  { x: 0.655, y: 0.816 }, { x: 0.654, y: 0.857 }, { x: 0.647, y: 0.895 }, { x: 0.624, y: 0.924 },
+  { x: 0.588, y: 0.940 }, { x: 0.550, y: 0.939 }, { x: 0.527, y: 0.924 }, { x: 0.531, y: 0.899 },
+  { x: 0.550, y: 0.869 }, { x: 0.561, y: 0.837 }, { x: 0.555, y: 0.800 }, { x: 0.539, y: 0.765 },
+  { x: 0.525, y: 0.748 }, { x: 0.517, y: 0.762 }, { x: 0.513, y: 0.797 }, { x: 0.513, y: 0.837 },
+  { x: 0.506, y: 0.871 }, { x: 0.483, y: 0.894 }, { x: 0.447, y: 0.902 }, { x: 0.406, y: 0.901 },
+  { x: 0.369, y: 0.893 }, { x: 0.349, y: 0.876 }, { x: 0.357, y: 0.854 }, { x: 0.385, y: 0.835 },
+  { x: 0.410, y: 0.816 }, { x: 0.415, y: 0.788 }, { x: 0.403, y: 0.751 }, { x: 0.387, y: 0.711 },
+  { x: 0.374, y: 0.670 }, { x: 0.359, y: 0.629 }, { x: 0.339, y: 0.588 }, { x: 0.317, y: 0.547 },
+  { x: 0.298, y: 0.506 }, { x: 0.289, y: 0.465 }, { x: 0.297, y: 0.424 }, { x: 0.320, y: 0.383 },
+  { x: 0.349, y: 0.342 }, { x: 0.380, y: 0.301 }, { x: 0.402, y: 0.261 }, { x: 0.407, y: 0.221 },
+  { x: 0.401, y: 0.180 }, { x: 0.398, y: 0.139 }, { x: 0.413, y: 0.101 }, { x: 0.444, y: 0.072 }
+];
 
 @Component
 export struct AppTutorialOverlay {
@@ -66,17 +97,27 @@ export struct AppTutorialOverlay {
   @State private activeStep: number = 0;
   @State private demoPhase: number = 0;
   @State private tick: number = Math.floor(Date.now() / 60000) * 60000;
+  @State private mascotCutoutUri: string = '';
+
+  // Page 1: From-scratch card evolution (Blank -> Subject Cutout -> Cutout + Weather Capability)
+  @State private demoBlankCard: FridgeCard = new FridgeCard();
+  @State private demoCutoutCard: FridgeCard = new FridgeCard();
+  @State private demoCutoutWeatherCard: FridgeCard = new FridgeCard();
+
+  // Page 3-5: Schedule, Pin, Pet Space
   @State private demoDayCard: FridgeCard = new FridgeCard();
-  @State private demoSideCard: FridgeCard = new FridgeCard();
   @State private demoNightCard: FridgeCard = new FridgeCard();
   @State private demoPinCard: FridgeCard = new FridgeCard();
   @State private demoPetCard: FridgeCard = new FridgeCard();
   @State private demoPetFrontCard: FridgeCard = new FridgeCard();
-  @State private demoAiCard: FridgeCard = new FridgeCard();
   @State private demoRules: SceneRule[] = [];
   @State private demoScenes: CanvasEntry[] = [];
   @State private demoCanvases: CanvasEntry[] = [];
   private demoRotation: CanvasRotation = new CanvasRotation();
+
+  // Page 6: Custom freeform canvas layers generated by AI Skill (NOT built-in templates!)
+  @State private demoAiNoteCard: FridgeCard = new FridgeCard();
+  @State private demoAiWeatherCard: FridgeCard = new FridgeCard();
 
   private swiperController: SwiperController = new SwiperController();
   private demoTimer: number = -1;
@@ -86,6 +127,7 @@ export struct AppTutorialOverlay {
     this.alive = true;
     this.buildDemoCards();
     this.buildDemoSchedules();
+    this.hydrateMascotCutout();
     this.hydratePetDemo();
     this.schedulePhaseAdvance();
   }
@@ -96,6 +138,18 @@ export struct AppTutorialOverlay {
       clearTimeout(this.demoTimer);
       this.demoTimer = -1;
     }
+  }
+
+  private makeDemoWeatherSnapshot(): WeatherSnapshot {
+    const snap = new WeatherSnapshot();
+    snap.source = MET_SOURCE;
+    snap.city = '北京';
+    snap.celsius = 22;
+    snap.condition = '晴';
+    snap.observedAt = this.tick;
+    snap.fetchedAt = this.tick;
+    snap.expiresAt = this.tick + 86400000;
+    return snap;
   }
 
   private makeDemoCard(templateId: string, palette: string, fill: boolean): FridgeCard {
@@ -110,9 +164,136 @@ export struct AppTutorialOverlay {
     return card;
   }
 
+  private buildScratchCards(cutoutUri: string): void {
+    const blank = new FridgeCard();
+    blank.id = 'tut_blank';
+    blank.w = 216;
+    blank.h = 216;
+    blank.shape = 'rect';
+    blank.material = 'cream';
+    this.demoBlankCard = blank;
+
+    const cut = new FridgeCard();
+    cut.id = 'tut_cutout';
+    cut.w = 216;
+    cut.h = 216;
+    cut.shape = cutoutUri.length > 0 ? 'subject' : 'rect';
+    cut.material = 'cream';
+    cut.subjectPhoto = cutoutUri.length > 0;
+    cut.subjectBorder = true;
+    cut.cutout = cutoutUri;
+    cut.outline = [MASCOT_OUTLINE];
+    cut.subjectInk = '#1C2434';
+    this.demoCutoutCard = cut;
+
+    const cw = new FridgeCard();
+    cw.id = 'tut_cutout_weather';
+    cw.w = 216;
+    cw.h = 216;
+    cw.shape = cutoutUri.length > 0 ? 'subject' : 'rect';
+    cw.material = 'cream';
+    cw.subjectPhoto = cutoutUri.length > 0;
+    cw.subjectBorder = true;
+    cw.cutout = cutoutUri;
+    cw.outline = [MASCOT_OUTLINE];
+    cw.subjectInk = '#1C2434';
+    const wCap: CapBlock = {
+      k: WEATHER_KIND,
+      readingBlend: 'cloud',
+      readingStyle: 'surface',
+      readingMaterial: 'paper',
+      readingOpacity: 0.96,
+      weatherSnapshot: this.makeDemoWeatherSnapshot()
+    };
+    cw.capability = wCap;
+    cw.capFree = true;
+    const placed = editorReadingPlacement(cw, 'cloud');
+    placed.x = 0.44;
+    placed.y = 0.56;
+    placed.w = 0.54;
+    placed.h = 0.36;
+    cw.capBox = placed;
+    this.demoCutoutWeatherCard = cw;
+  }
+
+  private buildAiCustomCanvasCards(): void {
+    // Custom freeform note card (NOT a built-in template — pure custom CanvasElements!)
+    const note = new FridgeCard();
+    note.id = 'tut_ai_note';
+    note.w = 180;
+    note.h = 160;
+    note.shape = 'rect';
+    note.material = 'cream';
+    note.paper = '#FFF9E8';
+    note.ink = '#2B2620';
+
+    const dot = new CanvasElement();
+    dot.id = 'ai_el_dot';
+    dot.kind = 'shape';
+    dot.primitive = 'circle';
+    dot.x = 0.10; dot.y = 0.12; dot.w = 0.10; dot.h = 0.11;
+    dot.color = '#D96B43';
+
+    const title = new CanvasElement();
+    title.id = 'ai_el_title';
+    title.kind = 'text';
+    title.text = '周末小清单';
+    title.fs = 20;
+    title.bold = true;
+    title.color = '#2B2620';
+    title.x = 0.24; title.y = 0.10; title.w = 0.68; title.h = 0.18;
+
+    const line1 = new CanvasElement();
+    line1.id = 'ai_el_l1';
+    line1.kind = 'text';
+    line1.text = '· 公园晒太阳';
+    line1.fs = 15;
+    line1.color = '#5C5347';
+    line1.x = 0.12; line1.y = 0.38; line1.w = 0.78; line1.h = 0.16;
+
+    const line2 = new CanvasElement();
+    line2.id = 'ai_el_l2';
+    line2.kind = 'text';
+    line2.text = '· 冰美式 & 拍照';
+    line2.fs = 15;
+    line2.color = '#5C5347';
+    line2.x = 0.12; line2.y = 0.58; line2.w = 0.78; line2.h = 0.16;
+
+    const line3 = new CanvasElement();
+    line3.id = 'ai_el_l3';
+    line3.kind = 'text';
+    line3.text = '· 带小怪兽出门';
+    line3.fs = 15;
+    line3.color = '#5C5347';
+    line3.x = 0.12; line3.y = 0.78; line3.w = 0.78; line3.h = 0.16;
+
+    note.elements = [dot, title, line1, line2, line3];
+    this.demoAiNoteCard = note;
+
+    // Custom freeform weather sticker card
+    const wCard = new FridgeCard();
+    wCard.id = 'tut_ai_weather';
+    wCard.w = 160;
+    wCard.h = 128;
+    wCard.shape = 'rect';
+    wCard.material = 'blue';
+    wCard.paper = '#E6F1FB';
+    wCard.ink = '#1E3A5F';
+    wCard.capability = {
+      k: WEATHER_KIND,
+      readingBlend: 'bare',
+      weatherSnapshot: this.makeDemoWeatherSnapshot()
+    };
+    const box = new ElementBox();
+    box.x = 0.06; box.y = 0.08; box.w = 0.88; box.h = 0.84;
+    wCard.capBox = box;
+    this.demoAiWeatherCard = wCard;
+  }
+
   private buildDemoCards(): void {
+    this.buildScratchCards(this.mascotCutoutUri);
+    this.buildAiCustomCanvasCards();
     this.demoDayCard = this.makeDemoCard('calendar-month', 'cream', false);
-    this.demoSideCard = this.makeDemoCard('agenda-receipt', 'cream', false);
     this.demoNightCard = this.makeDemoCard('mix-nightstand', 'ink', false);
     this.demoPinCard = this.makeDemoCard('clock-bezel', 'cobalt', false);
     this.demoPetCard = this.makeDemoCard('pet-depth-clock', '', true);
@@ -124,18 +305,6 @@ export struct AppTutorialOverlay {
     if (this.demoPetFrontCard.template) {
       this.demoPetFrontCard.template.petBackdrop = 'space';
       this.demoPetFrontCard.template.petForeground = false;
-    }
-    this.demoAiCard = this.makeDemoCard('mix-duo', 'cream', false);
-    const future = new Date(this.tick + 3 * 86400000);
-    const futureStr = future.getFullYear() + '-' + ('0' + (future.getMonth() + 1)).slice(-2) + '-' + ('0' + future.getDate()).slice(-2);
-    if (this.demoAiCard.template && this.demoAiCard.template.sources) {
-      for (let i = 0; i < this.demoAiCard.template.sources.length; i++) {
-        const src = this.demoAiCard.template.sources[i];
-        if (src.k === 'countdown') {
-          src.title = '周末露营';
-          src.date = futureStr;
-        }
-      }
     }
   }
 
@@ -156,6 +325,24 @@ export struct AppTutorialOverlay {
     this.demoScenes = [e1, e2];
     const c1 = new CanvasEntry(); c1.id = 'demo_c1'; c1.name = '我的画布';
     this.demoCanvases = [c1];
+  }
+
+  private async hydrateMascotCutout(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (!context) return;
+    const name = 'tutorial-mascot-cutout.png';
+    const path = context.filesDir + '/' + name;
+    try {
+      if (!fileIo.accessSync(path)) {
+        const bytes = await context.resourceManager.getRawFileContent(name);
+        const file = await fileIo.open(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE);
+        try { await fileIo.write(file.fd, bytes.buffer); } finally { await fileIo.close(file); }
+      }
+      if (!this.alive) return;
+      const uri = 'file://' + path;
+      this.mascotCutoutUri = uri;
+      this.buildScratchCards(uri);
+    } catch (_) {}
   }
 
   private async hydratePetDemo(): Promise<void> {
@@ -185,7 +372,7 @@ export struct AppTutorialOverlay {
         this.demoPhase = (this.demoPhase + 1) % 3;
       });
       this.schedulePhaseAdvance();
-    }, 2200);
+    }, 2400);
   }
 
   private selectStep(index: number): void {
@@ -286,6 +473,44 @@ export struct AppTutorialOverlay {
     .hitTestBehavior(HitTestMode.None)
   }
 
+  /** Verbatim Index.ets editor() HdsNavigation titleBar */
+  @Builder
+  private realEditorNav() {
+    HdsNavigation() {
+    }
+    .titleMode(HdsNavigationTitleMode.MINI)
+    .titleBar({
+      enableComponentSafeArea: false,
+      avoidLayoutSafeArea: false,
+      content: {
+        backIcon: {
+          icon: new SymbolGlyphModifier($r('sys.symbol.arrow_left')).fontSize(20).fontColor([AppDesign.text(this.appDark)]),
+          label: '返回画布',
+          type: IconStyleMode.NORMAL,
+          isEnabled: true,
+          action: () => {}
+        },
+        menu: {
+          maxCount: 4,
+          value: [
+            { content: { icon: new SymbolGlyphModifier($r('sys.symbol.rectangle_and_arrowshape_turn_up_right')).fontColor([AppDesign.text(this.appDark)]), label: '分享卡片', type: IconStyleMode.NORMAL, isEnabled: true, action: () => {} } },
+            { content: { icon: new SymbolGlyphModifier($r('sys.symbol.arrow_counterclockwise')).fontColor([AppDesign.text(this.appDark)]), label: '撤销', type: IconStyleMode.NORMAL, isEnabled: false, action: () => {} } },
+            { content: { icon: new SymbolGlyphModifier($r('sys.symbol.arrow_clockwise')).fontColor([AppDesign.text(this.appDark)]), label: '重做', type: IconStyleMode.NORMAL, isEnabled: false, action: () => {} } },
+            { content: { label: '完成', type: TextStyleMode.NORMAL, isEnabled: true, action: () => {} } }
+          ]
+        }
+      },
+      style: navigationChrome(this.appDark, true)
+    })
+    .hideBackButton(false)
+    .hideToolBar(true)
+    .mode(NavigationMode.Stack)
+    .backgroundColor(Color.Transparent)
+    .width('100%')
+    .height(64)
+    .hitTestBehavior(HitTestMode.None)
+  }
+
   /** Verbatim Index.ets homeDock() */
   @Builder
   private realHomeDock(scheduleMaxPhase: number, pulsePhase: number) {
@@ -356,116 +581,219 @@ export struct AppTutorialOverlay {
     .hitTestBehavior(HitTestMode.None)
   }
 
-  /** Verbatim Index.ets cardActions() */
+  /** Page 1: Verbatim Index.ets editor() building a real subject-cutout + weatherLocal FridgeCard from scratch */
   @Builder
-  private realCardActions(isFilled: boolean) {
-    Row() {
-      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL, role: ButtonRole.ERROR }) {
-        SymbolGlyph($r('sys.symbol.trash')).fontSize(22).fontColor(['#D3423C']).hitTestBehavior(HitTestMode.None)
-      }.width(48).height(44).backgroundColor(Color.Transparent)
-      Divider().vertical(true).width(1).height(24).color(AppDesign.border(this.appDark)).margin({ left: 6, right: 6 })
-      Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
-        Row({ space: 5 }) {
-          SymbolGlyph(isFilled ? $r('sys.symbol.square_and_square') : $r('sys.symbol.fullscreen'))
-            .fontSize(19).fontColor([AppDesign.text(this.appDark)]).hitTestBehavior(HitTestMode.None)
-          Text(isFilled ? '缩回' : '铺满').fontSize(14).fontColor(AppDesign.text(this.appDark)).hitTestBehavior(HitTestMode.None)
-        }
-      }.width(84).height(44).padding(0).backgroundColor(Color.Transparent)
-      Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
-        Row({ space: 8 }) {
-          SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(22).fontColor([AppDesign.text(this.appDark)]).hitTestBehavior(HitTestMode.None)
-          Text('编辑').fontSize(16).fontWeight(FontWeight.Medium).fontColor(AppDesign.text(this.appDark)).hitTestBehavior(HitTestMode.None)
-        }
-      }.width(107).height(44).padding(0).backgroundColor(Color.Transparent)
-    }
-    .width(260)
-    .height(52)
-    .padding(4)
-    .borderRadius(26)
-    .backgroundColor(menuBackground(this.appDark))
-    .shadow({ radius: 22, color: this.appDark ? '#58000000' : '#24000000', offsetY: 8 })
-  }
-
-  /** Chapter 1: Verbatim Index.ets workspace (HdsNavigation + 344x344 Board + CardFace + cardActions + homeDock) */
-  @Builder
-  private stageCanvas() {
+  private stageScratchCard() {
     Stack({ alignContent: Alignment.TopStart }) {
-      this.realWorkspaceNav()
+      this.realEditorNav()
 
-      Stack({ alignContent: Alignment.Center }) {
-        Column().width('100%').height('100%').backgroundColor(this.appDark ? '#201F1C' : '#F3EFE6')
-
-        // Second real CardFace card on the board (replaces any hand-drawn placeholder)
-        Stack() {
+      // Verbatim editorStage(): Left live CardFace + Right editorLayers() strip
+      Row({ space: 10 }) {
+        // Live CardFace preview pane
+        Stack({ alignContent: Alignment.Center }) {
+          // Phase 0: blank cream card
           CardFace({
-            card: this.demoSideCard,
+            card: this.demoBlankCard,
             scaleFactor: 1,
             tick: this.tick,
+            widget: true,
             snapshot: true
           })
-            .width(BOARD_W)
-            .height(BOARD_W)
-        }
-        .width(BOARD_W)
-        .height(BOARD_W)
-        .borderRadius(28)
-        .clip(true)
-        .shadow({ radius: 16, color: '#20000000', offsetY: 6 })
-        .scale({ x: 0.48, y: 0.48 })
-        .translate({ x: -72, y: 66 })
-        .rotate({ angle: -5 })
-        .opacity(this.demoPhase === 2 ? 0 : 1)
+            .width(216)
+            .height(216)
+            .opacity(this.demoPhase === 0 ? 1 : 0)
+            .scale({ x: this.demoPhase === 0 ? 1 : 0.88, y: this.demoPhase === 0 ? 1 : 0.88 })
 
-        Stack() {
+          // Phase 1: Subject Cutout card (user's mascot cutout PNG + die-cut contour)
           CardFace({
-            card: this.demoDayCard,
+            card: this.demoCutoutCard,
             scaleFactor: 1,
             tick: this.tick,
+            widget: true,
             snapshot: true
           })
-            .width(BOARD_W)
-            .height(BOARD_W)
-        }
-        .width(BOARD_W)
-        .height(BOARD_W)
-        .borderRadius(this.demoPhase === 2 ? 0 : 28)
-        .clip(true)
-        .shadow({ radius: this.demoPhase === 2 ? 0 : 20, color: '#26000000', offsetY: 8 })
-        .scale({
-          x: this.demoPhase === 0 ? 0.54 : (this.demoPhase === 1 ? 0.62 : 1),
-          y: this.demoPhase === 0 ? 0.54 : (this.demoPhase === 1 ? 0.62 : 1)
-        })
-        .translate({
-          x: this.demoPhase === 0 ? 44 : (this.demoPhase === 1 ? 26 : 0),
-          y: this.demoPhase === 0 ? 34 : (this.demoPhase === 1 ? -18 : 0)
-        })
-        .rotate({ angle: this.demoPhase === 1 ? 3 : 0 })
+            .width(216)
+            .height(216)
+            .opacity(this.demoPhase === 1 ? 1 : 0)
+            .scale({ x: this.demoPhase === 1 ? 1 : 0.92, y: this.demoPhase === 1 ? 1 : 0.92 })
 
-        Stack() {
-          this.realCardActions(false)
+          // Phase 2: Subject Cutout + Real WeatherLocal capability badge
+          CardFace({
+            card: this.demoCutoutWeatherCard,
+            scaleFactor: 1,
+            tick: this.tick,
+            widget: true,
+            snapshot: true
+          })
+            .width(216)
+            .height(216)
+            .opacity(this.demoPhase === 2 ? 1 : 0)
+            .scale({ x: this.demoPhase === 2 ? 1 : 0.94, y: this.demoPhase === 2 ? 1 : 0.94 })
         }
-        .translate({ y: 122 })
-        .opacity(this.demoPhase === 1 ? 1 : 0)
-        .scale({ x: this.demoPhase === 1 ? 1 : 0.9, y: this.demoPhase === 1 ? 1 : 0.9 })
+        .layoutWeight(1)
+        .height(238)
+
+        // Verbatim Index.ets editorLayers() vertical layer cards (width 84, height 76/80, borderRadius 18)
+        Column({ space: 8 }) {
+          // Base layer card
+          Column({ space: 5 }) {
+            Stack() {
+              if (this.demoPhase === 0) {
+                Column()
+                  .width(34)
+                  .height(34)
+                  .borderRadius(8)
+                  .backgroundColor('#F6F0DF')
+                  .border({ width: 0.6, color: AppDesign.border(this.appDark) })
+              } else if (this.mascotCutoutUri.length > 0) {
+                Image(this.mascotCutoutUri)
+                  .width(42)
+                  .height(42)
+                  .objectFit(ImageFit.Contain)
+                  .draggable(false)
+              }
+            }
+            .width(64)
+            .height(42)
+            .alignContent(Alignment.Center)
+            Text('卡片底板')
+              .fontSize(11)
+              .fontColor(AppDesign.text(this.appDark))
+              .maxLines(1)
+          }
+          .width(82)
+          .height(74)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(18)
+          .backgroundColor(AppDesign.surface(this.appDark))
+          .border({
+            width: this.demoPhase < 2 ? 2 : 0,
+            color: this.appDark ? '#E6D3A2' : '#B29A64'
+          })
+
+          // Weather capability layer (appears in Phase 2, selected with exact gold border)
+          if (this.demoPhase === 2) {
+            Column({ space: 5 }) {
+              SymbolGlyph($r('sys.symbol.sun_max'))
+                .fontSize(22)
+                .fontColor([AppDesign.text(this.appDark)])
+              Text('天气')
+                .fontSize(11)
+                .fontColor(AppDesign.text(this.appDark))
+                .maxLines(1)
+            }
+            .width(82)
+            .height(74)
+            .justifyContent(FlexAlign.Center)
+            .borderRadius(18)
+            .backgroundColor(AppDesign.surface(this.appDark))
+            .border({ width: 2, color: this.appDark ? '#E6D3A2' : '#B29A64' })
+          }
+
+          // Verbatim Index.ets:4210 "+ 添加图层" button
+          Column({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.plus'))
+              .fontSize(20)
+              .fontColor([AppDesign.text(this.appDark)])
+            Text('添加图层')
+              .fontSize(11)
+              .fontColor(AppDesign.text(this.appDark))
+              .maxLines(1)
+          }
+          .width(82)
+          .height(72)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(18)
+          .backgroundColor(AppDesign.surface(this.appDark))
+        }
+        .width(86)
+        .alignItems(HorizontalAlign.Center)
       }
-      .width(BOARD_W)
-      .height(BOARD_W)
-      .position({ x: (REAL_W - BOARD_W) / 2, y: 98 })
-      .borderRadius(this.boardRadius())
-      .clip(true)
-      .border({ width: 0.5, color: AppDesign.border(this.appDark) })
-      .shadow({ radius: 22, color: this.appDark ? '#44000000' : '#14000000', offsetY: 8 })
+      .width('100%')
+      .padding({ left: 14, right: 12 })
+      .position({ x: 0, y: 66 })
+      .alignItems(VerticalAlign.Top)
 
-      this.realHomeDock(-1, 0)
+      // Verbatim Index.ets editorSectionSheet() bottom sheet (SettingsSegmented + EditorVisualChoices)
+      Column({ space: 8 }) {
+        // Sheet grabber bar
+        Column()
+          .width(36)
+          .height(4)
+          .borderRadius(2)
+          .backgroundColor(this.appDark ? '#3AFFFFFF' : '#22000000')
 
-      this.touchRing(REAL_W - 40, REAL_H - 40, 0)
-      this.touchRing(REAL_W * 0.45, 392, 1)
+        // Real SettingsSegmented inspector tabs
+        if (this.demoPhase < 2) {
+          SettingsSegmented({
+            labels: ['形状', '底色'],
+            selectedIndex: 0,
+            appDark: this.appDark
+          })
+            .width('100%')
+            .height(42)
+        } else {
+          SettingsSegmented({
+            labels: ['样式', '位置', '颜色', '数据'],
+            selectedIndex: 0,
+            appDark: this.appDark
+          })
+            .width('100%')
+            .height(42)
+        }
+
+        // Real EditorVisualChoices visual gallery
+        if (this.demoPhase < 2) {
+          EditorVisualChoices({
+            card: this.demoPhase === 1 ? this.demoCutoutCard : this.demoBlankCard,
+            mode: 'shape',
+            selected: this.demoPhase === 1 ? 'subject' : 'rect',
+            appDark: this.appDark
+          })
+        } else {
+          EditorVisualChoices({
+            card: this.demoCutoutWeatherCard,
+            mode: 'reading',
+            selected: 'cloud',
+            appDark: this.appDark
+          })
+        }
+      }
+      .width('100%')
+      .height(232)
+      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+      .borderRadius({ topLeft: 24, topRight: 24 })
+      .backgroundColor(sheetBackground(this.appDark))
+      .shadow({ radius: 22, color: this.appDark ? '#58000000' : '#1A000000', offsetY: -4 })
+      .position({ x: 0, y: REAL_H - 232 })
+      .hitTestBehavior(HitTestMode.None)
+
+      // Subtle step focus ring: Phase 1 highlights "+ 添加图层" to add Weather capability
+      this.touchRing(REAL_W - 55, 184, 1)
     }
     .width(REAL_W)
     .height(REAL_H)
   }
 
-  /** Chapter 2: Verbatim Index.ets workspace + REAL SceneSchedulePanel component */
+  /** Page 2: Verbatim production CardTemplatePicker ("精致模版等你来探索") */
+  @Builder
+  private stageTemplates() {
+    Column() {
+      CardTemplatePicker({
+        appDark: this.appDark,
+        canvasAspect: 1,
+        initialGridWidth: REAL_W - 40,
+        loadPetPortrait: this.loadPetPortrait,
+        loadPetRoomBackdrop: this.loadPetRoomBackdrop
+      })
+    }
+    .width(REAL_W)
+    .height(REAL_H)
+    .backgroundColor(sheetBackground(this.appDark))
+    .hitTestBehavior(HitTestMode.None)
+  }
+
+  /** Page 3: Verbatim Index.ets workspace + REAL SceneSchedulePanel component */
   @Builder
   private stageSchedule() {
     Stack({ alignContent: Alignment.TopStart }) {
@@ -532,7 +860,7 @@ export struct AppTutorialOverlay {
     .height(REAL_H)
   }
 
-  /** Chapter 3: Verbatim Index.ets workspace + real ArkUI Menu() { MenuItem(...) } */
+  /** Page 4: Verbatim Index.ets workspace + real ArkUI Menu() { MenuItem(...) } */
   @Builder
   private stagePinDesktop() {
     Stack({ alignContent: Alignment.TopStart }) {
@@ -595,11 +923,10 @@ export struct AppTutorialOverlay {
     .height(REAL_H)
   }
 
-  /** Chapter 4: Verbatim PetSpaceOverlay HdsNavigation + real pet-depth-clock + real PetLightButton dock */
+  /** Page 5: Verbatim PetSpaceOverlay HdsNavigation + real pet-depth-clock + real PetLightButton dock */
   @Builder
   private stagePetSpace() {
     Stack({ alignContent: Alignment.TopStart }) {
-      // Exact PetSpaceOverlay HdsNavigation titleBar
       HdsNavigation() {
       }
       .titleMode(HdsNavigationTitleMode.MINI)
@@ -656,7 +983,6 @@ export struct AppTutorialOverlay {
       .border({ width: 0.5, color: AppDesign.border(this.appDark) })
       .shadow({ radius: 22, color: this.appDark ? '#44000000' : '#14000000', offsetY: 8 })
 
-      // Exact PetSpaceOverlay 3-button dock (PetLightButton metrics: height 44, inline)
       Row({ space: 10 }) {
         Button({ type: ButtonType.Capsule, buttonStyle: this.demoPhase === 0 ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL }) {
           Row({ space: 5 }) {
@@ -699,220 +1025,266 @@ export struct AppTutorialOverlay {
     .height(REAL_H)
   }
 
-  /** Chapter 5: Authentic Coding Agent UI (Cursor / Claude Code / Codex aesthetic) */
+  /** Page 6: Faithful Antigravity Agent Panel UI generating a CUSTOM FREEFORM CANVAS (.fridge) — NOT a built-in template */
   @Builder
-  private stageCodingAgent() {
+  private stageAntigravityAgent() {
     Column() {
-      // Minimal dark coding-agent session header
+      // Antigravity top conversation bar (clean light/adaptive IDE header)
       Row({ space: 8 }) {
-        Circle().width(8).height(8).fill('#34D399')
-        Text('fridge-create')
-          .fontSize(12)
+        Text('自定义画布创作')
+          .fontSize(13)
           .fontWeight(FontWeight.Medium)
-          .fontFamily('monospace')
-          .fontColor('#A1A1AA')
-        Blank()
-        Text('Skill')
-          .fontSize(11)
-          .fontFamily('monospace')
-          .fontColor('#71717A')
-          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-          .borderRadius(6)
-          .backgroundColor('#23252C')
-          .onClick((): void => this.onOpenSkill('https://gitee.com/alanmac/fridge-signing-system'))
+          .fontColor(this.appDark ? '#ECEEF2' : '#1F2328')
+          .maxLines(1)
+          .layoutWeight(1)
+        SymbolGlyph($r('sys.symbol.plus'))
+          .fontSize(15)
+          .fontColor([this.appDark ? '#8B909B' : '#656D76'])
+        SymbolGlyph($r('sys.symbol.ellipsis_circle'))
+          .fontSize(15)
+          .fontColor([this.appDark ? '#8B909B' : '#656D76'])
       }
       .width('100%')
-      .padding({ left: 18, right: 18, top: 14, bottom: 10 })
+      .height(44)
+      .padding({ left: 16, right: 16 })
 
-      Divider().color('#22242B')
+      Divider().color(this.appDark ? '#2C2E34' : '#EAEDF1')
 
-      // Agent thread body
-      Column({ space: 12 }) {
-        // User prompt block (Coding Agent style, left-aligned with > prefix)
-        Row({ space: 8 }) {
-          Text('>')
-            .fontSize(13)
-            .fontWeight(FontWeight.Bold)
-            .fontFamily('monospace')
-            .fontColor('#60A5FA')
-          Text('帮我做一张 4×4 复古周末看板，带时钟和倒数日')
-            .fontSize(13)
-            .lineHeight(19)
-            .fontColor('#F4F4F5')
-            .layoutWeight(1)
+      // Antigravity Agent thread
+      Column({ space: 10 }) {
+        // User message bubble (Antigravity clean neutral card)
+        Column() {
+          Text('用这只小怪兽抠图和北京天气，帮我做一张 4×4 自由拼贴画布，右边配一张周末手写清单卡片。')
+            .fontSize(12.5)
+            .lineHeight(18)
+            .fontColor(this.appDark ? '#ECEEF2' : '#1F2328')
         }
         .width('100%')
-        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+        .padding({ left: 12, right: 12, top: 9, bottom: 9 })
         .borderRadius(12)
-        .backgroundColor('#1D1F26')
-        .border({ width: 0.5, color: '#2B2E38' })
-        .alignItems(VerticalAlign.Top)
+        .backgroundColor(this.appDark ? '#282A30' : '#F3F4F6')
+        .alignItems(HorizontalAlign.Start)
 
-        // Live tool-call execution trace
-        Column({ space: 7 }) {
-          Row({ space: 8 }) {
-            Text(this.demoPhase >= 0 ? '✓' : '·')
-              .fontSize(12)
-              .fontFamily('monospace')
-              .fontColor('#34D399')
-            Text('Read')
+        // Antigravity Thought disclosure + collapsed tool steps
+        Column({ space: 5 }) {
+          Row({ space: 5 }) {
+            SymbolGlyph($r('sys.symbol.chevron_down'))
+              .fontSize(10)
+              .fontColor([this.appDark ? '#8B909B' : '#6B7280'])
+            Text(this.demoPhase >= 2 ? 'Thought for 3s' : 'Thinking…')
+              .fontSize(11.5)
+              .fontColor(this.appDark ? '#8B909B' : '#6B7280')
+          }
+
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.checkmark'))
               .fontSize(11)
-              .fontWeight(FontWeight.Medium)
-              .fontFamily('monospace')
-              .fontColor('#93C5FD')
-            Text('skills/fridge-create/SKILL.md')
+              .fontColor([this.appDark ? '#9CA3AF' : '#6B7280'])
+            Text('Analyzed fridge-create canvas spec')
               .fontSize(11)
-              .fontFamily('monospace')
-              .fontColor('#A1A1AA')
+              .fontColor(this.appDark ? '#9CA3AF' : '#6B7280')
+              .maxLines(1)
+          }
+
+          Row({ space: 6 }) {
+            SymbolGlyph(this.demoPhase >= 1 ? $r('sys.symbol.checkmark') : $r('sys.symbol.circle'))
+              .fontSize(11)
+              .fontColor([this.appDark ? '#9CA3AF' : '#6B7280'])
+            Text(this.demoPhase >= 1 ? 'Composed 3 custom layers → custom_collage.fridge' : 'Composing custom canvas layers…')
+              .fontSize(11)
+              .fontColor(this.appDark ? '#9CA3AF' : '#6B7280')
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
-          }.width('100%')
-
-          Row({ space: 8 }) {
-            Text(this.demoPhase >= 1 ? '✓' : '▸')
-              .fontSize(12)
-              .fontFamily('monospace')
-              .fontColor(this.demoPhase >= 1 ? '#34D399' : '#FBBF24')
-            Text('Write')
-              .fontSize(11)
-              .fontWeight(FontWeight.Medium)
-              .fontFamily('monospace')
-              .fontColor('#C4B5FD')
-            Text('weekend_board.fridge (4×4)')
-              .fontSize(11)
-              .fontFamily('monospace')
-              .fontColor(this.demoPhase >= 1 ? '#D4D4D8' : '#71717A')
-              .maxLines(1)
-              .layoutWeight(1)
           }
-          .width('100%')
-          .opacity(this.demoPhase >= 0 ? 1 : 0.4)
-
-          Row({ space: 8 }) {
-            Text(this.demoPhase >= 2 ? '✓' : (this.demoPhase === 1 ? '▸' : '·'))
-              .fontSize(12)
-              .fontFamily('monospace')
-              .fontColor(this.demoPhase >= 2 ? '#34D399' : (this.demoPhase === 1 ? '#FBBF24' : '#71717A'))
-            Text('Check')
-              .fontSize(11)
-              .fontWeight(FontWeight.Medium)
-              .fontFamily('monospace')
-              .fontColor('#6EE7B7')
-            Text(this.demoPhase >= 2 ? 'design-contract PASS' : 'validating layout…')
-              .fontSize(11)
-              .fontFamily('monospace')
-              .fontColor(this.demoPhase >= 2 ? '#34D399' : '#71717A')
-              .maxLines(1)
-              .layoutWeight(1)
-          }
-          .width('100%')
-          .opacity(this.demoPhase >= 1 ? 1 : 0.35)
+          .opacity(this.demoPhase >= 1 ? 1 : 0.65)
         }
         .width('100%')
-        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-        .borderRadius(12)
-        .backgroundColor('#181A20')
-        .border({ width: 0.5, color: '#242730' })
+        .padding({ left: 4, right: 4 })
+        .alignItems(HorizontalAlign.Start)
 
-        // Agent summary line (authentic Claude Code / Codex response style)
-        Text(this.demoPhase >= 2
-          ? '已按 4×4 规范生成周末看板，包含时钟、月历与周末露营倒数日，校验通过。'
-          : '正在按 fridge-create 规范排版并校验元素边界…')
+        // Antigravity concise assistant reply
+        Text('已生成 4×4 自由拼贴画布，包含异形抠图、自定义手写清单与天气卡片，导入后可逐层拖拽编辑。')
           .fontSize(12)
           .lineHeight(18)
-          .fontColor(this.demoPhase >= 2 ? '#D4D4D8' : '#71717A')
+          .fontColor(this.appDark ? '#D5D8DF' : '#374151')
           .width('100%')
           .padding({ left: 2, right: 2 })
+          .opacity(this.demoPhase >= 1 ? 1 : 0.3)
 
-        // Agent artifact output card: live real CardFace preview rendered right inside agent output
-        Row({ space: 14 }) {
-          Stack() {
-            CardFace({
-              card: this.demoAiCard,
-              scaleFactor: 158 / BOARD_W,
-              tick: this.tick,
-              snapshot: true
-            })
-              .width(158)
-              .height(158)
-          }
-          .width(158)
-          .height(158)
-          .borderRadius(18)
-          .clip(true)
-          .border({ width: 0.5, color: '#323642' })
-          .shadow({ radius: 16, color: '#55000000', offsetY: 6 })
-
-          Column({ space: 8 }) {
-            Text('weekend_board.fridge')
+        // Antigravity Artifact Card: LIVE CUSTOM FREEFORM CANVAS (3 custom non-template FridgeCards!)
+        Column({ space: 0 }) {
+          // Artifact header strip
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.doc_plaintext'))
               .fontSize(13)
+              .fontColor([this.appDark ? '#A1A6B2' : '#57606A'])
+            Text('custom_collage.fridge')
+              .fontSize(12)
               .fontWeight(FontWeight.Medium)
-              .fontFamily('monospace')
-              .fontColor('#F4F4F5')
+              .fontColor(this.appDark ? '#ECEEF2' : '#1F2328')
+              .layoutWeight(1)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('4×4 · 双栏看板\n可直接导入冰箱贴微调')
-              .fontSize(12)
-              .lineHeight(18)
-              .fontColor('#A1A1AA')
-            Row({ space: 5 }) {
-              SymbolGlyph($r('sys.symbol.square_and_arrow_down')).fontSize(12).fontColor(['#141518'])
-              Text('导入作品').fontSize(12).fontWeight(FontWeight.Medium).fontColor('#141518')
-            }
-            .height(30)
-            .padding({ left: 11, right: 11 })
-            .borderRadius(15)
-            .backgroundColor('#F4F4F5')
+            Text('自定义画布')
+              .fontSize(10.5)
+              .fontColor(this.appDark ? '#9CA3AF' : '#57606A')
+              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+              .borderRadius(6)
+              .backgroundColor(this.appDark ? '#2E3038' : '#EEF0F3')
           }
-          .alignItems(HorizontalAlign.Start)
-          .layoutWeight(1)
+          .width('100%')
+          .padding({ left: 11, right: 11, top: 8, bottom: 8 })
+
+          Divider().color(this.appDark ? '#2C2E34' : '#ECEFF3')
+
+          // Artifact body: live 4x4 freeform custom canvas preview + Import button
+          Row({ space: 12 }) {
+            // Live bespoke custom Canvas board (warm paper backdrop + 3 real custom CardFace cards!)
+            Stack({ alignContent: Alignment.TopStart }) {
+              Column()
+                .width('100%')
+                .height('100%')
+                .backgroundColor('#F4EFE6')
+
+              // Custom Layer 1: Handwritten-style note FridgeCard (top-right, tilted +4°)
+              CardFace({
+                card: this.demoAiNoteCard,
+                scaleFactor: 0.50,
+                tick: this.tick,
+                widget: true,
+                snapshot: true
+              })
+                .width(90)
+                .height(80)
+                .position({ x: 74, y: 10 })
+                .rotate({ angle: 4 })
+
+              // Custom Layer 2: Weather FridgeCard (bottom-right, tilted -2°)
+              CardFace({
+                card: this.demoAiWeatherCard,
+                scaleFactor: 0.48,
+                tick: this.tick,
+                widget: true,
+                snapshot: true
+              })
+                .width(77)
+                .height(61)
+                .position({ x: 84, y: 94 })
+                .rotate({ angle: -2 })
+
+              // Custom Layer 3: Die-cut mascot cutout FridgeCard (left foreground, tilted -5°)
+              CardFace({
+                card: this.demoCutoutCard,
+                scaleFactor: 0.54,
+                tick: this.tick,
+                widget: true,
+                snapshot: true
+              })
+                .width(116)
+                .height(116)
+                .position({ x: -12, y: 34 })
+                .rotate({ angle: -5 })
+            }
+            .width(166)
+            .height(166)
+            .borderRadius(16)
+            .clip(true)
+            .border({ width: 0.6, color: this.appDark ? '#353842' : '#E2DDD2' })
+            .shadow({ radius: 10, color: '#18000000', offsetY: 4 })
+
+            Column({ space: 8 }) {
+              Text('4×4 自由拼贴')
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.appDark ? '#ECEEF2' : '#1F2328')
+              Text('3 个独立自定义图层\n抠图贴纸 · 清单 · 天气')
+                .fontSize(11.5)
+                .lineHeight(17)
+                .fontColor(this.appDark ? '#9CA3AF' : '#656D76')
+              Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.EMPHASIZED }) {
+                Row({ space: 5 }) {
+                  SymbolGlyph($r('sys.symbol.square_and_arrow_down'))
+                    .fontSize(12)
+                    .fontColor([this.appDark ? '#181A1F' : '#FFFFFF'])
+                  Text('导入画布')
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.appDark ? '#181A1F' : '#FFFFFF')
+                }.padding({ left: 12, right: 12 })
+              }
+              .height(32)
+              .padding(0)
+              .backgroundColor(this.appDark ? '#ECEEF2' : '#1F2328')
+              .onClick((): void => this.onOpenSkill('https://gitee.com/alanmac/fridge-signing-system'))
+            }
+            .alignItems(HorizontalAlign.Start)
+            .justifyContent(FlexAlign.Center)
+            .layoutWeight(1)
+          }
+          .width('100%')
+          .padding(11)
         }
         .width('100%')
-        .padding(12)
-        .borderRadius(16)
-        .backgroundColor('#1B1D24')
-        .border({ width: 0.6, color: '#2D313C' })
+        .borderRadius(14)
+        .backgroundColor(this.appDark ? '#23252B' : '#FAFAFB')
+        .border({ width: 0.75, color: this.appDark ? '#343741' : '#E3E6EB' })
         .opacity(this.demoPhase >= 2 ? 1 : (this.demoPhase === 1 ? 0.55 : 0.2))
         .scale({ x: this.demoPhase >= 2 ? 1 : 0.97, y: this.demoPhase >= 2 ? 1 : 0.97 })
       }
       .width('100%')
       .layoutWeight(1)
-      .padding({ left: 16, right: 16, top: 14, bottom: 10 })
+      .padding({ left: 14, right: 14, top: 10, bottom: 8 })
 
-      // Coding Agent bottom prompt composer
-      Row({ space: 8 }) {
-        Text('@fridge-create')
-          .fontSize(11)
-          .fontFamily('monospace')
-          .fontColor('#93C5FD')
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .borderRadius(8)
-          .backgroundColor('#1E293B')
-        Text('描述想要的画布…')
+      // Antigravity bottom Composer card
+      Column({ space: 8 }) {
+        Text('描述想生成的自定义画布…')
           .fontSize(12)
-          .fontColor('#71717A')
-          .layoutWeight(1)
+          .fontColor(this.appDark ? '#787E8B' : '#9CA3AF')
+          .width('100%')
           .maxLines(1)
-        Stack() {
-          SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(13).fontColor(['#141518'])
+
+        Row({ space: 6 }) {
+          SymbolGlyph($r('sys.symbol.plus'))
+            .fontSize(14)
+            .fontColor([this.appDark ? '#9CA3AF' : '#6B7280'])
+          Text('/fridge-create')
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.appDark ? '#D1D5DB' : '#374151')
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .borderRadius(7)
+            .backgroundColor(this.appDark ? '#2E313A' : '#F3F4F6')
+          Text('Planning')
+            .fontSize(11)
+            .fontColor(this.appDark ? '#9CA3AF' : '#6B7280')
+            .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+            .borderRadius(7)
+            .backgroundColor(this.appDark ? '#272930' : '#F8F9FA')
+          Blank()
+          Stack() {
+            SymbolGlyph($r('sys.symbol.arrow_up'))
+              .fontSize(13)
+              .fontColor([this.appDark ? '#181A1F' : '#FFFFFF'])
+          }
+          .width(26)
+          .height(26)
+          .borderRadius(13)
+          .backgroundColor(this.appDark ? '#ECEEF2' : '#1F2328')
         }
-        .width(28)
-        .height(28)
-        .borderRadius(14)
-        .backgroundColor('#F4F4F5')
+        .width('100%')
       }
-      .width(REAL_W - 32)
-      .height(44)
-      .padding({ left: 10, right: 8 })
-      .margin({ bottom: 16 })
-      .borderRadius(14)
-      .backgroundColor('#1C1E25')
-      .border({ width: 0.6, color: '#2D303A' })
+      .width(REAL_W - 28)
+      .padding({ left: 12, right: 10, top: 9, bottom: 8 })
+      .margin({ bottom: 12 })
+      .borderRadius(15)
+      .backgroundColor(this.appDark ? '#24262C' : '#FFFFFF')
+      .border({ width: 0.8, color: this.appDark ? '#353842' : '#DFE3E8' })
+      .shadow({ radius: 10, color: this.appDark ? '#26000000' : '#0E000000', offsetY: 3 })
     }
     .width(REAL_W)
     .height(REAL_H)
-    .backgroundColor('#131418')
+    .backgroundColor(this.appDark ? '#1B1C20' : '#FFFFFF')
   }
 
   /** Renders exact 1:1 REAL_W x REAL_H native screen cleanly scaled to fit viewport */
@@ -920,8 +1292,10 @@ export struct AppTutorialOverlay {
   private stageFrame(stepId: string) {
     Stack({ alignContent: Alignment.Center }) {
       Stack() {
-        if (stepId === 'canvas') {
-          this.stageCanvas()
+        if (stepId === 'scratch') {
+          this.stageScratchCard()
+        } else if (stepId === 'templates') {
+          this.stageTemplates()
         } else if (stepId === 'schedule') {
           this.stageSchedule()
         } else if (stepId === 'pin') {
@@ -929,7 +1303,7 @@ export struct AppTutorialOverlay {
         } else if (stepId === 'pet') {
           this.stagePetSpace()
         } else {
-          this.stageCodingAgent()
+          this.stageAntigravityAgent()
         }
       }
       .width(REAL_W)
@@ -939,8 +1313,8 @@ export struct AppTutorialOverlay {
     .width(this.stageDisplayW())
     .height(this.stageDisplayH())
     .borderRadius(28)
-    .backgroundColor(stepId === 'ai' ? '#131418' : AppDesign.background(this.appDark))
-    .border({ width: 0.8, color: stepId === 'ai' ? '#2A2D36' : (this.appDark ? '#28FFFFFF' : '#16000000') })
+    .backgroundColor(stepId === 'ai' ? (this.appDark ? '#1B1C20' : '#FFFFFF') : AppDesign.background(this.appDark))
+    .border({ width: 0.8, color: this.appDark ? '#28FFFFFF' : '#16000000' })
     .shadow({ radius: 28, color: this.appDark ? '#5C000000' : '#1A000000', offsetY: 12 })
     .clip(true)
   }
