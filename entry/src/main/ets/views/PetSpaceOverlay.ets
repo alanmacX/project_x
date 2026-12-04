@@ -45,9 +45,10 @@ const PET_SPACE_CAPTURE: string = 'petSpaceCapture';
 const PET_SPACE_SEND: string = 'petSpaceSend';
 const PET_SHARE_WIDTH: number = 344;
 const SHARE_POSE_IDS: string[] = ['wave', 'celebrate', 'peek', 'sleep'];
-const PET_GIF_FRAMES: number = 18;
-const PET_GIF_INTERVAL_MS: number = 95;
-const PET_GIF_DELAY_CS: number = 9;
+const PET_GIF_FRAMES: number = 30;
+const PET_GIF_INTERVAL_MS: number = 50;
+const PET_GIF_DELAY_CS: number = 5;
+const PET_GIF_TARGET_WIDTH: number = 480;
 
 export function petHomeX(width: number): number {
   return Math.max(12, width - 94);
@@ -614,8 +615,8 @@ export struct PetSpaceOverlay {
       await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 60); });
 
       const snap = ui.getComponentSnapshot();
-      const maxVp = Math.max(this.screenWidth, this.screenHeight);
-      const captureScale = Math.min(1, 680 / Math.max(1, ui.vp2px(maxVp)));
+      const minVp = Math.min(this.screenWidth, this.screenHeight);
+      const captureScale = Math.min(1, PET_GIF_TARGET_WIDTH / Math.max(1, ui.vp2px(minVp)));
 
       for (let i = 0; i < PET_GIF_FRAMES; i++) {
         if (!this.alive || !this.open || this.backgrounded || request !== this.shareRequest) return;
@@ -630,9 +631,10 @@ export struct PetSpaceOverlay {
         const fw = info.size.width;
         const fh = info.size.height;
         if (fw > 0 && fh > 0) {
-          // Frame the pet room cleanly (4:5 vertical card on phones, 1:1 square on wide tablets)
-          const targetH = Math.min(fh, Math.round(fw * (fh > fw * 1.3 ? 1.25 : 1.0)));
-          const targetW = Math.min(fw, Math.round(targetH * (fh > fw * 1.3 ? 0.8 : 1.0)));
+          // Frame the pet room cleanly (4:5 vertical card ~480x600 on phones, 1:1 square on tablets)
+          const isPortrait = fh > fw * 1.25;
+          const targetW = isPortrait ? fw : Math.min(fw, fh);
+          const targetH = isPortrait ? Math.min(fh, Math.round(fw * 1.25)) : targetW;
           const cropX = Math.max(0, Math.floor((fw - targetW) / 2));
           const cropY = Math.max(0, Math.min(fh - targetH, Math.floor((fh - targetH) * 0.46)));
           if (targetW > 0 && targetH > 0 && (targetW < fw || targetH < fh)) {
@@ -643,7 +645,7 @@ export struct PetSpaceOverlay {
           await frame.release().catch(() => {});
         }
         const elapsed = Date.now() - t0;
-        const waitMs = Math.max(16, PET_GIF_INTERVAL_MS - elapsed);
+        const waitMs = Math.max(4, PET_GIF_INTERVAL_MS - elapsed);
         if (i + 1 < PET_GIF_FRAMES) {
           await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, waitMs); });
         }
