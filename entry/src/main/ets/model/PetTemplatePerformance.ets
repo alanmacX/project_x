@@ -14,7 +14,7 @@ export function isLocalPetPortrait(src: string): boolean {
 
 export const PET_COUNTDOWN_POSES: PetPortraitPose[] = ['peek', 'cheer', 'lookback'];
 export const PET_WEATHER_POSES: PetPortraitPose[] = ['lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
-export const PET_WIDGET_POSES: PetPortraitPose[] = ['peek', 'cheer', 'lookback', 'sleep', 'lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
+export const PET_WIDGET_POSES: PetPortraitPose[] = ['peek', 'cheer', 'lookback', 'sleep'];
 const PET_COURSE_POSES: PetPortraitPose[] = ['cheer', 'sleep'];
 const PET_BATTERY_POSES: PetPortraitPose[] = ['cheer', 'lookback', 'sleep'];
 const PET_CLOCK_POSES: PetPortraitPose[] = ['sleep'];

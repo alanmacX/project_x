@@ -32,6 +32,7 @@ import { CompanionPetSheet } from '../views/CompanionPetSheet';
 import { CompanionPetView } from '../views/CompanionPetView';
 import { removePetFramePhoto } from '../model/PetFramePhoto';
 import { PET_ICON_SIZE, PetSpaceOverlay, petHomeX, petHomeY } from '../views/PetSpaceOverlay';
+import { AppTutorialOverlay } from '../views/AppTutorialOverlay';
 import { PetProfile, PetPlacement, loadPetProfile, savePetProfile, normalizePetProfile, normalizePetPlacement, resolvePetAction, recordPetBondEvent, petAppearanceKey, petClockRoomKey } from '../model/PetProfile';
 import { getLibraryPreferences } from '../model/LibraryStorage';
 import { toggleTemplateCanvasFill } from '../model/TemplateCanvasPlacement';
@@ -261,6 +262,7 @@ struct Index {
   private spaceEditPending:string='';
   private spaceObjectCanvas:string='';
   @State recoveryCenterOpen:boolean=false;
+  @State tutorialOpen:boolean=false;
   @State recoveryFilterIndex:number=0;
   @State startupCandidates:StartupRecoveryCandidate[]=[];
   @State startupRecovering:boolean=false;
@@ -465,9 +467,12 @@ struct Index {
     const materialReady=prepareChromeMaterial();
     this.store.init(this.context,this.routeCanvasId).then(async () => {
       const ctx = this.context;
+      let tutorialSeen = true;
       if (ctx) {
         try {
-          this.petProfile = await loadPetProfile(await getLibraryPreferences(ctx));
+          const prefs = await getLibraryPreferences(ctx);
+          this.petProfile = await loadPetProfile(prefs);
+          tutorialSeen = (await prefs.get('fridge_tutorial_seen_v2', '') as string) === '1';
           publishLocalWeather((await readLocalWeather(ctx)).snapshot);
         } catch (_) {}
       }
@@ -493,6 +498,7 @@ struct Index {
       startupMark('geometry-ready');
       if(!this.alive)return;
       this.ready = true; this.render(); this.retainCanvasImages(); this.queueReadingTints();this.queueRelief(); startupMark('scene-ready');
+      if (!routedLaunch && !tutorialSeen && !this.error) this.tutorialOpen = true;
       this.getUIContext().postFrameCallback(new PreparedTransition(()=>{startupMark('scene-idle');this.checkWeatherLocation(this.foregroundGeneration);},true));
       this.scheduleBackground(); this.routeChanged(); this.viewRouteChanged(); this.incomingTemplateChanged();
       if(!this.viewRouteId && this.routeCanvasId===this.store.state.canvasId)AppStorage.setOrCreate('routeCanvasId','');
@@ -1016,7 +1022,16 @@ struct Index {
     const wait=Math.min(60000,Math.max(100,nextSceneBoundary(withScenePolicy(this.store.state,this.store.catalog,this.appDark),Date.now())-Date.now()));
     this.scheduleTimer=setTimeout(()=>{this.scheduleTimer=-1;this.updateScheduledScene();},wait);
   }
-  private scheduleInteractionBusy():boolean {return !!(this.deletionId||this.scheduleTransition||this.arriving||this.editing||this.viewing||this.heroActive||this.activeBoardId||this.gestureGroup||this.backgroundOpen||this.templateReviewOpen||this.incomingReview||this.sharing||this.busy||this.customizerOpen||this.materialLibraryOpen||this.addCardOpen||this.spaceObjectOpen||this.petSheetOpen||this.petSpaceOpen||this.recoveryCenterOpen||this.canvasMoreOpen);}
+  private closeTutorial(): void {
+    this.tutorialOpen = false;
+    const ctx = this.context;
+    if (!ctx) return;
+    getLibraryPreferences(ctx).then(async (prefs): Promise<void> => {
+      await prefs.put('fridge_tutorial_seen_v2', '1');
+      await prefs.flush();
+    }).catch((): void => {});
+  }
+  private scheduleInteractionBusy():boolean {return !!(this.deletionId||this.scheduleTransition||this.arriving||this.editing||this.viewing||this.heroActive||this.activeBoardId||this.gestureGroup||this.backgroundOpen||this.templateReviewOpen||this.incomingReview||this.sharing||this.busy||this.customizerOpen||this.materialLibraryOpen||this.addCardOpen||this.spaceObjectOpen||this.petSheetOpen||this.petSpaceOpen||this.recoveryCenterOpen||this.tutorialOpen||this.canvasMoreOpen);}
   private clearScheduledSceneState():void {
     this.timedScene=null;this.scheduleOverride=null;this.scheduledName='';this.scheduledFocusId='';
   }
@@ -1199,7 +1214,7 @@ struct Index {
       await prepareSceneImages(this.store.state);
       if(beforeReveal!==null){await beforeReveal();if(!this.alive)return;}
       this.sceneEditing=this.store.catalog.scenes.some(c=>c.id===this.store.state.canvasId);this.scheduleGeneration++;this.clearScheduledSceneState();this.syncSchedules();
-      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.canvasMoreOpen=false;this.cancelGroupTransform();
+      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.canvasMoreOpen=false;this.tutorialOpen=false;this.cancelGroupTransform();
       this.petPlacement=normalizePetPlacement(this.store.state.pet);
       this.selectedId = ''; this.activeBoardId = ''; this.groupSelection = []; this.groupSelecting = false;
       this.syncHostCanvasGeometry();this.layoutBoard();
@@ -1470,9 +1485,10 @@ struct Index {
       }
     } finally { this.repairingSubjects = false; }
   }
-  aboutToDisappear(): void { this.finishPetReturn();this.stopLayerScroll();this.cancelGalleryWarm();this.cancelGalleryTransition();this.canvasFlightGeneration++;this.canvasFlightY=0;this.canvasFlightX=0;this.canvasFlightAngle=0;this.canvasChanging=false; this.reliefGeneration++;if(this.reliefTimer>=0)clearTimeout(this.reliefTimer); this.finishNavMenu(-1); this.finishCardDeletion(); this.enhancementDialog?.close();this.enhancementDialog=null;this.enhancementOpen=false; this.photoCropDialog?.close();this.photoCropDialog=null; this.colorDialog?.close();this.colorDialog=null; if(this.foregroundRefreshTimer>=0)clearTimeout(this.foregroundRefreshTimer); this.capabilityPickerOpen=false;this.scheduleGeneration++;if(this.scheduleTimer>=0)clearTimeout(this.scheduleTimer); this.batteryObserver.stop(); if(this.widgetRouteTimer>=0)clearTimeout(this.widgetRouteTimer); if (this.previewTimer >= 0 || this.gestureGroup.length > 0) this.flushPreview(); this.alive = false; if(this.readingTintTimer>=0)clearTimeout(this.readingTintTimer); if(this.incomingTimer>=0)clearTimeout(this.incomingTimer); this.backgroundGeneration += 1; if (this.backgroundTimer >= 0) clearTimeout(this.backgroundTimer); if (this.maintenanceTimer >= 0) clearTimeout(this.maintenanceTimer); if (this.transitionTimer >= 0) clearTimeout(this.transitionTimer); this.activeBoardId = ''; this.persist(true); this.minutePulse.stop(); }
+  aboutToDisappear(): void { if(this.petWidgetSyncTimer>=0){clearTimeout(this.petWidgetSyncTimer);this.petWidgetSyncTimer=-1;} this.finishPetReturn();this.stopLayerScroll();this.cancelGalleryWarm();this.cancelGalleryTransition();this.canvasFlightGeneration++;this.canvasFlightY=0;this.canvasFlightX=0;this.canvasFlightAngle=0;this.canvasChanging=false; this.reliefGeneration++;if(this.reliefTimer>=0)clearTimeout(this.reliefTimer); this.finishNavMenu(-1); this.finishCardDeletion(); this.enhancementDialog?.close();this.enhancementDialog=null;this.enhancementOpen=false; this.photoCropDialog?.close();this.photoCropDialog=null; this.colorDialog?.close();this.colorDialog=null; if(this.foregroundRefreshTimer>=0)clearTimeout(this.foregroundRefreshTimer); this.capabilityPickerOpen=false;this.scheduleGeneration++;if(this.scheduleTimer>=0)clearTimeout(this.scheduleTimer); this.batteryObserver.stop(); if(this.widgetRouteTimer>=0)clearTimeout(this.widgetRouteTimer); if (this.previewTimer >= 0 || this.gestureGroup.length > 0) this.flushPreview(); this.alive = false; if(this.readingTintTimer>=0)clearTimeout(this.readingTintTimer); if(this.incomingTimer>=0)clearTimeout(this.incomingTimer); this.backgroundGeneration += 1; if (this.backgroundTimer >= 0) clearTimeout(this.backgroundTimer); if (this.maintenanceTimer >= 0) clearTimeout(this.maintenanceTimer); if (this.transitionTimer >= 0) clearTimeout(this.transitionTimer); this.activeBoardId = ''; this.persist(true); this.minutePulse.stop(); }
   onBackPress(): boolean {
     if(this.petSpaceSheetOpen){this.petSpaceSheetOpen=false;return true;}
+    if(this.tutorialOpen){this.closeTutorial();return true;}
     if(this.petSpaceOpen){this.closePetSpace();return true;}
     if(this.recoveryCenterOpen){this.recoveryCenterOpen=false;return true;}
     if(this.spaceObjectOpen){this.spaceObjectOpen=false;return true;}
@@ -1911,7 +1927,7 @@ struct Index {
       await prepareSceneImages(this.store.state);
       if(!this.alive||request!==this.widgetRouteRequest)return;
       this.scenePanelGeneration++;this.cancelScheduledTransition();this.timedScene=null;this.scheduleOverride=null;this.scheduledName='';this.scheduledFocusId='';this.sceneEditing=this.store.catalog.scenes.some(c=>c.id===this.store.state.canvasId);this.syncSchedules();
-      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.canvasMoreOpen=false;this.customizerOpen=false;this.customizerSurfaceTaken=false;this.stagedTemplateCards=[];this.materialLibraryOpen=false;this.materialLibraryMounted=false;this.groupSelecting=false;this.groupSelection=[];this.canvasEditBefore=null;
+      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.canvasMoreOpen=false;this.tutorialOpen=false;this.customizerOpen=false;this.customizerSurfaceTaken=false;this.stagedTemplateCards=[];this.materialLibraryOpen=false;this.materialLibraryMounted=false;this.groupSelecting=false;this.groupSelection=[];this.canvasEditBefore=null;
       this.refreshCanvasList();this.syncHostCanvasGeometry();this.canvasBackground=this.store.state.background;
       this.editorMountGeneration++;this.editorSheetOpen=false;this.editorMounted=false;this.editorReady=false;
       this.photoEditorOpen=false;this.photoEditorCardId='';this.photoEditorCanvasId='';this.editing=false;this.heroActive=false;this.viewing=false;this.selectedId='';this.activeBoardId='';this.boardOpacity=1;this.scatter=0;this.render();this.layoutBoard();this.retainCanvasImages();
@@ -2227,7 +2243,7 @@ struct Index {
     })
   }
   private petHomeVisible(): boolean {
-    return this.galleryVisible && !this.recoveryCenterOpen && !this.customizerOpen &&
+    return this.galleryVisible && !this.recoveryCenterOpen && !this.tutorialOpen && !this.customizerOpen &&
       !this.materialLibraryOpen && !this.galleryTransitioning;
   }
   private openPetSpace(): void {
@@ -2297,21 +2313,50 @@ struct Index {
       console.warn('Pet appearance save failed: ' + error.message);
     });
   }
+  private petArtworkAppearanceKey: string = '';
+  private petWidgetSyncTimer: number = -1;
+  private schedulePetWidgetPush(): void {
+    if (this.petWidgetSyncTimer >= 0) clearTimeout(this.petWidgetSyncTimer);
+    this.petWidgetSyncTimer = setTimeout((): void => {
+      this.petWidgetSyncTimer = -1;
+      if (!this.alive || this.petSpaceOpen) return;
+      this.petProfileWrite.then((): void => {
+        if (!this.alive || this.petSpaceOpen) return;
+        this.store.refreshWidgets().catch((e: Error): void => console.warn('Pet widget refresh: ' + e.message));
+      }).catch((): void => {});
+    }, 120);
+  }
   private petArtworkSignature(profile: PetProfile): string {
     const source = (this.timedScene?.state ?? this.store.state).cards;
+    const following = source.filter(followsPetSpace);
     const square = source.some(card => followsPetClockRoom(card) && card.w / Math.max(1, card.h) < 1.5);
     const wide = source.some(card => followsPetClockRoom(card) && card.w / Math.max(1, card.h) >= 1.5);
-    return petAppearanceKey(profile) + (square || wide ? ':' + petClockRoomKey(profile, this.appDark) + ':' + String(square) + ':' + String(wide) : '');
+    const poses = PET_WIDGET_POSES.filter(pose => following.some(card => petTemplatePoses(card.template?.id ?? '').includes(pose))).join(',');
+    return petAppearanceKey(profile) + '|p:' + poses + (square || wide ? '|' + petClockRoomKey(profile, this.appDark) + ':' + String(square) + ':' + String(wide) : '');
   }
   private refreshPetArtwork(profile: PetProfile, syncWidgets: boolean = false): void {
     const context = this.context;
     if (!context) return;
     const source = (this.timedScene?.state ?? this.store.state).cards;
+    const following = source.filter(followsPetSpace);
+    const neededPoses = PET_WIDGET_POSES.filter(pose => following.some(card => petTemplatePoses(card.template?.id ?? '').includes(pose)));
     const square = source.some(card => followsPetClockRoom(card) && card.w / Math.max(1, card.h) < 1.5);
     const wide = source.some(card => followsPetClockRoom(card) && card.w / Math.max(1, card.h) >= 1.5);
+    // When on the gallery or a non-pet canvas, don't block the UI generating unused portraits;
+    // still refresh visible gallery thumbnails and desktop widgets smoothly in the background.
+    if (following.length === 0 && !square && !wide) {
+      if (syncWidgets && !this.petSpaceOpen) {
+        this.galleryController.refreshVisible();
+        this.schedulePetWidgetPush();
+      }
+      return;
+    }
     const key = this.petArtworkSignature(profile);
     if (key === this.petArtworkKey) {
-      if (syncWidgets && !this.petSpaceOpen) this.store.refreshWidgets().catch((e: Error): void => console.warn('Pet widget refresh: ' + e.message));
+      if (syncWidgets && !this.petSpaceOpen) {
+        this.galleryController.refreshVisible();
+        this.schedulePetWidgetPush();
+      }
       return;
     }
     if (key === this.petArtworkPendingKey) {
@@ -2320,20 +2365,41 @@ struct Index {
     }
     this.petArtworkPendingKey = key;
     const request = ++this.petArtworkRequest;
+    const appKey = petAppearanceKey(profile);
+    const canReusePortrait = appKey === this.petArtworkAppearanceKey && !!this.petArtwork.portrait &&
+      neededPoses.every(p => this.petArtwork.poses.some(a => a.pose === p));
     const shouldAbort = (): boolean =>
       !this.alive || request !== this.petArtworkRequest || this.petSpaceOpen || this.petArtworkSignature(this.petProfile) !== key;
-    loadPetArtwork(context, profile, PET_WIDGET_POSES, shouldAbort).then(async (art: PetAppearanceArtwork): Promise<void> => {
-      if (!shouldAbort()) await loadPetClockRooms(context, profile, this.appDark, square, wide, art);
-      if (shouldAbort() || !art.portrait) {
+    const prepareArtwork = async (): Promise<PetAppearanceArtwork> => {
+      let art: PetAppearanceArtwork;
+      if (following.length === 0) {
+        art = new PetAppearanceArtwork();
+        art.portrait = this.petArtworkAppearanceKey === appKey ? this.petArtwork.portrait : '';
+        art.poses = this.petArtworkAppearanceKey === appKey ? this.petArtwork.poses.slice() : [];
+      } else if (canReusePortrait) {
+        art = new PetAppearanceArtwork();
+        art.portrait = this.petArtwork.portrait;
+        art.poses = this.petArtwork.poses.slice();
+      } else {
+        art = await loadPetArtwork(context, profile, neededPoses, shouldAbort);
+      }
+      if (!shouldAbort() && (square || wide)) await loadPetClockRooms(context, profile, this.appDark, square, wide, art);
+      return art;
+    };
+    prepareArtwork().then((art: PetAppearanceArtwork): void => {
+      if (shouldAbort() || (following.length > 0 && !art.portrait)) {
         if (this.petSpaceOpen && this.petArtworkSignature(this.petProfile) === key) this.petWidgetSyncPending = true;
         return;
       }
-      this.petArtworkKey = key; this.petArtwork = art; this.petBoardProjection = new WeakMap();
-      this.render(); this.galleryController.refreshVisible();
+      this.petArtworkKey = key;
+      if (art.portrait) this.petArtworkAppearanceKey = appKey;
+      this.petArtwork = art;
+      this.petBoardProjection = new WeakMap();
+      this.render();
+      this.galleryController.refreshVisible();
       if (syncWidgets || this.petWidgetSyncPending) {
         this.petWidgetSyncPending = false;
-        await this.petProfileWrite;
-        this.store.refreshWidgets().catch((e: Error): void => console.warn('Pet widget refresh: ' + e.message));
+        this.schedulePetWidgetPush();
       }
     }).catch((e: Error): void => console.warn('Pet artwork: ' + e.message)).finally((): void => {
       if (request === this.petArtworkRequest) this.petArtworkPendingKey = '';
@@ -2802,6 +2868,7 @@ struct Index {
             onPinForm: (canvasId: string, dimension: string, formId: string) => { this.bindPinnedForm(canvasId, dimension, formId); },
             onDelete: (id: string) => this.deleteCanvas(id), onImport: () => this.pickTemplate(),
             onRecovery: () => this.openRecoveryCenter(0),
+            onTutorial: () => { this.tutorialOpen = true; },
             onExportBackup: () => this.exportFullPrivateBackup(), onImportBackup: () => this.importFullPrivateBackup(),
             onSkill: (url: string) => this.openSkillRepository(url) })
             .visibility(this.galleryVisible||this.galleryTransitioning?Visibility.Visible:Visibility.Hidden)
@@ -2813,6 +2880,7 @@ struct Index {
         Column().width(1).height(1).position({x:this.navMenuX,y:this.navMenuY}).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
           .bindMenu(this.canvasMoreOpen,this.workspaceMoreMenu,{placement:Placement.BottomRight,onDisappear:()=>{this.canvasMoreOpen=false;}})
         if(this.recoveryCenterOpen){Column(){RecoveryCenterSheet({appDark:this.appDark,safeTop:this.safeTop,safeBottom:this.safeBottom,initialFilterIndex:this.recoveryFilterIndex,busy:this.busy,onClose:()=>this.recoveryCenterOpen=false,onRestoreCopy:(item:RecoveryWorkItem)=>this.restoreFromRecoveryCenter(item)})}.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM],[SafeAreaEdge.TOP,SafeAreaEdge.BOTTOM]).backgroundColor(AppDesign.background(this.appDark)).zIndex(225000)}
+        if(this.tutorialOpen){AppTutorialOverlay({appDark:this.appDark,screenWidth:this.screenWidth,screenHeight:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,loadPetPortrait:()=>this.loadTemplatePetPortrait(),loadPetRoomBackdrop:(wide:boolean)=>this.loadPetEditorRoomBackdrop(wide),onOpenSkill:(url:string)=>this.openSkillRepository(url),onClose:()=>this.closeTutorial()}).width('100%').height('100%').zIndex(250000)}
         if(this.galleryMounted){
           PetSpaceOverlay({
             appDark:this.appDark,screenWidth:this.screenWidth,screenHeight:this.screenHeight,

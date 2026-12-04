@@ -2990,7 +2990,7 @@ function isLocalPetPortrait(src) {
 exports.isLocalPetPortrait = isLocalPetPortrait;
 exports.PET_COUNTDOWN_POSES = ['peek', 'cheer', 'lookback'];
 exports.PET_WEATHER_POSES = ['lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
-exports.PET_WIDGET_POSES = ['peek', 'cheer', 'lookback', 'sleep', 'lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
+exports.PET_WIDGET_POSES = ['peek', 'cheer', 'lookback', 'sleep'];
 const PET_COURSE_POSES = ['cheer', 'sleep'];
 const PET_BATTERY_POSES = ['cheer', 'lookback', 'sleep'];
 const PET_CLOCK_POSES = ['sleep'];
@@ -10139,4 +10139,4 @@ exports.creationDimension = creationDimension;
 function creationAspect(dimension) { return dimension === '2*4' ? 2 : 1; }
 exports.creationAspect = creationAspect;
 
-}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"fb82aaa0031c2584904121e2c9ccc9764f845be0e5d7129a64f85c6c4fb4b195"};})(globalThis);
+}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"59ab83ed7d15238a60781da3e8ffd1622e0c42cf2075ff550aaff148e0485ac6"};})(globalThis);

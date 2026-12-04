@@ -64,6 +64,7 @@ export struct CanvasGallery {
   onImport: () => void = () => {};
   onOpenMaterialLibrary: () => void = () => {};
   onRecovery: () => void = () => {};
+  onTutorial: () => void = () => {};
   onExportBackup: () => void = () => {};
   onImportBackup: () => void = () => {};
   onSkill: (url: string) => void = () => {};
@@ -167,8 +168,16 @@ export struct CanvasGallery {
   }
   private previewTimeChanged():void{
     this.previewTick=Math.floor(Date.now()/60000)*60000;
-    if(this.previewWorkAllowed())this.visibleIds.forEach((id:string)=>{
-      this.prepareReturn(id).then(()=>{if(this.previewWorkAllowed())this.requestPreview(id);}).catch(()=>{});
+    if(!this.previewWorkAllowed())return;
+    let delay=0;
+    this.visibleIds.forEach((id:string)=>{
+      const wait=delay;delay+=32;
+      const run=():void=>{
+        if(!this.previewWorkAllowed()||!this.visibleIds.has(id))return;
+        this.prepareReturn(id).then(()=>{if(this.previewWorkAllowed()&&this.visibleIds.has(id))this.requestPreview(id);}).catch(()=>{});
+      };
+      if(wait===0)run();
+      else setTimeout(run,wait);
     });
   }
   private reload(): void { if (this.alive) this.loadItems(); }
@@ -190,6 +199,7 @@ export struct CanvasGallery {
   }
   private toolsChoices(): MenuElement[] {
     return [
+      { value: '使用教程', action: () => { this.toolsOpen = false; this.onTutorial(); } },
       { value: '恢复作品', action: () => { this.toolsOpen = false; this.onRecovery(); } },
       { value: '导出备份', action: () => { this.toolsOpen = false; this.onExportBackup(); } },
       { value: '导入备份', action: () => { this.toolsOpen = false; this.onImportBackup(); } },

@@ -2,11 +2,11 @@
 
 > 记录 2.0 阶段上线前必须完成并逐项验收的核心事项。
 
-- [ ] **1. 使用教程**
-  - 梳理首屏引导 / App 内使用说明，覆盖：创建与管理画布、模板与自由卡片编辑、素材库与抠图景深、小贴空间装扮与挂画、一键添加到桌面并自动绑定当前画布。
+- [x] **1. 使用教程**
+  - 已完成原生实景动画使用指南 `AppTutorialOverlay.ets`（纯 ArkUI 原生 `Swiper` + `CardFace` 真实组件 + 弹簧动效与触控波纹演示），按序覆盖 5 章：**传统自由画布与满画布 → 定时场景自动换装 → 顶部「更多」一键添加到桌面 → 小贴空间装扮与 3D 景深模板同步 → AI + 创作 Skill 生成 `.fridge` 画布并导入**；支持首次启动自动呈现（`fridge_tutorial_seen_v2`，不劫持桌面小组件冷启动）与首页「更多 → 使用教程」随时重看，已适配手机竖屏与平板/折叠屏宽屏布局。
 
-- [ ] **2. 配套 AI Skill 更新**
-  - 同步更新 `skills/fridge-create/` 及外部镜像（`published-skills/` 下 GitHub `fridge-creating-skill` 与 Gitee `fridge-signing-system`），确保 `.fridge` 创作规范、最新模板列表（含 `pet-weather` 等）、本地天气能力与 `design-contract.json` 保持完全一致。
+- [ ] **2. 配套 AI Skill 升级与同步**
+  - 同步升级 `skills/fridge-create/` 及外部镜像（`published-skills/` 下 GitHub `fridge-creating-skill` 与 Gitee `fridge-signing-system`），确保 `.fridge` 创作规范与教程中的 AI 生成链路完全对齐：覆盖最新 31 款模板（含 `pet-depth-clock` 3D 环境模式、`pet-weather`、`album-sleeve-stage`、`album-ink`）、本地天气能力、定时场景规则与最新 `design-contract.json`。
 
 - [x] **3. 桌面数据确保能刷新**
   - 已完成 `FormExtensionAbility` / `WidgetSchedule` / `WidgetSync` / `CapabilityProjection` 全链路审计与加固：修复了后台定时唤醒时天气只读旧缓存不联网拉新的高危缺陷（新增 `refreshLocalWeatherIfExpired`，带过期判断、30 分钟冷却与断网保旧兜底），统一通过 `cardCapabilities(card)` 覆盖单卡与组合卡，新增 `tests/widget-weather-refresh.test.cjs` 自动化门禁并将 4 通道刷新契约沉淀入 `ENGINEERING_GATE.md`。

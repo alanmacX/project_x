@@ -223,7 +223,6 @@ export struct PetSpaceOverlay {
       this.pulseHaptic();
       const lampOn = !this.effectiveLampOn();
       this.applyPatch((p: PetProfile): void => { p.lampOn = lampOn; p.lampConfigured = true; });
-      this.commitProfile();
       return;
     }
     if (target === 'vinyl' && this.profile.vinylVisible) {
@@ -248,7 +247,7 @@ export struct PetSpaceOverlay {
     if (!this.sheetOpen) {
       this.panelReady = false;
       this.focus = '';
-      this.commitProfile();
+      if (!this.open) this.commitProfile();
       return;
     }
     this.panelReady = false;

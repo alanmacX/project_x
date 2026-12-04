@@ -528,12 +528,19 @@ export class PetSoftware3D {
     }
   }
 
-  private setViewport(viewportW: number, viewportH: number): void {
+  private setViewport(viewportW: number, viewportH: number, exactSize: boolean = false): void {
     if (!(viewportW > 0 && viewportH > 0)) return;
-    // Keep the short axis at the original resolution and bound memory on extreme viewports.
-    const aspect = viewportW / viewportH;
-    const w = Math.round(SIZE * Math.min(3, Math.max(1, aspect)));
-    const h = Math.round(SIZE * Math.min(3, Math.max(1, 1 / aspect)));
+    let w: number;
+    let h: number;
+    if (exactSize) {
+      w = Math.max(64, Math.min(1024, Math.round(viewportW)));
+      h = Math.max(64, Math.min(1024, Math.round(viewportH)));
+    } else {
+      // Keep the short axis at the original resolution and bound memory on extreme viewports.
+      const aspect = viewportW / viewportH;
+      w = Math.round(SIZE * Math.min(3, Math.max(1, aspect)));
+      h = Math.round(SIZE * Math.min(3, Math.max(1, 1 / aspect)));
+    }
     if (w === this.rasterW && h === this.rasterH && this.roomPixels.length === w * h) return;
     this.rasterW = w;
     this.rasterH = h;
@@ -544,10 +551,11 @@ export class PetSoftware3D {
     this.roomKey = '';
   }
 
-  render(state: PetSoftwareState, pose: PetPose, viewportW: number = SIZE, viewportH: number = SIZE): image.PixelMap {
+  private renderRoomStage(state: PetSoftwareState, pose: PetPose, viewportW: number, viewportH: number,
+    exactSize: boolean = false, skipRoomCache: boolean = false): void {
     this.roomRendering = true;
     this.stagedWorld=state.world??'room';
-    this.setViewport(viewportW, viewportH);
+    this.setViewport(viewportW, viewportH, exactSize);
     this.configurePet(state, pose);
     this.nodes[this.rig].translation = [this.restRig[0] + pose.x, petGroundY(petBodyMesh(state.species), this.nodes[this.rig].rotation ?? IDENTITY_Q, this.restRig[1]+pose.y-.034+pose.stretch*.53,state.showRoomDetails!==false,1-.48*pose.stretch,1+pose.stretch), this.restRig[2]];
     this.dark = state.darkMode;
@@ -561,7 +569,7 @@ export class PetSoftware3D {
     const roomKey = [this.stagedWorld,flags.toString(),beachPlay.toString(),Math.round(lidT*100).toString(),
       Math.round(flagT*100).toString(),this.dark.toString(), state.showLamp.toString(), state.showPlant.toString(),
       (state.showRoomDetails !== false).toString(), state.showVinyl.toString(), this.lit.toString(), state.focus ?? ''].join(':');
-    if (movingDecor || this.roomKey !== roomKey) {
+    if (skipRoomCache || movingDecor || this.roomKey !== roomKey) {
       this.bounds.delete('lamp');
       this.bounds.delete('plant');
       this.bounds.delete('vinyl');
@@ -628,7 +636,7 @@ export class PetSoftware3D {
       this.pixels.fill(0);
       this.depth.fill(Infinity);
       for (const root of this.roots) if (root !== this.rig) this.drawTree(root, this.identity);
-      if (movingDecor) {
+      if (skipRoomCache || movingDecor) {
         this.roomKey = '';
       } else {
         this.roomPixels.set(this.pixels);
@@ -639,6 +647,10 @@ export class PetSoftware3D {
       this.pixels.set(this.roomPixels);
       this.depth.set(this.roomDepth);
     }
+  }
+
+  render(state: PetSoftwareState, pose: PetPose, viewportW: number = SIZE, viewportH: number = SIZE): image.PixelMap {
+    this.renderRoomStage(state, pose, viewportW, viewportH, false, false);
     this.floatingVinylBounds = undefined;
     if (this.stagedWorld==='room'&&state.showVinyl && pose.vinyl > 0) {
       const movingBounds = new ProjectedPetBounds();
@@ -706,7 +718,8 @@ export class PetSoftware3D {
   }
 
   static async renderClockSpacePair(resources: resourceManager.ResourceManager, state: PetSoftwareState,
-    viewportW: number = 384, viewportH: number = 384): Promise<PetClockSpacePair> {
+    viewportW: number = 384, viewportH: number = 384,
+    fallbackRgb?: number[], skyPixels?: Uint8Array, skyStride: number = 0): Promise<PetClockSpacePair> {
     if (!PetSoftware3D.portraitRenderer) {
       PetSoftware3D.portraitRenderer = PetSoftware3D.load(resources).catch((err: Error): PetSoftware3D => {
         PetSoftware3D.portraitRenderer = undefined;
@@ -714,10 +727,11 @@ export class PetSoftware3D {
       });
     }
     const renderer = await PetSoftware3D.portraitRenderer;
-    return renderer.clockSpacePair(state, viewportW, viewportH);
+    return renderer.clockSpacePair(state, viewportW, viewportH, fallbackRgb, skyPixels, skyStride);
   }
 
-  clockSpacePair(state: PetSoftwareState, viewportW: number = 384, viewportH: number = 384): PetClockSpacePair {
+  clockSpacePair(state: PetSoftwareState, viewportW: number = 384, viewportH: number = 384,
+    fallbackRgb?: number[], skyPixels?: Uint8Array, skyStride: number = 0): PetClockSpacePair {
     this.roomKey = '';
     const pose = new PetPose();
     pose.face = 'calm';
@@ -725,18 +739,45 @@ export class PetSoftware3D {
     const wide = viewportW / Math.max(1, viewportH) >= 1.5;
     this.clockShotOverride = petClockSpaceShot(wide, state.world ?? 'room');
     try {
-      const full = this.render(state, pose, viewportW, viewportH);
-      full.release().catch(() => {});
-      const roomOnly = new Uint32Array(this.roomPixels);
-      const roomDepth = new Float32Array(this.roomDepth);
-      // Backdrop: exact close-up 3D room/world without XiaoTie.
-      this.pixels.set(roomOnly);
-      const backdrop = this.pixelMap();
+      // Single room pass directly at exact target size (no discarded full PixelMap or double pet draw).
+      this.renderRoomStage(state, pose, viewportW, viewportH, true, true);
+      if (fallbackRgb && fallbackRgb.length >= 3) {
+        const bytes = new Uint8Array(this.pixels.buffer);
+        const w = this.rasterW, h = this.rasterH;
+        const fr = fallbackRgb[0], fg = fallbackRgb[1], fb = fallbackRgb[2];
+        const hasSky = skyPixels !== undefined && skyStride > 0 && skyPixels.length >= h * skyStride;
+        for (let y = 0; y < h; y++) {
+          let row = y * w * 4;
+          let skyRow = y * skyStride;
+          for (let x = 0; x < w; x++, row += 4, skyRow += 4) {
+            const a = bytes[row + 3];
+            if (a === 255) continue;
+            if (a === 0) {
+              bytes[row] = hasSky ? skyPixels![skyRow] : fr;
+              bytes[row + 1] = hasSky ? skyPixels![skyRow + 1] : fg;
+              bytes[row + 2] = hasSky ? skyPixels![skyRow + 2] : fb;
+              bytes[row + 3] = 255;
+            } else {
+              const inv = 255 - a;
+              const ur = hasSky ? skyPixels![skyRow] : fr;
+              const ug = hasSky ? skyPixels![skyRow + 1] : fg;
+              const ub = hasSky ? skyPixels![skyRow + 2] : fb;
+              const r = bytes[row] + ((inv * ur + 127) >> 8);
+              const g = bytes[row + 1] + ((inv * ug + 127) >> 8);
+              const b = bytes[row + 2] + ((inv * ub + 127) >> 8);
+              bytes[row] = r > 255 ? 255 : r;
+              bytes[row + 1] = g > 255 ? 255 : g;
+              bytes[row + 2] = b > 255 ? 255 : b;
+              bytes[row + 3] = 255;
+            }
+          }
+        }
+      }
+      const backdrop = this.pixelMap(fallbackRgb ? image.AlphaType.OPAQUE : image.AlphaType.PREMUL);
       // Foreground: exact same close-up camera & depth buffer, rendering ONLY XiaoTie on transparent pixels.
       this.pixels.fill(0);
-      this.depth.set(roomDepth);
       this.drawTree(this.rig, this.identity);
-      const foreground = this.pixelMap();
+      const foreground = this.pixelMap(image.AlphaType.PREMUL);
       return { backdrop: backdrop, foreground: foreground };
     } finally {
       this.clockShotOverride = undefined;
@@ -797,10 +838,10 @@ export class PetSoftware3D {
     return { pixelMap: this.pixelMap(), x: x, y: y, span: span };
   }
 
-  private pixelMap(): image.PixelMap {
+  private pixelMap(alphaType: image.AlphaType = image.AlphaType.PREMUL): image.PixelMap {
     const frame = image.createPixelMapSync(this.pixels.buffer, {
       size: { width: this.rasterW, height: this.rasterH }, srcPixelFormat: image.PixelMapFormat.RGBA_8888,
-      pixelFormat: image.PixelMapFormat.RGBA_8888, alphaType: image.AlphaType.PREMUL
+      pixelFormat: image.PixelMapFormat.RGBA_8888, alphaType: alphaType
     });
     if (!frame) throw new Error('Unable to create pet PixelMap');
     return frame;
