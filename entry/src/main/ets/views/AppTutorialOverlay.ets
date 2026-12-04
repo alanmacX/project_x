@@ -1,16 +1,21 @@
-import { curves } from '@kit.ArkUI';
+import { HdsNavigation, HdsNavigationTitleMode, IconStyleMode, TextStyleMode } from '@kit.UIDesignKit';
+import { curves, SymbolGlyphModifier } from '@kit.ArkUI';
 import { AppDesign } from '../model/AppDesign';
 import { BOARD_W, FridgeCard } from '../model/CardSchema';
+import { CanvasEntry } from '../model/CanvasLibrary';
+import { CanvasRotation } from '../model/CanvasRotation';
+import { SceneRule } from '../model/SceneScheduleSchema';
 import { makeTemplateCards, applyPetTemplatePortrait } from '../model/TemplateFactory';
 import { PetClockSpaceFiles, setPetClockRoomAssets } from '../model/PetAppearanceProjection';
 import { widgetFrameMetrics } from '../model/WidgetFrameGeometry';
 import { immersiveChrome, menuBackground } from '../model/ChromeMaterial';
+import { navigationChrome } from '../model/NavigationChrome';
 import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
 import { CardFace } from './CardFace';
+import { SceneSchedulePanel } from './SceneSchedulePanel';
 
 interface TutorialStepSpec {
   id: string;
-  tag: string;
   title: string;
   body: string;
 }
@@ -18,38 +23,33 @@ interface TutorialStepSpec {
 const TUTORIAL_STEPS: TutorialStepSpec[] = [
   {
     id: 'canvas',
-    tag: '画布与卡片',
     title: '自由贴放，也能直接铺满',
     body: '点右下角「+」加卡片，选中后可编辑，或点「铺满」占满整张画布。'
   },
   {
     id: 'schedule',
-    tag: '定时场景',
     title: '到点自动切场景',
     body: '在底部「定时」里设好时段规则，桌面小组件会按时间自动切换。'
   },
   {
     id: 'pin',
-    tag: '添加到桌面',
     title: '点「更多」直接贴上桌面',
     body: '点右上角「更多 → 添加到桌面」，按当前画布尺寸直接贴上并绑定。'
   },
   {
     id: 'pet',
-    tag: '小贴空间',
     title: '小贴换装，卡片跟着变',
     body: '在「小贴空间」换装扮、换布置或挂照片，小贴景深等模板都会实时同步。'
   },
   {
     id: 'ai',
-    tag: 'AI Skill',
     title: '让 AI 直接帮你做画布',
-    body: '装好官方 Skill，跟 AI 说出想要的风格，导出 .fridge 就能直接导入微调。'
+    body: '装好官方 Skill，跟 Coding Agent 说出想要的风格，导出 .fridge 就能直接导入微调。'
   }
 ];
 
 const REAL_W: number = 390;
-const REAL_H: number = 548;
+const REAL_H: number = 560;
 
 @Component
 export struct AppTutorialOverlay {
@@ -67,11 +67,16 @@ export struct AppTutorialOverlay {
   @State private demoPhase: number = 0;
   @State private tick: number = Math.floor(Date.now() / 60000) * 60000;
   @State private demoDayCard: FridgeCard = new FridgeCard();
+  @State private demoSideCard: FridgeCard = new FridgeCard();
   @State private demoNightCard: FridgeCard = new FridgeCard();
   @State private demoPinCard: FridgeCard = new FridgeCard();
   @State private demoPetCard: FridgeCard = new FridgeCard();
   @State private demoPetFrontCard: FridgeCard = new FridgeCard();
   @State private demoAiCard: FridgeCard = new FridgeCard();
+  @State private demoRules: SceneRule[] = [];
+  @State private demoScenes: CanvasEntry[] = [];
+  @State private demoCanvases: CanvasEntry[] = [];
+  private demoRotation: CanvasRotation = new CanvasRotation();
 
   private swiperController: SwiperController = new SwiperController();
   private demoTimer: number = -1;
@@ -80,6 +85,7 @@ export struct AppTutorialOverlay {
   aboutToAppear(): void {
     this.alive = true;
     this.buildDemoCards();
+    this.buildDemoSchedules();
     this.hydratePetDemo();
     this.schedulePhaseAdvance();
   }
@@ -106,6 +112,7 @@ export struct AppTutorialOverlay {
 
   private buildDemoCards(): void {
     this.demoDayCard = this.makeDemoCard('calendar-month', 'cream', false);
+    this.demoSideCard = this.makeDemoCard('agenda-receipt', 'cream', false);
     this.demoNightCard = this.makeDemoCard('mix-nightstand', 'ink', false);
     this.demoPinCard = this.makeDemoCard('clock-bezel', 'cobalt', false);
     this.demoPetCard = this.makeDemoCard('pet-depth-clock', '', true);
@@ -119,6 +126,36 @@ export struct AppTutorialOverlay {
       this.demoPetFrontCard.template.petForeground = false;
     }
     this.demoAiCard = this.makeDemoCard('mix-duo', 'cream', false);
+    const future = new Date(this.tick + 3 * 86400000);
+    const futureStr = future.getFullYear() + '-' + ('0' + (future.getMonth() + 1)).slice(-2) + '-' + ('0' + future.getDate()).slice(-2);
+    if (this.demoAiCard.template && this.demoAiCard.template.sources) {
+      for (let i = 0; i < this.demoAiCard.template.sources.length; i++) {
+        const src = this.demoAiCard.template.sources[i];
+        if (src.k === 'countdown') {
+          src.title = '周末露营';
+          src.date = futureStr;
+        }
+      }
+    }
+  }
+
+  private buildDemoSchedules(): void {
+    const r1 = new SceneRule();
+    r1.id = 'demo_r1';
+    r1.name = '床头夜光';
+    r1.targetId = 'demo_s2';
+    r1.enabled = true;
+    r1.repeat = 'daily';
+    r1.weekdays = [0, 1, 2, 3, 4, 5, 6];
+    r1.start = 1320;
+    r1.timeoutMinutes = 180;
+
+    this.demoRules = [r1];
+    const e1 = new CanvasEntry(); e1.id = 'demo_s1'; e1.name = '日间月历';
+    const e2 = new CanvasEntry(); e2.id = 'demo_s2'; e2.name = '床头夜光';
+    this.demoScenes = [e1, e2];
+    const c1 = new CanvasEntry(); c1.id = 'demo_c1'; c1.name = '我的画布';
+    this.demoCanvases = [c1];
   }
 
   private async hydratePetDemo(): Promise<void> {
@@ -176,7 +213,7 @@ export struct AppTutorialOverlay {
       return Math.max(0.58, Math.min(0.92, maxW / REAL_W, maxH / REAL_H));
     }
     const maxW = this.screenWidth - 32;
-    const maxH = this.screenHeight - this.safeTop - this.safeBottom - 268;
+    const maxH = this.screenHeight - this.safeTop - this.safeBottom - 262;
     return Math.max(0.58, Math.min(0.94, maxW / REAL_W, maxH / REAL_H));
   }
 
@@ -193,97 +230,65 @@ export struct AppTutorialOverlay {
   }
 
   @Builder
-  private touchRing(xPos: number, yPos: number, active: boolean) {
+  private touchRing(xPos: number, yPos: number, targetPhase: number) {
     Stack() {
       Circle()
-        .width(42)
-        .height(42)
-        .fill(this.appDark ? '#38FFFFFF' : '#221A1814')
-        .scale({ x: active ? 1.15 : 0.6, y: active ? 1.15 : 0.6 })
-      Circle()
-        .width(20)
-        .height(20)
-        .fill(this.appDark ? '#CCFFFFFF' : '#C81A1814')
-        .stroke(this.appDark ? '#FF141414' : '#FFFFFFFF')
-        .strokeWidth(2.2)
+        .width(56)
+        .height(56)
+        .fill(Color.Transparent)
+        .stroke(this.appDark ? '#88FFFFFF' : '#661A1814')
+        .strokeWidth(2)
+        .scale({ x: this.demoPhase === targetPhase ? 1.1 : 0.72, y: this.demoPhase === targetPhase ? 1.1 : 0.72 })
     }
-    .width(42)
-    .height(42)
-    .position({ x: xPos - 21, y: yPos - 21 })
-    .opacity(active ? 1 : 0)
+    .width(56)
+    .height(56)
+    .position({ x: xPos - 28, y: yPos - 28 })
+    .opacity(this.demoPhase === targetPhase ? 1 : 0)
     .hitTestBehavior(HitTestMode.None)
   }
 
-  /** 1:1 exact replica of Index.ets canvasNavigation() MINI titleBar */
+  /** Verbatim Index.ets canvasNavigation() HdsNavigation titleBar */
   @Builder
-  private realWorkspaceTopBar(highlightMore: boolean) {
-    Row({ space: 8 }) {
-      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-        SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(20).fontColor([AppDesign.text(this.appDark)])
-      }
-      .width(40)
-      .height(40)
-      .attributeModifier(immersiveChrome(this.appDark, false))
-      .backgroundColor(Color.Transparent)
-
-      Column({ space: 1 }) {
-        Text('我的画布')
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(AppDesign.text(this.appDark))
-          .maxLines(1)
-        Text('4×4')
-          .fontSize(12)
-          .fontColor(AppDesign.muted(this.appDark))
-          .maxLines(1)
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-
-      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-        SymbolGlyph($r('sys.symbol.arrow_counterclockwise')).fontSize(18).fontColor([AppDesign.muted(this.appDark)])
-      }
-      .width(38)
-      .height(38)
-      .attributeModifier(immersiveChrome(this.appDark, false))
-      .backgroundColor(Color.Transparent)
-      .opacity(0.65)
-
-      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-        SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(18).fontColor([AppDesign.muted(this.appDark)])
-      }
-      .width(38)
-      .height(38)
-      .attributeModifier(immersiveChrome(this.appDark, false))
-      .backgroundColor(Color.Transparent)
-      .opacity(0.45)
-
-      Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-        SymbolGlyph($r('sys.symbol.picture_on_square')).fontSize(18).fontColor([AppDesign.text(this.appDark)])
-      }
-      .width(38)
-      .height(38)
-      .attributeModifier(immersiveChrome(this.appDark, false))
-      .backgroundColor(Color.Transparent)
-
-      Button('更多', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-        .height(38)
-        .padding({ left: 14, right: 14 })
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(highlightMore ? AppDesign.onSelected(this.appDark) : AppDesign.text(this.appDark))
-        .attributeModifier(highlightMore ? undefined : immersiveChrome(this.appDark, false))
-        .backgroundColor(highlightMore ? AppDesign.selected(this.appDark) : Color.Transparent)
+  private realWorkspaceNav() {
+    HdsNavigation() {
     }
+    .titleMode(HdsNavigationTitleMode.MINI)
+    .titleBar({
+      enableComponentSafeArea: false,
+      avoidLayoutSafeArea: false,
+      content: {
+        title: { mainTitle: '我的画布', subTitle: '4×4' },
+        backIcon: {
+          icon: new SymbolGlyphModifier($r('sys.symbol.chevron_left')).fontSize(20).fontColor([AppDesign.text(this.appDark)]),
+          label: '返回作品库',
+          type: IconStyleMode.NORMAL,
+          isEnabled: true,
+          action: () => {}
+        },
+        menu: {
+          maxCount: 4,
+          value: [
+            { content: { icon: new SymbolGlyphModifier($r('sys.symbol.arrow_counterclockwise')).fontColor([AppDesign.text(this.appDark)]), label: '撤销', type: IconStyleMode.NORMAL, isEnabled: false, action: () => {} } },
+            { content: { icon: new SymbolGlyphModifier($r('sys.symbol.arrow_clockwise')).fontColor([AppDesign.text(this.appDark)]), label: '重做', type: IconStyleMode.NORMAL, isEnabled: false, action: () => {} } },
+            { content: { icon: new SymbolGlyphModifier($r('sys.symbol.picture_on_square')).fontSize(20).fontColor([AppDesign.text(this.appDark)]), label: '素材库', type: IconStyleMode.NORMAL, isEnabled: true, action: () => {} } },
+            { content: { label: '更多', type: TextStyleMode.NORMAL, isEnabled: true, action: () => {} } }
+          ]
+        }
+      },
+      style: navigationChrome(this.appDark, true)
+    })
+    .hideBackButton(false)
+    .hideToolBar(true)
+    .mode(NavigationMode.Stack)
+    .backgroundColor(Color.Transparent)
     .width('100%')
-    .height(56)
-    .padding({ left: 16, right: 16 })
-    .alignItems(VerticalAlign.Center)
+    .height(64)
+    .hitTestBehavior(HitTestMode.None)
   }
 
-  /** 1:1 exact replica of Index.ets homeDock() */
+  /** Verbatim Index.ets homeDock() */
   @Builder
-  private realHomeDock(scheduleActive: boolean, plusPulse: boolean) {
+  private realHomeDock(scheduleMaxPhase: number, pulsePhase: number) {
     Row({ space: 8 }) {
       Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
         Row({ space: 8 }) {
@@ -293,6 +298,7 @@ export struct AppTutorialOverlay {
             .fontWeight(FontWeight.Medium)
             .fontColor(AppDesign.text(this.appDark))
             .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
           SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(12).fontColor([AppDesign.muted(this.appDark)])
         }.width('100%').hitTestBehavior(HitTestMode.None)
@@ -308,17 +314,18 @@ export struct AppTutorialOverlay {
         Row({ space: 4 }) {
           SymbolGlyph($r('sys.symbol.timer'))
             .fontSize(18)
-            .fontColor([scheduleActive ? AppDesign.onSelected(this.appDark) : AppDesign.text(this.appDark)])
+            .fontColor([this.demoPhase <= scheduleMaxPhase ? AppDesign.onSelected(this.appDark) : AppDesign.text(this.appDark)])
           Text('定时')
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor(scheduleActive ? AppDesign.onSelected(this.appDark) : AppDesign.text(this.appDark))
+            .fontColor(this.demoPhase <= scheduleMaxPhase ? AppDesign.onSelected(this.appDark) : AppDesign.text(this.appDark))
         }.hitTestBehavior(HitTestMode.None)
       }
       .height(48)
+      .constraintSize({ minWidth: 44 })
       .padding({ left: 14, right: 14 })
-      .attributeModifier(scheduleActive ? undefined : immersiveChrome(this.appDark, false))
-      .backgroundColor(scheduleActive ? AppDesign.selected(this.appDark) : Color.Transparent)
+      .attributeModifier(this.demoPhase <= scheduleMaxPhase ? undefined : immersiveChrome(this.appDark, false))
+      .backgroundColor(this.demoPhase <= scheduleMaxPhase ? AppDesign.selected(this.appDark) : Color.Transparent)
       .visualEffect(illuminatedPillLight(false))
 
       Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
@@ -328,50 +335,46 @@ export struct AppTutorialOverlay {
         }.hitTestBehavior(HitTestMode.None)
       }
       .height(48)
+      .constraintSize({ minWidth: 44 })
       .padding({ left: 14, right: 14 })
       .attributeModifier(immersiveChrome(this.appDark, false))
       .backgroundColor(Color.Transparent)
       .visualEffect(illuminatedPillLight(false))
 
       Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-        SymbolGlyph($r('sys.symbol.plus')).fontSize(22).fontColor([AppDesign.onSelected(this.appDark)])
+        SymbolGlyph($r('sys.symbol.plus')).fontSize(22).fontColor([AppDesign.onSelected(this.appDark)]).hitTestBehavior(HitTestMode.None)
       }
       .width(48)
       .height(48)
       .backgroundColor(AppDesign.selected(this.appDark))
       .shadow({ radius: 20, color: this.appDark ? '#58000000' : '#20000000', offsetY: 7 })
-      .visualEffect(ambientSourceLight(this.appDark, plusPulse))
-      .scale({ x: plusPulse ? 1.08 : 1, y: plusPulse ? 1.08 : 1 })
+      .visualEffect(ambientSourceLight(this.appDark, this.demoPhase === pulsePhase))
+      .scale({ x: this.demoPhase === pulsePhase ? 1.08 : 1, y: this.demoPhase === pulsePhase ? 1.08 : 1 })
     }
     .width(358)
-    .height(48)
+    .position({ x: (REAL_W - 358) / 2, y: REAL_H - 64 })
+    .hitTestBehavior(HitTestMode.None)
   }
 
-  /** 1:1 exact replica of Index.ets cardActions() floating bar */
+  /** Verbatim Index.ets cardActions() */
   @Builder
-  private realCardActionBar(isFilled: boolean) {
+  private realCardActions(isFilled: boolean) {
     Row() {
       Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL, role: ButtonRole.ERROR }) {
-        SymbolGlyph($r('sys.symbol.trash')).fontSize(22).fontColor(['#D3423C'])
+        SymbolGlyph($r('sys.symbol.trash')).fontSize(22).fontColor(['#D3423C']).hitTestBehavior(HitTestMode.None)
       }.width(48).height(44).backgroundColor(Color.Transparent)
-
       Divider().vertical(true).width(1).height(24).color(AppDesign.border(this.appDark)).margin({ left: 6, right: 6 })
-
       Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
         Row({ space: 5 }) {
           SymbolGlyph(isFilled ? $r('sys.symbol.square_and_square') : $r('sys.symbol.fullscreen'))
-            .fontSize(19)
-            .fontColor([AppDesign.text(this.appDark)])
-          Text(isFilled ? '缩回' : '铺满')
-            .fontSize(14)
-            .fontColor(AppDesign.text(this.appDark))
+            .fontSize(19).fontColor([AppDesign.text(this.appDark)]).hitTestBehavior(HitTestMode.None)
+          Text(isFilled ? '缩回' : '铺满').fontSize(14).fontColor(AppDesign.text(this.appDark)).hitTestBehavior(HitTestMode.None)
         }
       }.width(84).height(44).padding(0).backgroundColor(Color.Transparent)
-
       Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
         Row({ space: 8 }) {
-          SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(22).fontColor([AppDesign.text(this.appDark)])
-          Text('编辑').fontSize(16).fontWeight(FontWeight.Medium).fontColor(AppDesign.text(this.appDark))
+          SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(22).fontColor([AppDesign.text(this.appDark)]).hitTestBehavior(HitTestMode.None)
+          Text('编辑').fontSize(16).fontWeight(FontWeight.Medium).fontColor(AppDesign.text(this.appDark)).hitTestBehavior(HitTestMode.None)
         }
       }.width(107).height(44).padding(0).backgroundColor(Color.Transparent)
     }
@@ -383,632 +386,533 @@ export struct AppTutorialOverlay {
     .shadow({ radius: 22, color: this.appDark ? '#58000000' : '#24000000', offsetY: 8 })
   }
 
-  /** Chapter 1: 1:1 real workspace canvas — add card -> cardActions -> fill canvas */
+  /** Chapter 1: Verbatim Index.ets workspace (HdsNavigation + 344x344 Board + CardFace + cardActions + homeDock) */
   @Builder
   private stageCanvas() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Column() {
-        this.realWorkspaceTopBar(false)
+      this.realWorkspaceNav()
 
-        Stack({ alignContent: Alignment.Center }) {
-          // Real 344x344 4x4 board
-          Stack({ alignContent: Alignment.Center }) {
-            Column()
-              .width('100%')
-              .height('100%')
-              .backgroundColor(this.appDark ? '#201F1C' : '#F3EFE6')
+      Stack({ alignContent: Alignment.Center }) {
+        Column().width('100%').height('100%').backgroundColor(this.appDark ? '#201F1C' : '#F3EFE6')
 
-            // Background sticky note visible before full-bleed fill
-            Column({ space: 6 }) {
-              Text('周末备忘').fontSize(14).fontWeight(FontWeight.Bold).fontColor('#3A3127')
-              Text('· 取胶片').fontSize(12).fontColor('#6E6254')
-              Text('· 买鲜花').fontSize(12).fontColor('#6E6254')
-            }
-            .width(142)
-            .height(142)
-            .padding(16)
-            .alignItems(HorizontalAlign.Start)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor('#FFF7E0')
-            .borderRadius(18)
-            .shadow({ radius: 14, color: '#20000000', offsetY: 5 })
-            .translate({ x: -72, y: 66 })
-            .rotate({ angle: -5 })
-            .opacity(this.demoPhase === 2 ? 0 : 1)
-
-            // Real CardFace template morphing from floating card -> full-bleed board
-            Stack() {
-              CardFace({
-                card: this.demoDayCard,
-                scaleFactor: 1,
-                tick: this.tick,
-                snapshot: true
-              })
-                .width(BOARD_W)
-                .height(BOARD_W)
-            }
+        // Second real CardFace card on the board (replaces any hand-drawn placeholder)
+        Stack() {
+          CardFace({
+            card: this.demoSideCard,
+            scaleFactor: 1,
+            tick: this.tick,
+            snapshot: true
+          })
             .width(BOARD_W)
             .height(BOARD_W)
-            .borderRadius(this.demoPhase === 2 ? 0 : 28)
-            .clip(true)
-            .shadow({ radius: this.demoPhase === 2 ? 0 : 20, color: '#26000000', offsetY: 8 })
-            .scale({
-              x: this.demoPhase === 0 ? 0.54 : (this.demoPhase === 1 ? 0.62 : 1),
-              y: this.demoPhase === 0 ? 0.54 : (this.demoPhase === 1 ? 0.62 : 1)
-            })
-            .translate({
-              x: this.demoPhase === 0 ? 44 : (this.demoPhase === 1 ? 26 : 0),
-              y: this.demoPhase === 0 ? 34 : (this.demoPhase === 1 ? -18 : 0)
-            })
-            .rotate({ angle: this.demoPhase === 1 ? 3 : 0 })
-
-            // Real cardActions floating bar (identical to Index.ets)
-            Stack() {
-              this.realCardActionBar(false)
-            }
-            .translate({ y: 122 })
-            .opacity(this.demoPhase === 1 ? 1 : 0)
-            .scale({ x: this.demoPhase === 1 ? 1 : 0.9, y: this.demoPhase === 1 ? 1 : 0.9 })
-          }
-          .width(BOARD_W)
-          .height(BOARD_W)
-          .borderRadius(this.boardRadius())
-          .clip(true)
-          .border({ width: 0.5, color: AppDesign.border(this.appDark) })
-          .shadow({ radius: 22, color: this.appDark ? '#44000000' : '#14000000', offsetY: 8 })
         }
-        .width('100%')
-        .layoutWeight(1)
+        .width(BOARD_W)
+        .height(BOARD_W)
+        .borderRadius(28)
+        .clip(true)
+        .shadow({ radius: 16, color: '#20000000', offsetY: 6 })
+        .scale({ x: 0.48, y: 0.48 })
+        .translate({ x: -72, y: 66 })
+        .rotate({ angle: -5 })
+        .opacity(this.demoPhase === 2 ? 0 : 1)
 
         Stack() {
-          this.realHomeDock(false, this.demoPhase === 0)
+          CardFace({
+            card: this.demoDayCard,
+            scaleFactor: 1,
+            tick: this.tick,
+            snapshot: true
+          })
+            .width(BOARD_W)
+            .height(BOARD_W)
         }
-        .width('100%')
-        .padding({ bottom: 18 })
-      }
-      .width('100%')
-      .height('100%')
+        .width(BOARD_W)
+        .height(BOARD_W)
+        .borderRadius(this.demoPhase === 2 ? 0 : 28)
+        .clip(true)
+        .shadow({ radius: this.demoPhase === 2 ? 0 : 20, color: '#26000000', offsetY: 8 })
+        .scale({
+          x: this.demoPhase === 0 ? 0.54 : (this.demoPhase === 1 ? 0.62 : 1),
+          y: this.demoPhase === 0 ? 0.54 : (this.demoPhase === 1 ? 0.62 : 1)
+        })
+        .translate({
+          x: this.demoPhase === 0 ? 44 : (this.demoPhase === 1 ? 26 : 0),
+          y: this.demoPhase === 0 ? 34 : (this.demoPhase === 1 ? -18 : 0)
+        })
+        .rotate({ angle: this.demoPhase === 1 ? 3 : 0 })
 
-      // Finger ripple: Phase 0 taps real '+' circle; Phase 1 taps real '铺满'
-      this.touchRing(REAL_W - 40, REAL_H - 42, this.demoPhase === 0)
-      this.touchRing(REAL_W * 0.45, 366, this.demoPhase === 1)
+        Stack() {
+          this.realCardActions(false)
+        }
+        .translate({ y: 122 })
+        .opacity(this.demoPhase === 1 ? 1 : 0)
+        .scale({ x: this.demoPhase === 1 ? 1 : 0.9, y: this.demoPhase === 1 ? 1 : 0.9 })
+      }
+      .width(BOARD_W)
+      .height(BOARD_W)
+      .position({ x: (REAL_W - BOARD_W) / 2, y: 98 })
+      .borderRadius(this.boardRadius())
+      .clip(true)
+      .border({ width: 0.5, color: AppDesign.border(this.appDark) })
+      .shadow({ radius: 22, color: this.appDark ? '#44000000' : '#14000000', offsetY: 8 })
+
+      this.realHomeDock(-1, 0)
+
+      this.touchRing(REAL_W - 40, REAL_H - 40, 0)
+      this.touchRing(REAL_W * 0.45, 392, 1)
     }
     .width(REAL_W)
     .height(REAL_H)
   }
 
-  /** Chapter 2: 1:1 real workspace + real timing popup switching day/night scene */
+  /** Chapter 2: Verbatim Index.ets workspace + REAL SceneSchedulePanel component */
   @Builder
   private stageSchedule() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Column() {
-        this.realWorkspaceTopBar(false)
+      this.realWorkspaceNav()
 
-        Stack({ alignContent: Alignment.Center }) {
-          Stack() {
-            CardFace({
-              card: this.demoDayCard,
-              scaleFactor: 1,
-              tick: this.tick,
-              snapshot: true
-            })
-              .width(BOARD_W)
-              .height(BOARD_W)
-              .opacity(this.demoPhase === 2 ? 0 : 1)
-              .scale({ x: this.demoPhase === 2 ? 0.95 : 1, y: this.demoPhase === 2 ? 0.95 : 1 })
-
-            CardFace({
-              card: this.demoNightCard,
-              scaleFactor: 1,
-              tick: this.tick,
-              snapshot: true
-            })
-              .width(BOARD_W)
-              .height(BOARD_W)
-              .opacity(this.demoPhase === 2 ? 1 : 0)
-              .scale({ x: this.demoPhase === 2 ? 1 : 1.04, y: this.demoPhase === 2 ? 1 : 1.04 })
-          }
+      Stack({ alignContent: Alignment.Center }) {
+        CardFace({
+          card: this.demoDayCard,
+          scaleFactor: 1,
+          tick: this.tick,
+          snapshot: true
+        })
           .width(BOARD_W)
           .height(BOARD_W)
-          .borderRadius(this.boardRadius())
-          .clip(true)
-          .border({ width: 0.5, color: AppDesign.border(this.appDark) })
-          .shadow({ radius: 22, color: this.appDark ? '#44000000' : '#14000000', offsetY: 8 })
-        }
-        .width('100%')
-        .layoutWeight(1)
+          .opacity(this.demoPhase === 2 ? 0 : 1)
+          .scale({ x: this.demoPhase === 2 ? 0.95 : 1, y: this.demoPhase === 2 ? 0.95 : 1 })
 
-        Stack() {
-          this.realHomeDock(this.demoPhase <= 1, false)
-        }
-        .width('100%')
-        .padding({ bottom: 18 })
+        CardFace({
+          card: this.demoNightCard,
+          scaleFactor: 1,
+          tick: this.tick,
+          snapshot: true
+        })
+          .width(BOARD_W)
+          .height(BOARD_W)
+          .opacity(this.demoPhase === 2 ? 1 : 0)
+          .scale({ x: this.demoPhase === 2 ? 1 : 1.04, y: this.demoPhase === 2 ? 1 : 1.04 })
       }
-      .width('100%')
-      .height('100%')
+      .width(BOARD_W)
+      .height(BOARD_W)
+      .position({ x: (REAL_W - BOARD_W) / 2, y: 98 })
+      .borderRadius(this.boardRadius())
+      .clip(true)
+      .border({ width: 0.5, color: AppDesign.border(this.appDark) })
+      .shadow({ radius: 22, color: this.appDark ? '#44000000' : '#14000000', offsetY: 8 })
 
-      // Real timing popup card (matches Index.ets bindPopup radius:24, menuBackground)
-      Column({ space: 10 }) {
-        Row() {
-          Text('定时场景').fontSize(16).fontWeight(FontWeight.Bold).fontColor(AppDesign.text(this.appDark))
-          Blank()
-          Text('自动生效').fontSize(12).fontColor(AppDesign.muted(this.appDark))
-        }.width('100%')
-
-        Row({ space: 10 }) {
-          SymbolGlyph($r('sys.symbol.calendar')).fontSize(18).fontColor([AppDesign.text(this.appDark)])
-          Column({ space: 2 }) {
-            Text('日间月历').fontSize(14).fontWeight(FontWeight.Medium).fontColor(AppDesign.text(this.appDark))
-            Text('08:00 – 21:59').fontSize(11).fontColor(AppDesign.muted(this.appDark))
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(16).fontColor([AppDesign.muted(this.appDark)])
-        }
-        .width('100%')
-        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-        .borderRadius(14)
-        .backgroundColor(AppDesign.surface(this.appDark))
-
-        Row({ space: 10 }) {
-          SymbolGlyph($r('sys.symbol.clock')).fontSize(18).fontColor([AppDesign.onSelected(this.appDark)])
-          Column({ space: 2 }) {
-            Text('床头夜光').fontSize(14).fontWeight(FontWeight.Medium).fontColor(AppDesign.onSelected(this.appDark))
-            Text('22:00 – 07:59 · 到点自动切').fontSize(11).fontColor(AppDesign.onSelected(this.appDark)).opacity(0.8)
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(16).fontColor([AppDesign.onSelected(this.appDark)])
-        }
-        .width('100%')
-        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-        .borderRadius(14)
-        .backgroundColor(AppDesign.selected(this.appDark))
+      // Actual production SceneSchedulePanel inside exact phoneTimingTools popup box
+      Column() {
+        SceneSchedulePanel({
+          rules: this.demoRules,
+          scenes: this.demoScenes,
+          canvases: this.demoCanvases,
+          rotation: this.demoRotation,
+          appDark: this.appDark,
+          initialTab: 0
+        })
       }
-      .width(342)
-      .padding(16)
+      .width(REAL_W - 32)
+      .height(216)
+      .padding(14)
       .borderRadius(24)
       .backgroundColor(menuBackground(this.appDark))
       .shadow({ radius: 26, color: this.appDark ? '#66000000' : '#24000000', offsetY: 10 })
-      .position({ x: 24, y: 292 })
+      .clip(true)
+      .position({ x: 16, y: REAL_H - 64 - 226 })
       .opacity(this.demoPhase === 1 ? 1 : 0)
       .scale({ x: this.demoPhase === 1 ? 1 : 0.92, y: this.demoPhase === 1 ? 1 : 0.92 })
       .hitTestBehavior(HitTestMode.None)
 
-      this.touchRing(218, REAL_H - 42, this.demoPhase === 0)
+      this.realHomeDock(1, -1)
+      this.touchRing(195, REAL_H - 40, 0)
     }
     .width(REAL_W)
     .height(REAL_H)
   }
 
-  /** Chapter 3: 1:1 real workspace topbar '更多' -> real native dropdown menu '添加到桌面' */
+  /** Chapter 3: Verbatim Index.ets workspace + real ArkUI Menu() { MenuItem(...) } */
   @Builder
   private stagePinDesktop() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Column() {
-        this.realWorkspaceTopBar(this.demoPhase <= 1)
+      this.realWorkspaceNav()
 
-        Stack({ alignContent: Alignment.Center }) {
-          Stack() {
-            CardFace({
-              card: this.demoPinCard,
-              scaleFactor: 1,
-              tick: this.tick,
-              snapshot: true
-            })
-              .width(BOARD_W)
-              .height(BOARD_W)
-          }
+      Stack({ alignContent: Alignment.Center }) {
+        CardFace({
+          card: this.demoPinCard,
+          scaleFactor: 1,
+          tick: this.tick,
+          snapshot: true
+        })
           .width(BOARD_W)
           .height(BOARD_W)
-          .borderRadius(this.boardRadius())
-          .clip(true)
-          .border({ width: 0.5, color: AppDesign.border(this.appDark) })
-          .shadow({ radius: this.demoPhase === 2 ? 28 : 20, color: '#28000000', offsetY: this.demoPhase === 2 ? 12 : 8 })
-          .scale({ x: this.demoPhase === 2 ? 0.9 : 1, y: this.demoPhase === 2 ? 0.9 : 1 })
-
-          // Real native HarmonyOS promptAction toast pill
-          Row({ space: 8 }) {
-            SymbolGlyph($r('sys.symbol.checkmark')).fontSize(15).fontColor(['#FFFFFF'])
-            Text('已将「我的画布」添加到桌面').fontSize(14).fontWeight(FontWeight.Medium).fontColor('#FFFFFF')
-          }
-          .height(42)
-          .padding({ left: 18, right: 18 })
-          .borderRadius(21)
-          .backgroundColor('#E61C1C1E')
-          .shadow({ radius: 18, color: '#38000000', offsetY: 8 })
-          .translate({ y: 140 })
-          .opacity(this.demoPhase === 2 ? 1 : 0)
-          .scale({ x: this.demoPhase === 2 ? 1 : 0.92, y: this.demoPhase === 2 ? 1 : 0.92 })
-        }
-        .width('100%')
-        .layoutWeight(1)
-
-        Stack() {
-          this.realHomeDock(false, false)
-        }
-        .width('100%')
-        .padding({ bottom: 18 })
       }
-      .width('100%')
-      .height('100%')
-
-      // Real workspaceMoreMenu dropdown anchored right under '更多'
-      Column({ space: 2 }) {
-        Row({ space: 10 }) {
-          SymbolGlyph($r('sys.symbol.plus'))
-            .fontSize(17)
-            .fontColor([this.demoPhase === 1 ? AppDesign.onSelected(this.appDark) : AppDesign.text(this.appDark)])
-          Text('添加到桌面')
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.demoPhase === 1 ? AppDesign.onSelected(this.appDark) : AppDesign.text(this.appDark))
-        }
-        .width('100%')
-        .height(44)
-        .padding({ left: 14, right: 14 })
-        .borderRadius(12)
-        .backgroundColor(this.demoPhase === 1 ? AppDesign.selected(this.appDark) : Color.Transparent)
-
-        Row() {
-          Text('分享画布').fontSize(15).fontColor(AppDesign.text(this.appDark))
-        }
-        .width('100%')
-        .height(42)
-        .padding({ left: 14, right: 14 })
-
-        Row() {
-          Text('复制画布').fontSize(15).fontColor(AppDesign.text(this.appDark))
-        }
-        .width('100%')
-        .height(42)
-        .padding({ left: 14, right: 14 })
-
-        Row() {
-          Text('导入作品').fontSize(15).fontColor(AppDesign.text(this.appDark))
-        }
-        .width('100%')
-        .height(42)
-        .padding({ left: 14, right: 14 })
-      }
-      .width(172)
-      .padding(6)
-      .borderRadius(20)
-      .backgroundColor(menuBackground(this.appDark))
+      .width(BOARD_W)
+      .height(BOARD_W)
+      .position({ x: (REAL_W - BOARD_W) / 2, y: 98 })
+      .borderRadius(this.boardRadius())
+      .clip(true)
       .border({ width: 0.5, color: AppDesign.border(this.appDark) })
-      .shadow({ radius: 26, color: this.appDark ? '#66000000' : '#26000000', offsetY: 10 })
-      .position({ x: REAL_W - 188, y: 58 })
+      .shadow({ radius: this.demoPhase === 2 ? 28 : 20, color: '#28000000', offsetY: this.demoPhase === 2 ? 12 : 8 })
+      .scale({ x: this.demoPhase === 2 ? 0.9 : 1, y: this.demoPhase === 2 ? 0.9 : 1 })
+
+      // Real native ArkUI Menu + MenuItem (matches Index.ets workspaceMoreMenu verbatim)
+      Menu() {
+        MenuItem({ content: '添加到桌面' })
+          .selected(this.demoPhase === 1)
+        MenuItem({ content: '分享画布' })
+        MenuItem({ content: '复制画布' })
+        MenuItem({ content: '导入作品' })
+      }
+      .backgroundColor(menuBackground(this.appDark))
+      .radius(20)
+      .shadow({ radius: 26, color: this.appDark ? '#66000000' : '#24000000', offsetY: 10 })
+      .position({ x: REAL_W - 196, y: 58 })
       .opacity(this.demoPhase === 1 ? 1 : 0)
       .scale({ x: this.demoPhase === 1 ? 1 : 0.9, y: this.demoPhase === 1 ? 1 : 0.9 })
       .hitTestBehavior(HitTestMode.None)
 
-      this.touchRing(REAL_W - 44, 28, this.demoPhase === 0)
-      this.touchRing(REAL_W - 102, 86, this.demoPhase === 1)
+      // Native HarmonyOS toast
+      Row({ space: 8 }) {
+        SymbolGlyph($r('sys.symbol.checkmark')).fontSize(15).fontColor(['#FFFFFF'])
+        Text('已将「我的画布」添加到桌面').fontSize(14).fontWeight(FontWeight.Medium).fontColor('#FFFFFF')
+      }
+      .height(42)
+      .padding({ left: 18, right: 18 })
+      .borderRadius(21)
+      .backgroundColor('#E61C1C1E')
+      .shadow({ radius: 18, color: '#38000000', offsetY: 8 })
+      .position({ x: (REAL_W - 246) / 2, y: 406 })
+      .opacity(this.demoPhase === 2 ? 1 : 0)
+      .scale({ x: this.demoPhase === 2 ? 1 : 0.92, y: this.demoPhase === 2 ? 1 : 0.92 })
+
+      this.realHomeDock(-1, -1)
+      this.touchRing(REAL_W - 44, 34, 0)
+      this.touchRing(REAL_W - 108, 86, 1)
     }
     .width(REAL_W)
     .height(REAL_H)
   }
 
-  /** Chapter 4: 1:1 real PetSpaceOverlay titlebar + real pet-depth-clock + real PetLightButton dock */
+  /** Chapter 4: Verbatim PetSpaceOverlay HdsNavigation + real pet-depth-clock + real PetLightButton dock */
   @Builder
   private stagePetSpace() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Column() {
-        // Real PetSpaceOverlay header (xmark + 小贴空间 + share)
-        Row({ space: 8 }) {
-          Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-            SymbolGlyph($r('sys.symbol.xmark')).fontSize(18).fontColor([AppDesign.text(this.appDark)])
+      // Exact PetSpaceOverlay HdsNavigation titleBar
+      HdsNavigation() {
+      }
+      .titleMode(HdsNavigationTitleMode.MINI)
+      .titleBar({
+        enableComponentSafeArea: false,
+        avoidLayoutSafeArea: false,
+        content: {
+          title: { mainTitle: '小贴空间' },
+          backIcon: {
+            icon: new SymbolGlyphModifier($r('sys.symbol.xmark')).fontSize(20).fontColor([AppDesign.text(this.appDark)]),
+            label: '关闭小贴空间',
+            type: IconStyleMode.NORMAL,
+            isEnabled: true,
+            action: () => {}
+          },
+          menu: {
+            maxCount: 1,
+            value: [{
+              content: {
+                icon: new SymbolGlyphModifier($r('sys.symbol.rectangle_and_arrowshape_turn_up_right')).fontColor([AppDesign.text(this.appDark)]),
+                label: '分享小贴空间',
+                type: IconStyleMode.NORMAL,
+                isEnabled: true,
+                action: () => {}
+              }
+            }]
           }
-          .width(40)
-          .height(40)
-          .attributeModifier(immersiveChrome(this.appDark, false))
-          .backgroundColor(Color.Transparent)
+        },
+        style: navigationChrome(this.appDark, true)
+      })
+      .hideBackButton(false)
+      .hideToolBar(true)
+      .mode(NavigationMode.Stack)
+      .backgroundColor(Color.Transparent)
+      .width('100%')
+      .height(64)
+      .hitTestBehavior(HitTestMode.None)
 
-          Text('小贴空间')
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(AppDesign.text(this.appDark))
-            .layoutWeight(1)
-
-          Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-            SymbolGlyph($r('sys.symbol.rectangle_and_arrowshape_turn_up_right')).fontSize(18).fontColor([AppDesign.text(this.appDark)])
-          }
-          .width(40)
-          .height(40)
-          .attributeModifier(immersiveChrome(this.appDark, false))
-          .backgroundColor(Color.Transparent)
-        }
-        .width('100%')
-        .height(56)
-        .padding({ left: 16, right: 16 })
-
-        Stack({ alignContent: Alignment.Center }) {
-          Stack() {
-            CardFace({
-              card: this.demoPhase === 2 ? this.demoPetFrontCard : this.demoPetCard,
-              scaleFactor: 1,
-              tick: this.tick,
-              snapshot: true
-            })
-              .width(BOARD_W)
-              .height(BOARD_W)
-          }
+      Stack({ alignContent: Alignment.Center }) {
+        CardFace({
+          card: this.demoPhase === 2 ? this.demoPetFrontCard : this.demoPetCard,
+          scaleFactor: 1,
+          tick: this.tick,
+          snapshot: true
+        })
           .width(BOARD_W)
           .height(BOARD_W)
-          .borderRadius(this.boardRadius())
-          .clip(true)
-          .border({ width: 0.5, color: AppDesign.border(this.appDark) })
-          .shadow({ radius: 22, color: this.appDark ? '#44000000' : '#14000000', offsetY: 8 })
+      }
+      .width(BOARD_W)
+      .height(BOARD_W)
+      .position({ x: (REAL_W - BOARD_W) / 2, y: 98 })
+      .borderRadius(this.boardRadius())
+      .clip(true)
+      .border({ width: 0.5, color: AppDesign.border(this.appDark) })
+      .shadow({ radius: 22, color: this.appDark ? '#44000000' : '#14000000', offsetY: 8 })
 
-          // Real CardCustomizer depth toggle pill floating cleanly on bottom edge
-          Row({ space: 4 }) {
-            Text('穿插景深')
-              .fontSize(13)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.demoPhase !== 2 ? AppDesign.onSelected(this.appDark) : AppDesign.text(this.appDark))
-              .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-              .borderRadius(16)
-              .backgroundColor(this.demoPhase !== 2 ? AppDesign.selected(this.appDark) : Color.Transparent)
-            Text('时间在前')
-              .fontSize(13)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.demoPhase === 2 ? AppDesign.onSelected(this.appDark) : AppDesign.text(this.appDark))
-              .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-              .borderRadius(16)
-              .backgroundColor(this.demoPhase === 2 ? AppDesign.selected(this.appDark) : Color.Transparent)
-          }
-          .padding(4)
-          .borderRadius(20)
-          .backgroundColor(this.appDark ? '#E622211E' : '#EEFAF7F0')
-          .shadow({ radius: 16, color: '#26000000', offsetY: 6 })
-          .translate({ y: 126 })
+      // Exact PetSpaceOverlay 3-button dock (PetLightButton metrics: height 44, inline)
+      Row({ space: 10 }) {
+        Button({ type: ButtonType.Capsule, buttonStyle: this.demoPhase === 0 ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL }) {
+          Row({ space: 5 }) {
+            SymbolGlyph($r('sys.symbol.paintpalette')).fontSize(16).fontColor([AppDesign.choiceText(this.appDark, this.demoPhase === 0)])
+            Text('装扮').fontSize(14).fontWeight(FontWeight.Medium).fontColor(AppDesign.choiceText(this.appDark, this.demoPhase === 0))
+          }.height(44).padding({ left: 14, right: 14 })
         }
-        .width('100%')
-        .layoutWeight(1)
+        .height(44)
+        .padding(0)
+        .backgroundColor(this.demoPhase === 0 ? AppDesign.selected(this.appDark) : (this.appDark ? '#14FFFFFF' : '#0C000000'))
 
-        // Exact PetSpaceOverlay 3-button dock: 装扮 / 布置 / 挂画 (height 44, PetLightButton style)
-        Row({ space: 10 }) {
-          Button({ type: ButtonType.Capsule, buttonStyle: this.demoPhase === 0 ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL }) {
-            Row({ space: 5 }) {
-              SymbolGlyph($r('sys.symbol.paintpalette'))
-                .fontSize(16)
-                .fontColor([AppDesign.choiceText(this.appDark, this.demoPhase === 0)])
-              Text('装扮')
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(AppDesign.choiceText(this.appDark, this.demoPhase === 0))
-            }.padding({ left: 14, right: 14 })
-          }
-          .height(44)
-          .backgroundColor(this.demoPhase === 0 ? AppDesign.selected(this.appDark) : (this.appDark ? '#18FFFFFF' : '#0E000000'))
-
-          Button({ type: ButtonType.Capsule, buttonStyle: this.demoPhase === 1 ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL }) {
-            Row({ space: 5 }) {
-              SymbolGlyph($r('sys.symbol.square_stack_3d'))
-                .fontSize(16)
-                .fontColor([AppDesign.choiceText(this.appDark, this.demoPhase === 1)])
-              Text('布置')
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(AppDesign.choiceText(this.appDark, this.demoPhase === 1))
-            }.padding({ left: 14, right: 14 })
-          }
-          .height(44)
-          .backgroundColor(this.demoPhase === 1 ? AppDesign.selected(this.appDark) : (this.appDark ? '#18FFFFFF' : '#0E000000'))
-
-          Button({ type: ButtonType.Capsule, buttonStyle: this.demoPhase === 2 ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL }) {
-            Row({ space: 5 }) {
-              SymbolGlyph($r('sys.symbol.picture_on_square'))
-                .fontSize(16)
-                .fontColor([AppDesign.choiceText(this.appDark, this.demoPhase === 2)])
-              Text('挂画')
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(AppDesign.choiceText(this.appDark, this.demoPhase === 2))
-            }.padding({ left: 14, right: 14 })
-          }
-          .height(44)
-          .backgroundColor(this.demoPhase === 2 ? AppDesign.selected(this.appDark) : (this.appDark ? '#18FFFFFF' : '#0E000000'))
+        Button({ type: ButtonType.Capsule, buttonStyle: this.demoPhase === 1 ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL }) {
+          Row({ space: 5 }) {
+            SymbolGlyph($r('sys.symbol.square_stack_3d')).fontSize(16).fontColor([AppDesign.choiceText(this.appDark, this.demoPhase === 1)])
+            Text('布置').fontSize(14).fontWeight(FontWeight.Medium).fontColor(AppDesign.choiceText(this.appDark, this.demoPhase === 1))
+          }.height(44).padding({ left: 14, right: 14 })
         }
-        .width('100%')
-        .justifyContent(FlexAlign.Center)
-        .padding({ bottom: 20 })
+        .height(44)
+        .padding(0)
+        .backgroundColor(this.demoPhase === 1 ? AppDesign.selected(this.appDark) : (this.appDark ? '#14FFFFFF' : '#0C000000'))
+
+        Button({ type: ButtonType.Capsule, buttonStyle: this.demoPhase === 2 ? ButtonStyleMode.EMPHASIZED : ButtonStyleMode.NORMAL }) {
+          Row({ space: 5 }) {
+            SymbolGlyph($r('sys.symbol.picture_on_square')).fontSize(16).fontColor([AppDesign.choiceText(this.appDark, this.demoPhase === 2)])
+            Text('挂画').fontSize(14).fontWeight(FontWeight.Medium).fontColor(AppDesign.choiceText(this.appDark, this.demoPhase === 2))
+          }.height(44).padding({ left: 14, right: 14 })
+        }
+        .height(44)
+        .padding(0)
+        .backgroundColor(this.demoPhase === 2 ? AppDesign.selected(this.appDark) : (this.appDark ? '#14FFFFFF' : '#0C000000'))
       }
       .width('100%')
-      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .position({ x: 0, y: REAL_H - 64 })
+      .hitTestBehavior(HitTestMode.None)
 
-      this.touchRing(REAL_W * 0.5, REAL_H - 42, this.demoPhase === 1)
+      this.touchRing(REAL_W * 0.5, REAL_H - 42, 1)
     }
     .width(REAL_W)
     .height(REAL_H)
   }
 
-  /** Chapter 5: Sleek Interactive AI Agent Box demonstrating Skill -> .fridge -> live CardFace */
+  /** Chapter 5: Authentic Coding Agent UI (Cursor / Claude Code / Codex aesthetic) */
   @Builder
-  private stageAiAgent() {
+  private stageCodingAgent() {
     Column() {
-      // Agent window header
-      Row({ space: 10 }) {
-        Stack() {
-          Circle().width(10).height(10).fill('#28B463')
-          Circle()
-            .width(18)
-            .height(18)
-            .fill('#3328B463')
-            .scale({ x: this.demoPhase === 0 ? 1.25 : 0.85, y: this.demoPhase === 0 ? 1.25 : 0.85 })
-        }.width(18).height(18)
-
-        Text('AI Agent')
-          .fontSize(16)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(AppDesign.text(this.appDark))
-
-        Row({ space: 4 }) {
-          SymbolGlyph($r('sys.symbol.star')).fontSize(11).fontColor([AppDesign.muted(this.appDark)])
-          Text('fridge-create')
-            .fontSize(11)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(AppDesign.muted(this.appDark))
-        }
-        .height(24)
-        .padding({ left: 9, right: 9 })
-        .borderRadius(12)
-        .backgroundColor(AppDesign.control(this.appDark))
-
-        Blank()
-
-        Button('获取 Skill', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-          .height(30)
-          .padding({ left: 12, right: 12 })
+      // Minimal dark coding-agent session header
+      Row({ space: 8 }) {
+        Circle().width(8).height(8).fill('#34D399')
+        Text('fridge-create')
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
-          .fontColor(AppDesign.text(this.appDark))
-          .backgroundColor(this.appDark ? '#22FFFFFF' : '#0E000000')
+          .fontFamily('monospace')
+          .fontColor('#A1A1AA')
+        Blank()
+        Text('Skill')
+          .fontSize(11)
+          .fontFamily('monospace')
+          .fontColor('#71717A')
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .borderRadius(6)
+          .backgroundColor('#23252C')
           .onClick((): void => this.onOpenSkill('https://gitee.com/alanmac/fridge-signing-system'))
       }
       .width('100%')
-      .padding({ left: 18, right: 16, top: 16, bottom: 12 })
+      .padding({ left: 18, right: 18, top: 14, bottom: 10 })
 
-      Divider().color(AppDesign.border(this.appDark)).opacity(0.6)
+      Divider().color('#22242B')
 
-      // Agent conversation body
-      Column({ space: 14 }) {
-        // User prompt bubble
-        Row() {
-          Blank()
-          Text('帮我做一张 4×4 复古周末画布，带时钟和倒数日')
-            .fontSize(14)
-            .lineHeight(20)
-            .fontColor(AppDesign.onSelected(this.appDark))
-            .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-            .borderRadius(18)
-            .backgroundColor(AppDesign.selected(this.appDark))
-            .constraintSize({ maxWidth: 280 })
-        }.width('100%')
-
-        // Agent tool-execution step row
+      // Agent thread body
+      Column({ space: 12 }) {
+        // User prompt block (Coding Agent style, left-aligned with > prefix)
         Row({ space: 8 }) {
-          SymbolGlyph(this.demoPhase === 0 ? $r('sys.symbol.timer') : $r('sys.symbol.checkmark'))
-            .fontSize(14)
-            .fontColor([this.demoPhase === 0 ? AppDesign.muted(this.appDark) : '#28B463'])
-          Text(this.demoPhase === 0 ? '正在按 Skill 规范排布版式与配色…' : (this.demoPhase === 1 ? '已打包 weekend_retro.fridge · 4×4' : '已生成可离线编辑的 .fridge 作品'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(AppDesign.muted(this.appDark))
-            .maxLines(1)
-        }
-        .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-        .borderRadius(12)
-        .backgroundColor(AppDesign.control(this.appDark))
-        .alignSelf(ItemAlign.Start)
-
-        // Agent result card: Phase 1 shows .fridge package chip -> Phase 2 expands into live CardFace
-        Stack({ alignContent: Alignment.Center }) {
-          // .fridge package attachment
-          Row({ space: 12 }) {
-            Stack() {
-              SymbolGlyph($r('sys.symbol.square_stack_3d')).fontSize(22).fontColor([AppDesign.onSelected(this.appDark)])
-            }
-            .width(46)
-            .height(46)
-            .borderRadius(14)
-            .backgroundColor(AppDesign.selected(this.appDark))
-
-            Column({ space: 3 }) {
-              Text('weekend_retro.fridge')
-                .fontSize(15)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(AppDesign.text(this.appDark))
-              Text('4×4 画布包 · 可在冰箱贴内直接导入编辑')
-                .fontSize(12)
-                .fontColor(AppDesign.muted(this.appDark))
-            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          }
-          .width('100%')
-          .padding(14)
-          .borderRadius(18)
-          .backgroundColor(this.appDark ? '#262522' : '#F8F5EE')
-          .border({ width: 0.75, color: AppDesign.border(this.appDark) })
-          .opacity(this.demoPhase === 1 ? 1 : 0)
-          .scale({ x: this.demoPhase === 1 ? 1 : 0.92, y: this.demoPhase === 1 ? 1 : 0.92 })
-
-          // Live generated CardFace preview
-          Row({ space: 14 }) {
-            Stack() {
-              CardFace({
-                card: this.demoAiCard,
-                scaleFactor: 176 / BOARD_W,
-                tick: this.tick,
-                snapshot: true
-              })
-                .width(176)
-                .height(176)
-            }
-            .width(176)
-            .height(176)
-            .borderRadius(20)
-            .clip(true)
-            .border({ width: 0.5, color: AppDesign.border(this.appDark) })
-            .shadow({ radius: 16, color: '#24000000', offsetY: 6 })
-
-            Column({ space: 10 }) {
-              Text('画布已就绪')
-                .fontSize(15)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(AppDesign.text(this.appDark))
-              Text('点首页「导入作品」打开，支持继续改字、换色、贴桌面。')
-                .fontSize(12)
-                .lineHeight(18)
-                .fontColor(AppDesign.muted(this.appDark))
-              Row({ space: 5 }) {
-                SymbolGlyph($r('sys.symbol.square_and_arrow_down')).fontSize(13).fontColor([AppDesign.onSelected(this.appDark)])
-                Text('导入作品').fontSize(12).fontWeight(FontWeight.Medium).fontColor(AppDesign.onSelected(this.appDark))
-              }
-              .height(32)
-              .padding({ left: 12, right: 12 })
-              .borderRadius(16)
-              .backgroundColor(AppDesign.selected(this.appDark))
-            }
-            .alignItems(HorizontalAlign.Start)
+          Text('>')
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontFamily('monospace')
+            .fontColor('#60A5FA')
+          Text('帮我做一张 4×4 复古周末看板，带时钟和倒数日')
+            .fontSize(13)
+            .lineHeight(19)
+            .fontColor('#F4F4F5')
             .layoutWeight(1)
-          }
-          .width('100%')
-          .padding(14)
-          .borderRadius(20)
-          .backgroundColor(this.appDark ? '#262522' : '#F8F5EE')
-          .border({ width: 0.75, color: AppDesign.border(this.appDark) })
-          .opacity(this.demoPhase === 2 ? 1 : 0)
-          .scale({ x: this.demoPhase === 2 ? 1 : 0.9, y: this.demoPhase === 2 ? 1 : 0.9 })
         }
         .width('100%')
-        .layoutWeight(1)
+        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+        .borderRadius(12)
+        .backgroundColor('#1D1F26')
+        .border({ width: 0.5, color: '#2B2E38' })
+        .alignItems(VerticalAlign.Top)
+
+        // Live tool-call execution trace
+        Column({ space: 7 }) {
+          Row({ space: 8 }) {
+            Text(this.demoPhase >= 0 ? '✓' : '·')
+              .fontSize(12)
+              .fontFamily('monospace')
+              .fontColor('#34D399')
+            Text('Read')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontFamily('monospace')
+              .fontColor('#93C5FD')
+            Text('skills/fridge-create/SKILL.md')
+              .fontSize(11)
+              .fontFamily('monospace')
+              .fontColor('#A1A1AA')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+          }.width('100%')
+
+          Row({ space: 8 }) {
+            Text(this.demoPhase >= 1 ? '✓' : '▸')
+              .fontSize(12)
+              .fontFamily('monospace')
+              .fontColor(this.demoPhase >= 1 ? '#34D399' : '#FBBF24')
+            Text('Write')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontFamily('monospace')
+              .fontColor('#C4B5FD')
+            Text('weekend_board.fridge (4×4)')
+              .fontSize(11)
+              .fontFamily('monospace')
+              .fontColor(this.demoPhase >= 1 ? '#D4D4D8' : '#71717A')
+              .maxLines(1)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .opacity(this.demoPhase >= 0 ? 1 : 0.4)
+
+          Row({ space: 8 }) {
+            Text(this.demoPhase >= 2 ? '✓' : (this.demoPhase === 1 ? '▸' : '·'))
+              .fontSize(12)
+              .fontFamily('monospace')
+              .fontColor(this.demoPhase >= 2 ? '#34D399' : (this.demoPhase === 1 ? '#FBBF24' : '#71717A'))
+            Text('Check')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontFamily('monospace')
+              .fontColor('#6EE7B7')
+            Text(this.demoPhase >= 2 ? 'design-contract PASS' : 'validating layout…')
+              .fontSize(11)
+              .fontFamily('monospace')
+              .fontColor(this.demoPhase >= 2 ? '#34D399' : '#71717A')
+              .maxLines(1)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .opacity(this.demoPhase >= 1 ? 1 : 0.35)
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+        .borderRadius(12)
+        .backgroundColor('#181A20')
+        .border({ width: 0.5, color: '#242730' })
+
+        // Agent summary line (authentic Claude Code / Codex response style)
+        Text(this.demoPhase >= 2
+          ? '已按 4×4 规范生成周末看板，包含时钟、月历与周末露营倒数日，校验通过。'
+          : '正在按 fridge-create 规范排版并校验元素边界…')
+          .fontSize(12)
+          .lineHeight(18)
+          .fontColor(this.demoPhase >= 2 ? '#D4D4D8' : '#71717A')
+          .width('100%')
+          .padding({ left: 2, right: 2 })
+
+        // Agent artifact output card: live real CardFace preview rendered right inside agent output
+        Row({ space: 14 }) {
+          Stack() {
+            CardFace({
+              card: this.demoAiCard,
+              scaleFactor: 158 / BOARD_W,
+              tick: this.tick,
+              snapshot: true
+            })
+              .width(158)
+              .height(158)
+          }
+          .width(158)
+          .height(158)
+          .borderRadius(18)
+          .clip(true)
+          .border({ width: 0.5, color: '#323642' })
+          .shadow({ radius: 16, color: '#55000000', offsetY: 6 })
+
+          Column({ space: 8 }) {
+            Text('weekend_board.fridge')
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontFamily('monospace')
+              .fontColor('#F4F4F5')
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text('4×4 · 双栏看板\n可直接导入冰箱贴微调')
+              .fontSize(12)
+              .lineHeight(18)
+              .fontColor('#A1A1AA')
+            Row({ space: 5 }) {
+              SymbolGlyph($r('sys.symbol.square_and_arrow_down')).fontSize(12).fontColor(['#141518'])
+              Text('导入作品').fontSize(12).fontWeight(FontWeight.Medium).fontColor('#141518')
+            }
+            .height(30)
+            .padding({ left: 11, right: 11 })
+            .borderRadius(15)
+            .backgroundColor('#F4F4F5')
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+        }
+        .width('100%')
+        .padding(12)
+        .borderRadius(16)
+        .backgroundColor('#1B1D24')
+        .border({ width: 0.6, color: '#2D313C' })
+        .opacity(this.demoPhase >= 2 ? 1 : (this.demoPhase === 1 ? 0.55 : 0.2))
+        .scale({ x: this.demoPhase >= 2 ? 1 : 0.97, y: this.demoPhase >= 2 ? 1 : 0.97 })
       }
       .width('100%')
       .layoutWeight(1)
-      .padding({ left: 18, right: 18, top: 16, bottom: 12 })
+      .padding({ left: 16, right: 16, top: 14, bottom: 10 })
 
-      // Agent composer bar at bottom
-      Row({ space: 10 }) {
-        Text('描述想要的画布风格、卡片与配色…')
-          .fontSize(13)
-          .fontColor(AppDesign.muted(this.appDark))
+      // Coding Agent bottom prompt composer
+      Row({ space: 8 }) {
+        Text('@fridge-create')
+          .fontSize(11)
+          .fontFamily('monospace')
+          .fontColor('#93C5FD')
+          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .borderRadius(8)
+          .backgroundColor('#1E293B')
+        Text('描述想要的画布…')
+          .fontSize(12)
+          .fontColor('#71717A')
           .layoutWeight(1)
           .maxLines(1)
         Stack() {
-          SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(14).fontColor([AppDesign.onSelected(this.appDark)])
+          SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(13).fontColor(['#141518'])
         }
-        .width(32)
-        .height(32)
-        .borderRadius(16)
-        .backgroundColor(AppDesign.selected(this.appDark))
+        .width(28)
+        .height(28)
+        .borderRadius(14)
+        .backgroundColor('#F4F4F5')
       }
       .width(REAL_W - 32)
-      .height(48)
-      .padding({ left: 16, right: 8 })
+      .height(44)
+      .padding({ left: 10, right: 8 })
       .margin({ bottom: 16 })
-      .borderRadius(24)
-      .backgroundColor(AppDesign.control(this.appDark))
-      .border({ width: 0.5, color: AppDesign.border(this.appDark) })
+      .borderRadius(14)
+      .backgroundColor('#1C1E25')
+      .border({ width: 0.6, color: '#2D303A' })
     }
     .width(REAL_W)
     .height(REAL_H)
-    .backgroundColor(AppDesign.surface(this.appDark))
+    .backgroundColor('#131418')
   }
 
   /** Renders exact 1:1 REAL_W x REAL_H native screen cleanly scaled to fit viewport */
@@ -1025,7 +929,7 @@ export struct AppTutorialOverlay {
         } else if (stepId === 'pet') {
           this.stagePetSpace()
         } else {
-          this.stageAiAgent()
+          this.stageCodingAgent()
         }
       }
       .width(REAL_W)
@@ -1035,8 +939,8 @@ export struct AppTutorialOverlay {
     .width(this.stageDisplayW())
     .height(this.stageDisplayH())
     .borderRadius(28)
-    .backgroundColor(stepId === 'ai' ? AppDesign.surface(this.appDark) : AppDesign.background(this.appDark))
-    .border({ width: 0.8, color: this.appDark ? '#28FFFFFF' : '#16000000' })
+    .backgroundColor(stepId === 'ai' ? '#131418' : AppDesign.background(this.appDark))
+    .border({ width: 0.8, color: stepId === 'ai' ? '#2A2D36' : (this.appDark ? '#28FFFFFF' : '#16000000') })
     .shadow({ radius: 28, color: this.appDark ? '#5C000000' : '#1A000000', offsetY: 12 })
     .clip(true)
   }
@@ -1112,11 +1016,8 @@ export struct AppTutorialOverlay {
 
   build() {
     Column() {
+      // Clean top bar: NO left-top label, only top-right Skip pill
       Row() {
-        Text(TUTORIAL_STEPS[this.activeStep].tag + ' · ' + String(this.activeStep + 1) + '/' + String(TUTORIAL_STEPS.length))
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(AppDesign.muted(this.appDark))
         Blank()
         Button('跳过', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
           .height(36)
@@ -1128,7 +1029,7 @@ export struct AppTutorialOverlay {
           .onClick((): void => this.onClose())
       }
       .width('100%')
-      .padding({ left: 24, right: 20, top: this.safeTop + 10, bottom: 6 })
+      .padding({ left: 24, right: 20, top: this.safeTop + 10, bottom: 4 })
 
       Swiper(this.swiperController) {
         ForEach(TUTORIAL_STEPS, (step: TutorialStepSpec) => {
