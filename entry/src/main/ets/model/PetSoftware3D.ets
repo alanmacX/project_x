@@ -370,6 +370,22 @@ export class PetSoftware3D {
     return new PetSoftware3D(glb, textures, await Promise.all(normals), embedded);
   }
 
+  static async loadFromBuffers(glbBuf: ArrayBuffer, texBufs: ArrayBuffer[], normBufs: ArrayBuffer[]): Promise<PetSoftware3D> {
+    const glb = new StageGlb(new Uint8Array(glbBuf));
+    const albedo = texBufs.map((buf: ArrayBuffer, idx: number): Promise<Uint8Array | undefined> =>
+      decodeStageTexture(buf, MATERIAL_IDS[idx] ?? 'mat'));
+    const normals = normBufs.map((buf: ArrayBuffer, idx: number): Promise<Uint8Array | undefined> =>
+      decodeStageTexture(buf, 'normal ' + (MATERIAL_IDS[idx] ?? 'mat')));
+    const embeddedRequests = glb.doc.textures.map((texture: StageTexture): Promise<Uint8Array | undefined> => {
+      const entry = glb.doc.images[texture.source];
+      const size = entry.name?.endsWith('_ground_bake') ? GROUND_TEX_SIZE : TEX_SIZE;
+      return decodeStageTexture(glb.imageBuffer(entry.bufferView), 'embedded', size);
+    });
+    const textures = await Promise.all(albedo);
+    const embedded = await Promise.all(embeddedRequests);
+    return new PetSoftware3D(glb, textures, await Promise.all(normals), embedded);
+  }
+
   async setFramePhoto(uri: string): Promise<void> {
     if (uri === this.framedPhotoUri) return;
     const request = ++this.frameRequest;
@@ -715,6 +731,31 @@ export class PetSoftware3D {
     }
     const renderer = await PetSoftware3D.portraitRenderer;
     return renderer.portrait(state, size, performance);
+  }
+
+  static async renderFramedPortraitFromBuffers(glbBuf: ArrayBuffer, texBufs: ArrayBuffer[], normBufs: ArrayBuffer[],
+    state: PetSoftwareState, size: number = 192, performance: PetPortraitPose = 'rest'): Promise<PetRenderedPortrait> {
+    if (!PetSoftware3D.portraitRenderer) {
+      PetSoftware3D.portraitRenderer = PetSoftware3D.loadFromBuffers(glbBuf, texBufs, normBufs).catch((err: Error): PetSoftware3D => {
+        PetSoftware3D.portraitRenderer = undefined;
+        throw err;
+      });
+    }
+    const renderer = await PetSoftware3D.portraitRenderer;
+    return renderer.portrait(state, size, performance);
+  }
+
+  static async renderClockSpacePairFromBuffers(glbBuf: ArrayBuffer, texBufs: ArrayBuffer[], normBufs: ArrayBuffer[],
+    state: PetSoftwareState, viewportW: number = 384, viewportH: number = 384,
+    fallbackRgb?: number[], skyPixels?: Uint8Array, skyStride: number = 0): Promise<PetClockSpacePair> {
+    if (!PetSoftware3D.portraitRenderer) {
+      PetSoftware3D.portraitRenderer = PetSoftware3D.loadFromBuffers(glbBuf, texBufs, normBufs).catch((err: Error): PetSoftware3D => {
+        PetSoftware3D.portraitRenderer = undefined;
+        throw err;
+      });
+    }
+    const renderer = await PetSoftware3D.portraitRenderer;
+    return renderer.clockSpacePair(state, viewportW, viewportH, fallbackRgb, skyPixels, skyStride);
   }
 
   static async renderClockSpacePair(resources: resourceManager.ResourceManager, state: PetSoftwareState,
