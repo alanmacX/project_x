@@ -1,7 +1,7 @@
 import { PET_BEACH_CASTLE, PET_BEACH_CHEST, PET_BEACH_FLAG, PET_BEACH_OPEN, PET_WORLD_LIGHTS, PET_WORLD_POWER, PET_WORLD_PROP, PET_WORLD_DETAIL, petWorldHas, PET_WORLDS, PET_WORLD_LABELS, petWorldBackdrop } from '../model/PetWorld';
 import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
-import lazy { discardUnsharedImage, shareImageFile, writeSharePixelMap } from '../model/ImageShare';
+import lazy { discardUnsharedImage, shareGifFile, shareImageFile, writeShareGif, writeSharePixelMap } from '../model/ImageShare';
 import { ShareImageFooter } from './ShareImageFooter';
 import { petAppearanceKey } from '../model/PetProfile';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
@@ -45,6 +45,9 @@ const PET_SPACE_CAPTURE: string = 'petSpaceCapture';
 const PET_SPACE_SEND: string = 'petSpaceSend';
 const PET_SHARE_WIDTH: number = 344;
 const SHARE_POSE_IDS: string[] = ['wave', 'celebrate', 'peek', 'sleep'];
+const PET_GIF_FRAMES: number = 18;
+const PET_GIF_INTERVAL_MS: number = 95;
+const PET_GIF_DELAY_CS: number = 9;
 
 export function petHomeX(width: number): number {
   return Math.max(12, width - 94);
@@ -82,6 +85,8 @@ export struct PetSpaceOverlay {
   @State private frameIndex: number = 0;
   @State private shareStageReady: boolean = false;
   @State private shareBuilding: boolean = false;
+  @State private shareMenuOpen: boolean = false;
+  @State private shareGifStatus: string = '';
   @State private sharePose: string = '';
   private shareRequest: number = 0;
   private shareRoom: image.PixelMap | null = null;
@@ -125,7 +130,11 @@ export struct PetSpaceOverlay {
   }
 
   private onBackgroundChanged(): void {
-    if (this.backgrounded) this.commitProfile();
+    if (this.backgrounded) {
+      this.shareMenuOpen = false;
+      this.shareGifStatus = '';
+      this.commitProfile();
+    }
     this.scheduleFrameShuffle();
   }
 
@@ -143,6 +152,8 @@ export struct PetSpaceOverlay {
       }, 1250);
     } else if (!this.open) {
       ++this.shareRequest;
+      this.shareMenuOpen = false;
+      this.shareGifStatus = '';
       this.shareStageReady = false;
       this.dockVisible = false;
       this.sheetOpen = false;
@@ -571,6 +582,96 @@ export struct PetSpaceOverlay {
     }.width(PET_SHARE_WIDTH).height(this.shareRoomHeight + 38).backgroundColor(petWorldBackdrop(this.profile.world,this.nightScene()))
   }
 
+  @Builder
+  private petShareMenu() {
+    Menu() {
+      MenuItem({ content: '分享动图 GIF' }).onClick((): void => {
+        this.shareMenuOpen = false;
+        this.prepareShareGif();
+      })
+      MenuItem({ content: '分享静态海报' }).onClick((): void => {
+        this.shareMenuOpen = false;
+        this.prepareShare();
+      })
+    }
+  }
+
+  private async prepareShareGif(): Promise<void> {
+    if (!this.alive || !this.open || !this.shareStageReady || this.sheetOpen || this.shareBuilding) return;
+    const ui = this.getUIContext();
+    const context = ui.getHostContext() as common.UIAbilityContext | undefined;
+    if (!context) return;
+    const request = ++this.shareRequest;
+    this.shareBuilding = true;
+    this.shareMenuOpen = false;
+    this.shareGifStatus = '准备录制动图…';
+    const frames: image.PixelMap[] = [];
+    try {
+      // Trigger a lively pet reaction so the recorded loop is expressive immediately.
+      const reaction: PetReaction = this.activeAction === 'sleep' ? 'wave' : (this.activeAction as PetReaction);
+      this.actionTriggerKind = reaction;
+      this.actionTriggerSeq++;
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 60); });
+
+      const snap = ui.getComponentSnapshot();
+      const maxVp = Math.max(this.screenWidth, this.screenHeight);
+      const captureScale = Math.min(1, 680 / Math.max(1, ui.vp2px(maxVp)));
+
+      for (let i = 0; i < PET_GIF_FRAMES; i++) {
+        if (!this.alive || !this.open || this.backgrounded || request !== this.shareRequest) return;
+        this.shareGifStatus = '录制动图 ' + (i + 1) + '/' + PET_GIF_FRAMES;
+        const t0 = Date.now();
+        const frame = await snap.get(PET_SPACE_CAPTURE, { scale: captureScale, waitUntilRenderFinished: false });
+        if (!this.alive || !this.open || this.backgrounded || request !== this.shareRequest) {
+          await frame.release().catch(() => {});
+          return;
+        }
+        const info = await frame.getImageInfo();
+        const fw = info.size.width;
+        const fh = info.size.height;
+        if (fw > 0 && fh > 0) {
+          // Frame the pet room cleanly (4:5 vertical card on phones, 1:1 square on wide tablets)
+          const targetH = Math.min(fh, Math.round(fw * (fh > fw * 1.3 ? 1.25 : 1.0)));
+          const targetW = Math.min(fw, Math.round(targetH * (fh > fw * 1.3 ? 0.8 : 1.0)));
+          const cropX = Math.max(0, Math.floor((fw - targetW) / 2));
+          const cropY = Math.max(0, Math.min(fh - targetH, Math.floor((fh - targetH) * 0.46)));
+          if (targetW > 0 && targetH > 0 && (targetW < fw || targetH < fh)) {
+            await frame.crop({ x: cropX, y: cropY, size: { width: targetW, height: targetH } });
+          }
+          frames.push(frame);
+        } else {
+          await frame.release().catch(() => {});
+        }
+        const elapsed = Date.now() - t0;
+        const waitMs = Math.max(16, PET_GIF_INTERVAL_MS - elapsed);
+        if (i + 1 < PET_GIF_FRAMES) {
+          await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, waitMs); });
+        }
+      }
+
+      if (!this.alive || !this.open || this.backgrounded || request !== this.shareRequest) return;
+      if (frames.length < 4) throw new Error('录制帧数不足');
+      this.shareGifStatus = '正在生成 GIF…';
+      const path = await writeShareGif(context, frames, PET_GIF_DELAY_CS);
+      if (!this.alive || !this.open || this.backgrounded || request !== this.shareRequest) {
+        discardUnsharedImage(path).catch(() => {});
+        return;
+      }
+      this.shareGifStatus = '';
+      await shareGifFile(context, path, 'sharePetSpace', this.profile.name + '空间动图');
+    } catch (_) {
+      if (this.alive && this.open && request === this.shareRequest) {
+        ui.getPromptAction().showToast({ message: '动图生成失败，请重试' });
+      }
+    } finally {
+      this.shareGifStatus = '';
+      for (let i = 0; i < frames.length; i++) {
+        await frames[i].release().catch(() => {});
+      }
+      this.shareBuilding = false;
+    }
+  }
+
   private async prepareShare(): Promise<void> {
     if (!this.alive || !this.open || !this.shareStageReady || this.sheetOpen || this.shareBuilding) return;
     const ui = this.getUIContext();
@@ -685,12 +786,46 @@ export struct PetSpaceOverlay {
               icon: new SymbolGlyphModifier($r('sys.symbol.rectangle_and_arrowshape_turn_up_right')).fontColor([AppDesign.text(this.stageDark())]),
               label: '分享小贴空间', componentId: 'sharePetSpace', type: IconStyleMode.NORMAL,
               isEnabled: this.shareStageReady && !this.sheetOpen && !this.shareBuilding,
-              action: () => { this.prepareShare(); }
+              action: () => { this.shareMenuOpen = true; }
             } }] }
           }, style: navigationChrome(this.stageDark(), true) })
           .hideBackButton(false).hideToolBar(true).mode(NavigationMode.Stack).backgroundColor(Color.Transparent)
           .width('100%').height(this.safeTop + 68).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
           .zIndex(2).hitTestBehavior(HitTestMode.Transparent)
+
+        // Native menu anchor for sharePetSpace (GIF / Static Poster)
+        Column()
+          .width(1)
+          .height(1)
+          .position({ x: this.screenWidth - 20, y: this.safeTop + 56 })
+          .zIndex(3)
+          .hitTestBehavior(HitTestMode.None)
+          .bindMenu(this.shareMenuOpen, this.petShareMenu, {
+            placement: Placement.BottomRight,
+            onDisappear: (): void => { this.shareMenuOpen = false; }
+          })
+
+        // Subtle recording / encoding progress pill (outside PET_SPACE_CAPTURE so never recorded in GIF)
+        if (this.shareGifStatus.length > 0) {
+          Row({ space: 8 }) {
+            LoadingProgress()
+              .width(16)
+              .height(16)
+              .color(AppDesign.text(this.stageDark()))
+            Text(this.shareGifStatus)
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(AppDesign.text(this.stageDark()))
+          }
+          .height(36)
+          .padding({ left: 14, right: 16 })
+          .borderRadius(18)
+          .backgroundColor(this.stageDark() ? '#CC22211E' : '#E6F8F5EE')
+          .shadow({ radius: 14, color: '#26000000', offsetY: 4 })
+          .position({ x: Math.max(16, (this.screenWidth - 156) / 2), y: this.safeTop + 64 })
+          .zIndex(3)
+          .hitTestBehavior(HitTestMode.None)
+        }
 
         Stack({ alignContent: Alignment.Bottom }) {
           if (this.panelReady && this.sheetOpen) {

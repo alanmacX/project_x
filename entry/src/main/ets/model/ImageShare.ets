@@ -43,6 +43,41 @@ export async function sharePixelMap(context: common.UIAbilityContext, pixel: ima
   return path;
 }
 
+export async function writeShareGif(context: common.UIAbilityContext, frames: image.PixelMap[],
+  delayCs: number = 9): Promise<string> {
+  if (frames.length === 0) throw new Error('没有可编码的动图帧');
+  const path = context.cacheDir + '/share_' + Date.now() + '_' + ++shareFileSequence + '.gif';
+  try {
+    const file = await fileIo.open(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+    try {
+      const packer = image.createImagePacker();
+      try {
+        const opts: image.PackingOptionsForSequence = {
+          frameCount: frames.length,
+          delayTimeList: [Math.max(4, Math.round(delayCs))],
+          disposalTypes: [1],
+          loopCount: 0
+        };
+        await packer.packToFileFromPixelmapSequence(frames, file.fd, opts);
+      } finally { await packer.release(); }
+    } finally { await fileIo.close(file); }
+    return path;
+  } catch (error) {
+    discardUnsharedImage(path).catch(() => {});
+    throw error as Error;
+  }
+}
+
+export async function shareGifFile(context: common.UIAbilityContext, path: string,
+  anchor: string, title: string): Promise<void> {
+  const data = new systemShare.SharedData({
+    utd: uniformTypeDescriptor.UniformDataType.GIF,
+    uri: fileUri.getUriFromPath(path),
+    title: title
+  });
+  await new systemShare.ShareController(data).show(context, { anchor: anchor, previewMode: systemShare.SharePreviewMode.DETAIL });
+}
+
 export async function shareTemplateFile(context: common.UIAbilityContext, path: string, anchor: string): Promise<void> {
   const data=new systemShare.SharedData({utd:TEMPLATE_UTD,uri:fileUri.getUriFromPath(path),title:path.includes('/卡片_')?'可编辑卡片':'可编辑画布',description:'用冰箱贴打开，可继续编辑'});
   await new systemShare.ShareController(data).show(context,{anchor:anchor,previewMode:systemShare.SharePreviewMode.DETAIL});
