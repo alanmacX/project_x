@@ -560,7 +560,7 @@ struct Index {
     finally { this.canvasChanging = false; this.armScheduleTimer(); this.updateScheduledScene(true);if(!this.galleryVisible)this.scheduleForegroundRefresh(); }
   }
   private async showGallery(): Promise<void> {
-    if (this.galleryVisible || this.galleryTransitioning || this.arriving || this.heroActive || this.editing || this.viewing || this.canvasChanging || this.busy || this.sharing || this.deletionId || this.activeBoardId || this.sceneNavigationBusy || this.scheduleTransition) return;
+    if (this.galleryVisible || this.galleryTransitioning || this.arriving || this.heroActive || this.editing || this.viewing || this.canvasChanging || this.busy || this.sharing || this.deletionId || this.activeBoardId || this.sceneNavigationBusy) return;
     if (this.sceneEditing) { await this.leaveTimedScene(); return; }
     this.canvasChanging = true;
     this.cancelGalleryWarm();
@@ -999,6 +999,7 @@ struct Index {
     try{await this.store.reloadSceneAcknowledgements();}catch(_){}
     if(!this.alive||!this.pageVisible||!this.appWindowFocused||this.appBackgrounded||generation!==this.foregroundGeneration)return;this.syncSchedules();this.refreshLiveData();this.updateScheduledScene();this.scheduleMaintenance();this.queueRelief();this.queueReadingTints();this.scheduleBackground();
     if(this.context)this.checkWeatherLocation(generation);
+    this.prewarmGalleryAfterWidgetLaunch();
   }
   private scheduleForegroundRefresh():void {
     this.cancelForegroundRefresh();
@@ -2747,6 +2748,17 @@ struct Index {
   private compareReading():void {
     if(!this.current()?.capability||this.readingComparisonOpen||this.capabilityPickerOpen)return;
     this.readingComparisonOpen=true;
+  }
+  private prewarmGalleryAfterWidgetLaunch(): void {
+    if (this.galleryMounted || this.galleryVisible || !this.context || !this.alive) return;
+    setTimeout((): void => {
+      if (!this.alive || this.galleryMounted || this.galleryVisible || !this.context) return;
+      primeGalleryPreviews(this.context.cacheDir, this.canvasEntries.map((entry: CanvasEntry): string => entry.id)).then((): void => {
+        if (this.alive && !this.galleryMounted && !this.galleryVisible) {
+          this.galleryMounted = true;
+        }
+      }).catch((): void => {});
+    }, 280);
   }
   onPageShow(): void { this.pageVisible=true;if(this.ready)this.scheduleForegroundRefresh(); }
   private taskSheetHeight(expanded:boolean=false):number {

@@ -78,6 +78,7 @@ export struct CardTemplatePicker {
   @State private petPortrait: string = '';
   @State private samplePhoto: string = '';
   @State private sampleCutout: string = '';
+  @State private sampleAlbumCover: string = '';
   private tick: number = 0;
   private active: boolean = false;
   private portraitPending: boolean = false;
@@ -111,9 +112,11 @@ export struct CardTemplatePicker {
     };
     const photo = await ensureRaw('sample-tabby.jpg');
     const cutout = await ensureRaw('sample-tabby-cutout.png');
-    if (this.active && (photo || cutout)) {
+    const albumCover = await ensureRaw('sample-album-cover.jpg');
+    if (this.active && (photo || cutout || albumCover)) {
       this.samplePhoto = photo;
       this.sampleCutout = cutout;
+      this.sampleAlbumCover = albumCover;
       this.cardCache.clear();
       this.source.replace(this.items());
     }
@@ -217,21 +220,39 @@ export struct CardTemplatePicker {
         card.template.photoFraming = 'cover';
         card.template.depth = !!this.sampleCutout;
         card.template.depthGrid = '0044000000000000008f400008f60000008ffd98cfd00000007fffffff800000006fffffff400000005fffffff82000000efffffffff840000ffffffffffff50009fffffffffff80002fffffffffff80000fffffffffff400009fffffffffb000008fe88ffff10000007f804ff0000000008fc08ff0000000007840000000000';
-        if (id === 'portrait' || id === 'portrait-magazine') {
+        if (id === 'portrait-magazine') {
+          card.template.photoMode = 'subject';
+          card.template.photoFraming = 'auto';
+          card.template.clockPosition = 'top';
+          card.template.clockInk = '#F7F4EC';
+          card.template.zoom = 1.24;
+          card.template.offsetY = -0.06;
+        } else if (id === 'portrait') {
           card.template.clockPosition = 'top';
           card.template.clockInk = '#FFFFFF';
+          card.template.zoom = 1.0;
+          card.template.offsetY = 0.27;
+        } else if (id === 'mix-portrait') {
+          card.template.clockPosition = 'top';
+          card.template.clockInk = '#FFFFFF';
+          card.template.zoom = 1.0;
+          card.template.offsetY = 0.16;
+        } else {
+          card.template.zoom = 1.0;
+          card.template.offsetY = 0.10;
         }
       }
     }
     for (const cap of cardCapabilities(card)) {
-      if (cap.k === 'album' && this.samplePhoto) {
+      if (cap.k === 'album' && (this.sampleAlbumCover || this.samplePhoto)) {
+        const albumSrc = this.sampleAlbumCover || this.samplePhoto;
         const cover: AlbumCover = {
           id: 'sample-album',
-          cover: this.samplePhoto,
+          cover: albumSrc,
           background: '',
-          title: '午夜漫游',
-          artist: '橘子海',
-          tint: '#3558B0'
+          title: '海岸夜行',
+          artist: '落日航线',
+          tint: '#2D487B'
         };
         cap.albumId = cover.id;
         cap.albumCover = cover.cover;
