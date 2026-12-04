@@ -1,5 +1,5 @@
 import { APPROVED_ALBUM_IDS, approvedAlbumColors, drawApprovedAlbum } from './ApprovedAlbumScene';
-import { petTimetableColors, petTimetableScene } from './PetTimetableScene';
+import { petLessonPosition, petTimetableColors, petTimetableScene } from './PetTimetableScene';
 import { petPortraitTint } from './PetStagePalette';
 import { weatherPointAt } from './WeatherData';
 import { portraitPhotoFrame, photoClockLayout, photoClockDepthAllowed } from './TemplatePhotoComposition';
@@ -39,11 +39,12 @@ export function ensureReadableInk(bg: string, ink: string): string {
 
 export function templateColors(card: FridgeCard, tick: number = Date.now()): string[] {
     const base = presetTemplateColors(card, tick).slice();
+    const id = card.template?.id ?? '';
     const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
     const hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
     if (hasPaper) base[0] = card.paper;
     if (hasInk) base[1] = card.ink;
-    else if (hasPaper) base[1] = ensureReadableInk(base[0], base[1]);
+    else if (hasPaper && id !== 'pet-timetable' && id !== 'agenda-receipt') base[1] = ensureReadableInk(base[0], base[1]);
     return base;
 }
 
@@ -54,7 +55,10 @@ function weatherArtwork(condition: string): string {
 }
 function presetTemplateColors(card: FridgeCard, tick: number): string[] {
     const id = card.template?.id ?? '', p = card.template?.palette ?? '';
-    if (id === 'pet-timetable') return petTimetableColors(p);
+    if (id === 'pet-timetable') {
+        const phase = petLessonPosition(card.capability ?? { k: 'timetable' }, tick, card.w / Math.max(1, card.h) >= 1.5).phase;
+        return petTimetableColors(p, phase);
+    }
     if (APPROVED_ALBUM_IDS.includes(id)) return approvedAlbumColors(id, activeAlbum(card.capability ?? { k: 'album' }, tick));
     if (id === 'pet-weather') {
         if (p === 'cream') return ['#F2DCC3', '#382618', '#E3BC9A'];
@@ -76,8 +80,8 @@ function presetTemplateColors(card: FridgeCard, tick: number): string[] {
         const scheme = deriveAlbumScheme(album.tint || cap.readingTint || '#2855BC');
         if (p === 'cream') return id === 'album-bento' ? ['#F5EFE4', '#2C241B', scheme.posterBg] : [scheme.lightSurface, scheme.lightInk, scheme.posterBg];
         if (p === 'ink') return [scheme.darkSurface, scheme.darkInk, scheme.accentBg];
-        if (p === 'cobalt') return id === 'album-swiss' ? [scheme.accentBg, scheme.accentInk, scheme.posterBg] : [scheme.posterBg, scheme.posterInk, scheme.accentBg];
-        if (id === 'album-swiss') return [scheme.posterBg, scheme.posterInk, scheme.accentBg];
+        if (p === 'cobalt') return (id === 'album-swiss' || id === 'album-fullbleed') ? [scheme.accentBg, scheme.accentInk, scheme.posterBg] : [scheme.posterBg, scheme.posterInk, scheme.accentBg];
+        if (id === 'album-swiss' || id === 'album-fullbleed' || id === 'album-halo' || id === 'album-mat') return [scheme.posterBg, scheme.posterInk, scheme.accentBg];
         if (id === 'album-masthead') return [scheme.accentBg, scheme.accentInk, scheme.posterBg];
         if (id === 'album-bento') return [scheme.lightSurface, scheme.lightInk, scheme.posterBg];
         if (id === 'album-crate') return ['#2B231D', '#F5EFE4', scheme.accentBg];

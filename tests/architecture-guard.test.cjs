@@ -49,8 +49,8 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
     'TemplateSnapshot.ets must use RRGGBBAA fallback (#00000055) with arkColor(), never #55000000.'
   );
   assert.ok(
-    snapSrc.includes('m.layer>0?this.petLift'),
-    'TemplateSnapshot.ets must restrict petHop motion to m.layer > 0 so layer-0 room backdrops never hop.'
+    snapSrc.includes("m.layer>0&&!m.src.startsWith('fridge-weather:')?this.petLift"),
+    'TemplateSnapshot.ets must restrict petHop motion to m.layer > 0 (and exclude weather icons) so layer-0 room backdrops and weather icons never hop.'
   );
 }
 

@@ -738,7 +738,11 @@ export struct PetSpaceOverlay {
       }
 
       Stack() {
-        if (this.open && this.profile.world !== 'room') {
+        if (this.open && this.profile.world === 'room') {
+          Column().width('100%').height('100%')
+            .backgroundColor(petWorldBackdrop('room', this.stageDark()))
+            .opacity(this.backdropOpacity()).hitTestBehavior(HitTestMode.None)
+        } else if (this.open && this.profile.world !== 'room') {
           Image(this.atmosphere()).width('100%').height('100%').objectFit(ImageFit.Fill)
             .backgroundColor(petWorldBackdrop(this.profile.world,this.stageDark()))
             .opacity(this.backdropOpacity()).hitTestBehavior(HitTestMode.None)
@@ -839,7 +843,7 @@ export struct PetSpaceOverlay {
               PetLightButton({ appDark: this.stageDark(), label: '布置', hasIcon: true, inline: true, icon: $r('sys.symbol.square_stack_3d'),
                 run: (): void => this.openPanel('room') })
               if(this.profile.world==='room') {
-                PetLightButton({ appDark: this.appDark, label: '挂画', hasIcon: true, inline: true, icon: $r('sys.symbol.picture_on_square'),
+                PetLightButton({ appDark: this.stageDark(), label: '挂画', hasIcon: true, inline: true, icon: $r('sys.symbol.picture_on_square'),
                 run: (): void => this.openPanel('frame') })
               }
             }

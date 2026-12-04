@@ -187,14 +187,15 @@ for (const tpl of templates) {
     }
   }
 
-  // 3. Dead-control gate
+  // 3. Dead-control gate (compare rendered background + marks, not unused scene.ink metadata)
   if (!isPhoto) {
-    const baseJson = JSON.stringify(M.cardTemplateScene(baseCard, tick));
+    const renderFingerprint = (sc) => JSON.stringify({ background: sc.background, marks: sc.marks });
+    const baseJson = renderFingerprint(M.cardTemplateScene(baseCard, tick));
     if (schema.supportsPaper) {
       const pc = M.makeTemplateCards(id, 1, () => id, tick)[0];
       populateCard(pc, tick);
       pc.paper = '#123456';
-      if (JSON.stringify(M.cardTemplateScene(pc, tick)) === baseJson) {
+      if (renderFingerprint(M.cardTemplateScene(pc, tick)) === baseJson) {
         violations.push(`[deadPaper] ${id}: schema.supportsPaper=true but card.paper has no effect`);
       }
     }
@@ -202,7 +203,7 @@ for (const tpl of templates) {
       const ic = M.makeTemplateCards(id, 1, () => id, tick)[0];
       populateCard(ic, tick);
       ic.ink = '#FF33AA';
-      if (JSON.stringify(M.cardTemplateScene(ic, tick)) === baseJson) {
+      if (renderFingerprint(M.cardTemplateScene(ic, tick)) === baseJson) {
         violations.push(`[deadInk] ${id}: schema.supportsInk=true but card.ink has no effect`);
       }
     }

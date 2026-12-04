@@ -153,13 +153,14 @@ function ensureReadableInk(bg, ink) {
 exports.ensureReadableInk = ensureReadableInk;
 function templateColors(card, tick = Date.now()) {
     const base = presetTemplateColors(card, tick).slice();
+    const id = card.template?.id ?? '';
     const hasPaper = /^#[0-9A-Fa-f]{6}$/.test(card.paper);
     const hasInk = /^#[0-9A-Fa-f]{6}$/.test(card.ink);
     if (hasPaper)
         base[0] = card.paper;
     if (hasInk)
         base[1] = card.ink;
-    else if (hasPaper)
+    else if (hasPaper && id !== 'pet-timetable' && id !== 'agenda-receipt')
         base[1] = ensureReadableInk(base[0], base[1]);
     return base;
 }
@@ -173,8 +174,10 @@ function weatherArtwork(condition) {
 }
 function presetTemplateColors(card, tick) {
     const id = card.template?.id ?? '', p = card.template?.palette ?? '';
-    if (id === 'pet-timetable')
-        return (0, PetTimetableScene_1.petTimetableColors)(p);
+    if (id === 'pet-timetable') {
+        const phase = (0, PetTimetableScene_1.petLessonPosition)(card.capability ?? { k: 'timetable' }, tick, card.w / Math.max(1, card.h) >= 1.5).phase;
+        return (0, PetTimetableScene_1.petTimetableColors)(p, phase);
+    }
     if (ApprovedAlbumScene_1.APPROVED_ALBUM_IDS.includes(id))
         return (0, ApprovedAlbumScene_1.approvedAlbumColors)(id, (0, AlbumRotation_1.activeAlbum)(card.capability ?? { k: 'album' }, tick));
     if (id === 'pet-weather') {
@@ -206,8 +209,8 @@ function presetTemplateColors(card, tick) {
         if (p === 'ink')
             return [scheme.darkSurface, scheme.darkInk, scheme.accentBg];
         if (p === 'cobalt')
-            return id === 'album-swiss' ? [scheme.accentBg, scheme.accentInk, scheme.posterBg] : [scheme.posterBg, scheme.posterInk, scheme.accentBg];
-        if (id === 'album-swiss')
+            return (id === 'album-swiss' || id === 'album-fullbleed') ? [scheme.accentBg, scheme.accentInk, scheme.posterBg] : [scheme.posterBg, scheme.posterInk, scheme.accentBg];
+        if (id === 'album-swiss' || id === 'album-fullbleed' || id === 'album-halo' || id === 'album-mat')
             return [scheme.posterBg, scheme.posterInk, scheme.accentBg];
         if (id === 'album-masthead')
             return [scheme.accentBg, scheme.accentInk, scheme.posterBg];
@@ -6868,7 +6871,7 @@ function templateEditorSchema(card) {
     s.swatchUsesInk = INK_SWATCH_TEMPLATES.includes(id);
     if (isPhoto) {
         s.photoModeKind = id === 'mix-memory' ? 'cutout2' : 'depth3';
-        s.supportsFilmTone = !isSubjectMode;
+        s.supportsFilmTone = id === 'mix-memory' ? !t.depth : !isSubjectMode;
         s.supportsPalette = isSubjectMode || id === 'mix-memory';
         s.supportsPaper = isSubjectMode || id === 'mix-memory';
         s.supportsInk = false;
@@ -6890,7 +6893,7 @@ function templateEditorSchema(card) {
     else {
         s.supportsPalette = true;
         s.supportsPaper = true;
-        s.supportsInk = true;
+        s.supportsInk = id !== 'album-halo';
     }
     if (isPhoto) {
         s.contentTabLabel = id === 'mix-memory' ? '照片与纪念' : ((0, TemplatePhotoComposition_1.isDepthClockTemplate)(id) ? '景深构图' : '景深构图');
@@ -10139,4 +10142,4 @@ exports.creationDimension = creationDimension;
 function creationAspect(dimension) { return dimension === '2*4' ? 2 : 1; }
 exports.creationAspect = creationAspect;
 
-}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"59ab83ed7d15238a60781da3e8ffd1622e0c42cf2075ff550aaff148e0485ac6"};})(globalThis);
+}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"24a64854e5f672f9269e06caa6f59f42a831e3e4e58ea354bee8aff6941f2832"};})(globalThis);

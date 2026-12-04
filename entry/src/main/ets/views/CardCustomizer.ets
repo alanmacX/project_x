@@ -23,7 +23,7 @@ import { compositionDefinition } from '../model/CompositionCatalog';
 import { makeTemplateCards } from '../model/TemplateFactory';
 import { cardCapabilities, replaceCardCapability, migrateTemplateCard } from '../model/TemplateSources';
 import { capabilityDescriptor } from '../model/CapabilityCatalog';
-import { templateColors } from '../model/TemplateScene';
+import { templateColors, templateContrastInk } from '../model/TemplateScene';
 import { templateActionZones, applyTemplateAction, TemplateActionZone, civilDateKey } from '../model/TemplateActions';
 import { cardViewSnapshot } from '../model/CardViewSnapshot';
 import { PhotoCameraGesture, PhotoGesturePoint, isDepthClockTemplate, isDepthSubjectTemplate, photoControlRegion, photoCompositionViewport, encodeDepthGrid, recommendPhotoClock, autoFramePhotoDepth, PhotoSamples, photoClockDepthAllowed } from '../model/TemplatePhotoComposition';
@@ -31,7 +31,7 @@ import { CardFace } from './CardFace';
 import { CapabilitySettings } from './CapabilitySettings';
 import { TimeCapabilitySettings } from './TimeCapabilitySettings';
 import { WeatherSettings } from './WeatherSettings';
-import { WEATHER_KIND } from '../model/WeatherData';
+import { WEATHER_KIND, WeatherSnapshot, decodeWeatherSnapshot } from '../model/WeatherData';
 import { SettingsSegmented } from './SettingsSegmented';
 import { ColorSetting } from './ColorSetting';
 import { MaterialAssets, MaterialAsset } from '../model/MaterialAssets';
@@ -94,6 +94,7 @@ export struct CardCustomizer {
   @State assetsReady: boolean = false;
   @State busy: boolean = false;
   @State error: string = '';
+  @StorageProp('fridgeWeatherDisplayV1') private cachedWeather: string = '';
   @State face: FridgeCard = new FridgeCard();
   @State document: FridgeState = new FridgeState();
   @State assets: MaterialAsset[] = [];
@@ -525,11 +526,24 @@ export struct CardCustomizer {
     this.publishFace();
   }
 
+  private faceWithLiveWeather(card: FridgeCard): FridgeCard {
+    if (card.capability?.k !== WEATHER_KIND || card.capability.weatherSnapshot || !this.cachedWeather) return card;
+    try {
+      const snap = decodeWeatherSnapshot(JSON.parse(this.cachedWeather) as WeatherSnapshot);
+      if (!snap) return card;
+      const copy = cardViewSnapshot(card);
+      if (copy.capability) copy.capability.weatherSnapshot = snap;
+      return copy;
+    } catch (_) {
+      return card;
+    }
+  }
+
   private previewTemplateBackground(): CanvasBackground {
     const bg = normalizeBackground(this.document.background);
     if (this.face.template?.fill) {
       bg.mode = 'solid';
-      bg.color = templateColors(this.face)[0];
+      bg.color = templateColors(this.faceWithLiveWeather(this.face), this.tick)[0];
       bg.src = '';
     }
     return bg;
@@ -868,11 +882,11 @@ export struct CardCustomizer {
     return this.isAdaptiveAlbum() ? ['封面主色', '浅瓷底', '海报色', '深曜底'][index] : ['主打', '暖调', '高饱', '暗夜'][index];
   }
   private palettePreviewColors(p: string): string[] {
-    const clone = cardViewSnapshot(this.face);
+    const clone = cardViewSnapshot(this.faceWithLiveWeather(this.face));
     clone.paper = '';
     clone.ink = '';
     if (clone.template) clone.template.palette = p;
-    return templateColors(clone);
+    return templateColors(clone, this.tick);
   }
 
   private paletteSwatchPair(p: string): string[] {
@@ -890,9 +904,8 @@ export struct CardCustomizer {
   private clockInkIsWhite(): boolean {
     const t = this.face.template;
     if (!t) return true;
-    if (t.clockInk) return t.clockInk.toUpperCase() === '#FFFFFF';
-    if (t.id === 'portrait-magazine' && t.photoMode !== 'subject') return true;
-    return templateColors(this.face)[1].toUpperCase() === '#FFFFFF';
+    const ink = t.clockInk || (t.id === 'portrait-magazine' && t.photoMode !== 'subject' ? '#FFFFFF' : templateColors(this.faceWithLiveWeather(this.face), this.tick)[1]);
+    return templateContrastInk(ink) !== '#FFFFFF';
   }
 
   private wideEditor(): boolean { return this.viewportW >= 640 && this.viewportW >= this.viewportH * 1.1; }
@@ -1605,7 +1618,7 @@ export struct CardCustomizer {
               ColorSetting({
                 label: '自定义',
                 compact: true,
-                color: this.face.paper || templateColors(this.face)[0],
+                color: this.face.paper || templateColors(this.faceWithLiveWeather(this.face), this.tick)[0],
                 automatic: !this.face.paper,
                 canReset: !!this.face.paper,
                 sourceKey: this.face.id + ':photo-paper',
@@ -1656,7 +1669,7 @@ export struct CardCustomizer {
             Column() {
               ColorSetting({
                 label: this.editorSchema().paperLabel,
-                color: this.face.paper || templateColors(this.face)[0],
+                color: this.face.paper || templateColors(this.faceWithLiveWeather(this.face), this.tick)[0],
                 automatic: !this.face.paper,
                 canReset: !!this.face.paper,
                 sourceKey: this.face.id + ':paper',
@@ -1672,7 +1685,7 @@ export struct CardCustomizer {
             Column() {
               ColorSetting({
                 label: this.editorSchema().inkLabel,
-                color: this.face.ink || (!this.editorSchema().supportsPaper ? '#FFFFFF' : templateColors(this.face)[1]),
+                color: this.face.ink || (!this.editorSchema().supportsPaper ? '#FFFFFF' : templateColors(this.faceWithLiveWeather(this.face), this.tick)[1]),
                 automatic: !this.face.ink,
                 canReset: !!this.face.ink,
                 sourceKey: this.face.id + ':ink',

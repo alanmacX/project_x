@@ -29,7 +29,7 @@ export struct WeatherCapability {
     try {this.hostReading=this.cached?decodeWeatherSnapshot(JSON.parse(this.cached) as WeatherSnapshot):null;}
     catch(_){this.hostReading=null;}
   }
-  private reading():WeatherSnapshot|null {return this.widget?this.snapshot:this.hostReading;}
+  private reading():WeatherSnapshot|null {return this.widget?this.snapshot:(this.snapshot??this.hostReading);}
   private point():WeatherPoint|null {
     const snapshot=this.reading();
     return snapshot?weatherPointAt(snapshot,this.tick||Date.now()):null;

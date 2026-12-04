@@ -55,7 +55,7 @@ export function templateEditorSchema(card: FridgeCard): TemplateEditorSchema {
 
   if (isPhoto) {
     s.photoModeKind = id === 'mix-memory' ? 'cutout2' : 'depth3';
-    s.supportsFilmTone = !isSubjectMode;
+    s.supportsFilmTone = id === 'mix-memory' ? !t.depth : !isSubjectMode;
     s.supportsPalette = isSubjectMode || id === 'mix-memory';
     s.supportsPaper = isSubjectMode || id === 'mix-memory';
     s.supportsInk = false;
@@ -74,7 +74,7 @@ export function templateEditorSchema(card: FridgeCard): TemplateEditorSchema {
   } else {
     s.supportsPalette = true;
     s.supportsPaper = true;
-    s.supportsInk = true;
+    s.supportsInk = id !== 'album-halo';
   }
 
   if (isPhoto) {

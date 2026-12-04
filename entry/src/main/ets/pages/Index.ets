@@ -100,7 +100,7 @@ import { needsDataRefresh, capabilityRequestKey } from '../model/CapabilityData'
 import { readCapability, invalidateCapabilityRead } from '../model/CapabilityService';
 import lazy { WeatherSettings } from '../views/WeatherSettings';
 import lazy { refreshWeatherLocation } from '../model/WeatherLocation';
-import { WEATHER_KIND } from '../model/WeatherData';
+import { WEATHER_KIND, WeatherSnapshot, decodeWeatherSnapshot } from '../model/WeatherData';
 import { readLocalWeather, publishLocalWeather } from '../model/WeatherCache';
 import lazy { CapabilitySettings } from '../views/CapabilitySettings';
 import { primeRenderContours } from '../model/RenderContours';
@@ -1031,7 +1031,7 @@ struct Index {
       await prefs.flush();
     }).catch((): void => {});
   }
-  private scheduleInteractionBusy():boolean {return !!(this.deletionId||this.scheduleTransition||this.arriving||this.editing||this.viewing||this.heroActive||this.activeBoardId||this.gestureGroup||this.backgroundOpen||this.templateReviewOpen||this.incomingReview||this.sharing||this.busy||this.customizerOpen||this.materialLibraryOpen||this.addCardOpen||this.spaceObjectOpen||this.petSheetOpen||this.petSpaceOpen||this.recoveryCenterOpen||this.tutorialOpen||this.canvasMoreOpen);}
+  private scheduleInteractionBusy():boolean {return !!(this.deletionId||this.scheduleTransition||this.arriving||this.editing||this.viewing||this.heroActive||this.activeBoardId||this.gestureGroup||this.backgroundOpen||this.templateReviewOpen||this.incomingReview||this.sharing||this.busy||this.customizerOpen||this.materialLibraryOpen||this.addCardOpen||this.spaceObjectOpen||this.petSheetOpen||this.petSpaceOpen||this.recoveryCenterOpen||this.tutorialOpen||this.canvasMoreOpen||this.weatherSettingsOpen);}
   private clearScheduledSceneState():void {
     this.timedScene=null;this.scheduleOverride=null;this.scheduledName='';this.scheduledFocusId='';
   }
@@ -1214,7 +1214,7 @@ struct Index {
       await prepareSceneImages(this.store.state);
       if(beforeReveal!==null){await beforeReveal();if(!this.alive)return;}
       this.sceneEditing=this.store.catalog.scenes.some(c=>c.id===this.store.state.canvasId);this.scheduleGeneration++;this.clearScheduledSceneState();this.syncSchedules();
-      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.canvasMoreOpen=false;this.tutorialOpen=false;this.cancelGroupTransform();
+      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.canvasMoreOpen=false;this.tutorialOpen=false;this.navMenuOpen=false;this.cancelGroupTransform();
       this.petPlacement=normalizePetPlacement(this.store.state.pet);
       this.selectedId = ''; this.activeBoardId = ''; this.groupSelection = []; this.groupSelecting = false;
       this.syncHostCanvasGeometry();this.layoutBoard();
@@ -1927,7 +1927,7 @@ struct Index {
       await prepareSceneImages(this.store.state);
       if(!this.alive||request!==this.widgetRouteRequest)return;
       this.scenePanelGeneration++;this.cancelScheduledTransition();this.timedScene=null;this.scheduleOverride=null;this.scheduledName='';this.scheduledFocusId='';this.sceneEditing=this.store.catalog.scenes.some(c=>c.id===this.store.state.canvasId);this.syncSchedules();
-      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.canvasMoreOpen=false;this.tutorialOpen=false;this.customizerOpen=false;this.customizerSurfaceTaken=false;this.stagedTemplateCards=[];this.materialLibraryOpen=false;this.materialLibraryMounted=false;this.groupSelecting=false;this.groupSelection=[];this.canvasEditBefore=null;
+      this.homeToolsOpen=false;this.backgroundOpen=false;this.scheduleOpen=false;this.addCardOpen=false;this.copyTargetOpen=false;this.spaceObjectOpen=false;this.petSheetOpen=false;this.weatherSettingsOpen=false;this.canvasMoreOpen=false;this.tutorialOpen=false;this.recoveryCenterOpen=false;this.petSpaceOpen=false;this.petSpaceSheetOpen=false;this.navMenuOpen=false;this.customizerOpen=false;this.customizerSurfaceTaken=false;this.stagedTemplateCards=[];this.materialLibraryOpen=false;this.materialLibraryMounted=false;this.groupSelecting=false;this.groupSelection=[];this.canvasEditBefore=null;
       this.refreshCanvasList();this.syncHostCanvasGeometry();this.canvasBackground=this.store.state.background;
       this.editorMountGeneration++;this.editorSheetOpen=false;this.editorMounted=false;this.editorReady=false;
       this.photoEditorOpen=false;this.photoEditorCardId='';this.photoEditorCanvasId='';this.editing=false;this.heroActive=false;this.viewing=false;this.selectedId='';this.activeBoardId='';this.boardOpacity=1;this.scatter=0;this.render();this.layoutBoard();this.retainCanvasImages();
@@ -2498,9 +2498,15 @@ struct Index {
   private templateBrightness(hex:string):number{return parseInt(hex.slice(1,3),16)*.2126+parseInt(hex.slice(3,5),16)*.7152+parseInt(hex.slice(5,7),16)*.0722;}
   private templateCanvasBackground(force:boolean=true):void {
     const card=this.current();if(!card?.template?.fill)return;
-    if(!force&&((card.template.background==='smart'&&this.canvasBackground.mode==='blend'&&this.canvasBackground.src.length>0)||(card.template.background!=='smart'&&this.canvasBackground.mode==='solid'&&this.canvasBackground.color===templateColors(card)[0])))return;
+    let colorCard: FridgeCard = card;
+    if(card.capability?.k===WEATHER_KIND && !card.capability.weatherSnapshot){
+      const raw = AppStorage.get<string>('fridgeWeatherDisplayV1') ?? '';
+      if(raw){try{const snap=decodeWeatherSnapshot(JSON.parse(raw) as WeatherSnapshot);if(snap){colorCard=cardViewSnapshot(card);if(colorCard.capability)colorCard.capability.weatherSnapshot=snap;}}catch(_){}}
+    }
+    const resolvedBg=templateColors(colorCard,this.tick)[0];
+    if(!force&&((card.template.background==='smart'&&this.canvasBackground.mode==='blend'&&this.canvasBackground.src.length>0)||(card.template.background!=='smart'&&this.canvasBackground.mode==='solid'&&this.canvasBackground.color===resolvedBg)))return;
     const bg=normalizeBackground(JSON.parse(JSON.stringify(this.canvasBackground)) as CanvasBackground);
-    bg.mode=card.template.background==='smart'?'blend':'solid';bg.color=templateColors(card)[0];bg.src='';
+    bg.mode=card.template.background==='smart'?'blend':'solid';bg.color=resolvedBg;bg.src='';
     this.applyBackground(bg);if(bg.mode==='blend')this.refreshBackground(true);
   }
   private templateSetting(key:string,value:string|number|boolean,mode?:SliderChangeMode):void{
