@@ -366,10 +366,10 @@ export class FridgeStore {
   findCard(id: string): FridgeCard | null { return this.state.cards.find((c: FridgeCard) => c.id === id) ?? null; }
   addCard(card: FridgeCard): void { this.addCards([card]); }
   /** Validate the whole import before assigning layers or mutating the canvas. */
-  addCards(cards: FridgeCard[]): void {
+  addCards(cards: FridgeCard[], fillOwner:string=''): void {
     if(this.catalog.scenes.some(c=>c.id===this.state.canvasId)&&this.state.cards.length+cards.length>1)throw new Error('定时场景只保留一张中央卡片');
     assertCanvasCapacity(this.state.cards.length, cards.length);
-    const owner=this.state.cards.find(c=>c.template?.fill)?.id??'';
+    const owner=fillOwner||(this.state.cards.find(c=>c.template?.fill)?.id??'');
     for (const card of cards) { card.z = this.nextZ(); this.state.cards.push(card); }
     enforceSingleTemplateFill(this.state.cards,this.state.canvasAspect,owner);
   }

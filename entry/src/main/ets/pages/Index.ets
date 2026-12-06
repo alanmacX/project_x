@@ -13,7 +13,7 @@ import { recoverLibraryFromValues } from '../model/LibraryStorage';
 import { PrivateArchiveImportResult, copyBytesToPickerUri } from '../model/PrivateLibraryArchive';
 import { exportPrivateArchiveJob, importPrivateArchiveJob } from '../model/PrivateArchiveFiles';
 import { CanvasEditHistory, CanvasEditSnapshot, canvasEditSnapshot } from '../model/CanvasEditHistory';
-import { enforceSingleTemplateFill, templateFillState, restoreTemplateFillState } from '../model/TemplateFillPolicy';
+import { placeAddedTemplate, enforceSingleTemplateFill, templateFillState, restoreTemplateFillState } from '../model/TemplateFillPolicy';
 import { CUSTOMIZER_ENTER_DURATION, CUSTOMIZER_EXIT_DURATION } from '../model/CustomizerTransition';
 import { CardCustomizer } from '../views/CardCustomizer';
 import { MaterialAsset, writeMaterialFile } from '../model/MaterialAssets';
@@ -80,10 +80,10 @@ import { Want } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { assertCanvasCapacity, CANVAS_CARD_TARGET, CANVAS_CARD_LIMIT, canvasCapacityHint } from '../model/CanvasCapacity';
 import { AddFormMenuItem, SymbolGlyphModifier, FrameCallback, LengthMetrics, curves } from '@kit.ArkUI';
-import { chromeMaterial, sheetBackground, menuBackground, immersiveChrome, opaqueChrome, prepareChromeMaterial } from '../model/ChromeMaterial';
-import { ensurePetPortraitFile, ensurePetPoseAssets, ensurePetClockSpaceFiles } from '../model/PetThumbnailCache';
+import { chromeMaterial, sheetBackground, menuBackground, immersiveChrome, prepareChromeMaterial } from '../model/ChromeMaterial';
+import { ensurePetPortraitFile, ensurePetPoseAssets, ensurePetClockSpaceFiles, prunePetRenderTemps } from '../model/PetThumbnailCache';
 import { PetPoseAsset, PetPortraitPose, PET_WIDGET_POSES, petTemplatePoses } from '../model/PetTemplatePerformance';
-import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
+import { illuminatedPillLight } from '../model/SpatialLight';
 import lazy { TimeCapabilitySettings } from '../views/TimeCapabilitySettings';
 import lazy { SettingsSelect } from '../views/SettingsSelect';
 import lazy { BackgroundFrameSettings } from '../views/BackgroundFrameSettings';
@@ -126,7 +126,7 @@ import { common } from '@kit.AbilityKit';
 import { AppDesign } from '../model/AppDesign';
 import { arrivalOffset } from '../model/ArrivalGeometry';
 import { motionFrameRate } from '../model/MotionPolicy';
-import { HdsNavigation, HdsNavigationTitleMode, IconStyleMode, TextStyleMode, ScrollEffectType, BlurStrategy, hdsMaterial } from '@kit.UIDesignKit';
+import { HdsTabs, HdsTabsController, HdsNavigation, HdsNavigationTitleMode, IconStyleMode, TextStyleMode, ScrollEffectType, BlurStrategy, hdsMaterial } from '@kit.UIDesignKit';
 import { EditorViewport, editorViewport } from '../model/EditorViewport';
 import { SelectionHandles, selectionHandles } from '../model/SelectionHandles';
 import { CardEditHistory } from '../model/CardEditHistory';
@@ -197,7 +197,7 @@ struct Index {
   private galleryAnchorWidth:number=0;
   private galleryAnchorHeight:number=0;
   @State galleryHeroSource:string='';
-  private galleryReturnAnimating:boolean=false;
+  @State private galleryReturnAnimating:boolean=false;
   @State galleryArtworkOpacity:number=1;
   @State galleryHeroOpacity:number=1;
   @State galleryHeroId:string='';
@@ -231,8 +231,6 @@ struct Index {
   private movingGroupIds: string[] = [];
   private store: FridgeStore = new FridgeStore();
   @State @Watch('homeToolsChanged') scheduleOpen:boolean=false;
-  @State timingHeaderActive:boolean=false;
-  @State backgroundHeaderActive:boolean=false;
   @State sceneEditing:boolean=false;
   @State scenePanelTab:number=0;
   private scenePanelDraft:SceneRule|null=null;
@@ -245,9 +243,9 @@ struct Index {
   @State scheduleRules:SceneRule[]=[];
   @State savedLayouts:SavedSceneLayout[]=[];
   @State normalLayoutId:string='';
-  @State scheduledName:string='';
+  @State @Watch('syncDockBgState') scheduledName:string='';
   @State scheduledFocusId:string='';
-  @State scheduleTransition:boolean=false;
+  @State @Watch('syncDockBgState') scheduleTransition:boolean=false;
   @State schedulePhase:number=0;
   private timedScene:ScheduledScene|null=null;
   private scheduleVisualGeneration:number=0;
@@ -266,7 +264,6 @@ struct Index {
   @State recoveryFilterIndex:number=0;
   @State startupCandidates:StartupRecoveryCandidate[]=[];
   @State startupRecovering:boolean=false;
-  @State dockPlusPressed:boolean=false;
   private frameRate: ExpectedFrameRateRange = motionFrameRate();
   private maintenanceTimer: number = -1;
   @State arriving: boolean = false;
@@ -310,7 +307,8 @@ struct Index {
   @State viewing: boolean = false;
   @State ready: boolean = false;
   @State error: string = '';
-  @State cards: FridgeCard[] = [];
+  @State @Watch('syncDockBgState') cards: FridgeCard[] = [];
+  @State private dockHasBg: boolean = false;
   @State cardIds: string[] = [];
   @State depthSceneIds:string[]=[];
   @State depthSceneMap:Record<string,FridgeCard>={};
@@ -455,12 +453,12 @@ struct Index {
     prepareTemplateDigits(this.getUIContext());
     this.initialize();
     this.minutePulse.start();
-    this.batteryObserver.start(()=>{invalidateCapabilityRead('battery');this.refreshLiveData();});
+    this.batteryObserver.start(()=>{invalidateCapabilityRead('battery');this.refreshLiveData(true);});
   }
   private clockPulse():void {
     if(!this.alive||!this.ready||!this.pageVisible||!this.appWindowFocused||this.appBackgrounded)return;
     if(this.galleryTransitioning||this.canvasChanging||this.deletionId||this.readingComparisonOpen||this.gestureGroup||this.activeBoardId||this.heroActive||this.arriving){this.scheduleForegroundRefresh();return;}
-    this.tick=Math.floor(Date.now()/60000)*60000;this.refreshLiveData();this.updateScheduledScene(true);
+    this.tick=Math.floor(Date.now()/60000)*60000;this.refreshLiveData(false);this.updateScheduledScene(true);
   }
   private initialize(): void {
     if (this.context === null) return;
@@ -520,13 +518,15 @@ struct Index {
       this.maintenanceTimer = -1;
       if (!this.alive) return;
       if(!this.pageVisible||!this.appWindowFocused||this.appBackgrounded)return;
-      if (this.arriving || this.heroActive || this.activeBoardId || this.gestureGroup || this.editing || this.busy) {
+      if (this.arriving || this.heroActive || this.activeBoardId || this.gestureGroup || this.editing || this.busy ||
+        this.petSpaceOpen || this.petSpaceReturning) {
         this.scheduleMaintenance(); return;
       }
       // Opening an unchanged canvas is not an edit: do not reserialize it or
       // trigger a desktop delivery immediately after the entrance.
       if(!this.cacheMaintained&&this.context){
         this.cacheMaintained=true;
+        prunePetRenderTemps(this.context.filesDir).catch(()=>{});
         const ids=this.store.catalog.canvases.concat(this.store.catalog.scenes).map(entry=>entry.id);
         pruneGalleryPreviews(this.context.cacheDir,ids,ids.map(id=>this.galleryController.preview(id))).then(result=>console.info('GalleryCache removed='+result.removed+' reclaimedBytes='+result.bytes)).catch(()=>{});
       }
@@ -536,8 +536,14 @@ struct Index {
     }, 1200);
   }
   private refreshCanvasList(): void {
-    this.canvasEntries = this.store.catalog.canvases.map((c: CanvasEntry): CanvasEntry => ({id:c.id,name:c.name}));
-    this.sceneEntries=this.store.catalog.scenes.slice();this.canvasName = this.store.activeName;
+    const next = this.store.catalog.canvases;
+    const sameEntries = this.canvasEntries.length === next.length &&
+      next.every((c: CanvasEntry, idx: number): boolean => this.canvasEntries[idx].id === c.id && this.canvasEntries[idx].name === c.name);
+    if (!sameEntries) {
+      this.canvasEntries = next.map((c: CanvasEntry): CanvasEntry => ({ id: c.id, name: c.name }));
+    }
+    this.sceneEntries = this.store.catalog.scenes.slice();
+    this.canvasName = this.store.activeName;
   }
   private async openGalleryCanvas(id: string): Promise<void> {
     if (!this.alive || this.galleryTransitioning || this.canvasChanging || this.busy || this.sharing || this.sceneNavigationBusy) return;
@@ -584,13 +590,9 @@ struct Index {
       if(measuredAnchor){this.galleryAnchor=measuredAnchor;this.galleryAnchorWidth=this.screenWidth;this.galleryAnchorHeight=this.screenHeight;}
       else if(this.galleryAnchor?.id!==id||this.galleryAnchorWidth!==this.screenWidth||this.galleryAnchorHeight!==this.screenHeight)this.galleryAnchor=null;
       await this.setGalleryPage(true);
-      const returnedGeneration=this.galleryTransitionGeneration;
       AppStorage.setOrCreate('launchFromWidget', false);
       if(this.scheduleTimer>=0){clearTimeout(this.scheduleTimer);this.scheduleTimer=-1;}
       saved.catch((error:Error)=>{if(this.alive)this.templateError('画布保存未完成',error);});
-      this.galleryController.prepare(id).then(()=>{
-        if(this.alive&&returnedGeneration===this.galleryTransitionGeneration&&this.galleryVisible)this.galleryController.resumePreviews();
-      }).catch(()=>{});
     } catch(e){this.templateError('返回首页未完成',e as Error);}
     finally{this.canvasChanging=false;}
   }
@@ -638,12 +640,13 @@ struct Index {
     const matching=anchor?.id===id;
     let shared=matching&&this.galleryAnchorWidth===this.screenWidth&&this.galleryAnchorHeight===this.screenHeight&&galleryReturnTargetVisible(anchor,this.screenWidth,this.screenHeight,this.safeTop,this.safeBottom);
     const livePreview=this.galleryController.preview(id);
-    const diskPreview=!livePreview&&this.context?rememberedGalleryPreview(this.context.cacheDir,id)?.path??'':'';
-    const preview=livePreview||(matching&&anchor?.preview?anchor.preview:diskPreview);
-    if(!preview)return;
+    const cached=this.context?rememberedGalleryPreview(this.context.cacheDir,id):null;
+    const diskPreview=cached?.path??'';
+    const blankPreview=cached?.empty===true&&this.cards.some(card=>!card.hidden);
+    const preview=blankPreview?'':(livePreview||(matching&&anchor?.preview?anchor.preview:diskPreview));
     const generation=this.galleryTransitionGeneration;
-    // One cached image is decorative only. The real gallery is already clickable
-    // underneath. Only the matching tile image is covered while it moves.
+    // Prefer cached pixels. For the first card, animate just the artwork above
+    // the gallery; never capture the full window or fade native navigation.
     this.galleryReturnAnimating=true;this.galleryHeroId=shared&&anchor?anchor.id:'';this.galleryHeroSource=preview;this.galleryHeroOpacity=1;
     this.galleryHeroX=this.boardLeft;this.galleryHeroY=this.boardTop;
     this.galleryHeroW=BOARD_W*this.boardScale;this.galleryHeroH=this.boardHeight;
@@ -651,6 +654,14 @@ struct Index {
       if(!this.alive||generation!==this.galleryTransitionGeneration)return;
       if(this.galleryTransitionTimer>=0)clearTimeout(this.galleryTransitionTimer);
       this.galleryTransitionTimer=-1;this.galleryReturnAnimating=false;this.galleryHeroSource='';this.galleryHeroId='';
+      // Only refresh the returned canvas preview after the fly-back animation settles cleanly.
+      if(this.galleryVisible){
+        this.galleryController.prepare(id).then(()=>{
+          if(this.alive&&generation===this.galleryTransitionGeneration&&this.galleryVisible&&!this.galleryReturnAnimating){
+            this.galleryController.resumePreviews();
+          }
+        }).catch(()=>{});
+      }
     };
     this.galleryTransitionTimer=setTimeout(finish,CANVAS_PAGE_DURATION+160);
     const runReturnMotion=(allowRetry:boolean):void=>{
@@ -725,7 +736,7 @@ struct Index {
   private animateGalleryPreview(library:boolean,onFinish:()=>void):void {
     const anchor=this.galleryAnchor;
     this.getUIContext().animateTo({duration:CANVAS_PAGE_DURATION,curve:Curve.Friction,expectedFrameRateRange:this.frameRate,onFinish},()=>{
-      if(!anchor||!this.galleryHeroSource)return;
+      if(!anchor||(!this.galleryHeroSource&&!this.galleryReturnAnimating))return;
       this.galleryHeroX=library?anchor.x:this.boardLeft;this.galleryHeroY=library?anchor.y:this.boardTop;
       this.galleryHeroW=library?anchor.w:BOARD_W*this.boardScale;this.galleryHeroH=library?anchor.h:this.boardHeight;
     });
@@ -751,13 +762,13 @@ struct Index {
           .hitTestBehavior(this.canvasChanging?HitTestMode.BLOCK_DESCENDANTS:HitTestMode.Transparent)
         Stack({alignContent:Alignment.TopStart}) {
           if(this.floatingHome()){
-            this.homeDock()
-            if(this.homeToolsOpen){
+            if(this.homeToolsOpen||this.scheduleOpen||this.backgroundOpen){
               Column(){this.phoneTools()}.width(this.screenWidth-32).height(this.homeToolsHeight())
-                .position({x:16,y:this.screenHeight-this.safeBottom-68-8-this.homeToolsHeight()})
+                .position({x:16,y:this.screenHeight-this.safeBottom-26-this.homeToolsHeight()})
                 .transition(canvasToolsTransition())
             }
           }else{this.homeLayers()}
+          this.homeDock()
         }.width('100%').height('100%').opacity(this.arriving?1:this.boardOpacity)
           .visibility(this.workspaceChromeVisible()?Visibility.Visible:Visibility.Hidden)
           .accessibilityLevel(this.editing||this.viewing?'no-hide-descendants':'auto')
@@ -775,7 +786,7 @@ struct Index {
             .height(44).fontSize(13).fontColor(this.appText()).backgroundColor(this.appSurface()).attributeModifier(immersiveChrome(this.appDark))
             .position({x:this.boardLeft+12,y:this.boardTop+12}).zIndex(100005).enabled(!this.scheduleTransition).onClick(()=>this.restoreScheduledScene())
         }
-        if(!this.editing && !this.viewing && !this.arriving && this.workspaceChromeVisible() && !this.homeToolsOpen&&!this.backgroundOpen&&!this.scheduleOpen && !this.groupSelecting && this.selectedGroup().length>1) {
+        if(!this.editing && !this.viewing && !this.arriving && this.workspaceChromeVisible() && !this.homeToolsOpen && !this.groupSelecting && this.selectedGroup().length>1) {
           GroupSelection({motion:this.boardMotion,box:this.selectedGroupBox(),minimum:groupMinimumScale(this.selectedGroup()),maximum:this.groupMaximumScale(),
             viewportW:BOARD_W*this.boardScale,viewportH:this.boardHeight,
             onBegin:()=>this.beginGroupTransform(),onFinish:(scale:number,angle:number)=>this.finishGroupTransform(scale,angle),onCancel:()=>this.cancelGroupTransform()})
@@ -783,9 +794,9 @@ struct Index {
         }
           // The embedded sheet belongs to the stable window root, not a rebuilding navigation body.
           Column().width(1).height(1).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-            .bindSheet($$this.addCardOpen,this.addCardSheet,{height:'85%',preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(560,this.screenWidth),showClose:false,dragBar:true,backgroundColor:sheetBackground(this.appDark)})
+            .bindSheet($$this.addCardOpen,this.addCardSheet,{height:this.tabletSheetHeight('85%'),preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:this.tabletSheetWidth(920),showClose:false,dragBar:true,backgroundColor:sheetBackground(this.appDark)})
           Column().width(1).height(1).hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
-            .bindSheet($$this.petSheetOpen,this.petStudioSheet,{height:'82%',preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(560,this.screenWidth),showClose:false,dragBar:true,backgroundColor:sheetBackground(this.appDark)})
+            .bindSheet($$this.petSheetOpen,this.petStudioSheet,{height:this.tabletSheetHeight('82%'),preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:this.tabletSheetWidth(680),showClose:false,dragBar:true,backgroundColor:sheetBackground(this.appDark)})
           if(this.petPlacement.enabled && !this.editing && !this.viewing && !this.galleryVisible) {
             CompanionPetView({
               profile: this.petProfile,
@@ -813,7 +824,7 @@ struct Index {
               onDetentsDidChange:(height:number)=>{const expanded=this.getUIContext().px2vp(height)>this.editorWorkspace().body*.60;this.editorExpanded=expanded;},
               onWillDismiss:(action:DismissSheetAction)=>this.dismissEditorSheet(action),onWillSpringBackWhenDismiss:(action:SpringBackAction)=>action.springBack()
             })
-        if(!this.spaceObjectOpen&&!this.editing&&!this.viewing&&!this.arriving&&this.workspaceChromeVisible()&&!this.homeToolsOpen&&!this.backgroundOpen&&!this.scheduleOpen&&!this.groupSelecting&&this.selectedGroup().length<2&&!this.scheduledName&&!this.scheduleTransition) {
+        if(!this.spaceObjectOpen&&!this.editing&&!this.viewing&&!this.arriving&&this.workspaceChromeVisible()&&!this.homeToolsOpen&&!this.groupSelecting&&this.selectedGroup().length<2&&!this.scheduledName&&!this.scheduleTransition) {
           Stack({alignContent:Alignment.TopStart}) {
           ForEach(this.cardIds.filter((id:string)=>id===this.selectedId&&!this.cardMap[id].hidden),(id:string)=>{
             BoardCard({controlsOnly:true,appDark:this.appDark,card:this.cardMap[id],motion:this.boardMotion,selected:true,scaleFactor:this.boardScale,yScaleFactor:this.boardHeight/BOARD_H,
@@ -838,6 +849,28 @@ struct Index {
       .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP])
   }
   @Builder
+  private galleryReturnArtwork(){
+    Stack({alignContent:Alignment.TopStart}){
+      CanvasBackdrop({snapshot:true,sceneBackground:this.canvasBackground,showFrame:false}).width('100%').height('100%').zIndex(-200000)
+      ForEach(this.depthSceneIds,(id:string)=>{
+        if(!this.sceneCard(id).hidden){
+          CardFace({snapshot:true,card:this.sceneCard(id),scaleFactor:this.boardScale,tick:cardCapabilityRenderTick(this.sceneCard(id),this.tick)})
+            .width(this.sceneCard(id).w*this.boardScale).height(this.sceneCard(id).h*this.boardScale)
+            .position({x:this.sceneCard(id).x*this.boardScale,y:this.sceneCard(id).y*this.boardHeight/BOARD_H})
+            .rotate({angle:this.sceneCard(id).rot,centerX:0,centerY:'100%'})
+            .zIndex(this.sceneCard(id).z)
+        }
+      },(id:string)=>id)
+      if(this.canvasBackground.frameStyle!=='none'){
+        CanvasFrame({snapshot:true,material:this.canvasBackground.frameMaterial,style:this.canvasBackground.frameStyle,cornerPercent:this.boardFrameMetrics().cornerPercent})
+          .width('100%').height('100%').zIndex(200000)
+      }
+    }.width(BOARD_W*this.boardScale).height(this.boardHeight).clip(true).borderRadius(this.boardFrameMetrics().radius)
+      .scale({x:this.galleryHeroW/Math.max(1,BOARD_W*this.boardScale),y:this.galleryHeroH/Math.max(1,this.boardHeight),centerX:0,centerY:0})
+      .position({x:this.galleryHeroX,y:this.galleryHeroY}).opacity(this.galleryHeroOpacity)
+      .hitTestBehavior(HitTestMode.None).accessibilityLevel('no-hide-descendants').zIndex(200001)
+  }
+  @Builder
   canvasNavigation() {
     HdsNavigation() {
       this.canvasWorkspaceContent()
@@ -857,8 +890,8 @@ struct Index {
       .hideBackButton(false).hideToolBar(true).mode(NavigationMode.Stack).backgroundColor(Color.Transparent)
       .width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
       .hideTitleBar(this.editing||this.viewing||this.arriving||!this.workspaceChromeVisible())
-      .bindSheet($$this.weatherSettingsOpen,this.weatherSheet,{height:'70%',preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,
-        width:Math.min(520,this.screenWidth),showClose:true,dragBar:true,backgroundColor:sheetBackground(this.appDark),
+      .bindSheet($$this.weatherSettingsOpen,this.weatherSheet,{height:this.screenWidth>=600?Math.min(620,Math.round(Math.min(this.screenWidth,this.screenHeight)*0.85)):'70%',preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,
+        width:this.tabletSheetWidth(620),showClose:true,dragBar:true,backgroundColor:sheetBackground(this.appDark),
         keyboardAvoidMode:SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE})
       .clip(false).hitTestBehavior(HitTestMode.Transparent)
   }
@@ -1105,9 +1138,10 @@ struct Index {
     else this.petWidgetSyncPending=true;
   }
   private async openScenePanel(tab:number=-1):Promise<void> {
+    if(!this.alive||!this.pageVisible||this.sceneNavigationBusy||this.canvasChanging||this.editing)return;
     const request=++this.scenePanelGeneration;if(tab>=0)this.scenePanelTab=tab;
-    this.homeToolsOpen=false;this.backgroundOpen=false;
-    try{await this.store.upgradeTimedScenes();if(!this.alive||!this.pageVisible||request!==this.scenePanelGeneration||this.sceneNavigationBusy||this.canvasChanging||this.editing)return;this.refreshCanvasList();this.syncSchedules();this.scheduleOpen=true;}catch(e){if(this.alive&&this.pageVisible&&request===this.scenePanelGeneration)this.templateError('场景读取失败',e as Error);}
+    this.homeToolsOpen=false;this.backgroundOpen=false;this.refreshCanvasList();this.syncSchedules();this.scheduleOpen=true;
+    try{await this.store.upgradeTimedScenes();if(!this.alive||!this.pageVisible||request!==this.scenePanelGeneration||!this.scheduleOpen)return;this.refreshCanvasList();this.syncSchedules();}catch(e){if(this.alive&&this.pageVisible&&request===this.scenePanelGeneration)this.templateError('场景读取失败',e as Error);}
   }
   private async editTimedScene(id:string='',create:boolean=false,source:FridgeCard|null=null):Promise<void> {
     if(this.busy||this.canvasChanging||this.sceneNavigationBusy)return;this.sceneNavigationBusy=true;this.scenePanelGeneration++;this.cancelScheduledTransition();
@@ -1537,11 +1571,14 @@ struct Index {
       :workspaceLayout(this.screenWidth,this.screenHeight,this.safeTop+56,this.safeBottom,this.canvasAspect);
   }
   private homeToolsChanged():void {
-    if(!this.ready||this.editing||this.heroActive){this.homeToolsMotionGeneration++;this.homeToolsMoving=false;return;}
+    const targetTab=this.selectedWorkspaceTab();
+    this.panelTabsController.changeIndex(targetTab);
+    this.dockTabsController.changeIndex(targetTab);
+    if(!this.ready||this.editing||this.heroActive||!this.floatingHome()){this.homeToolsMotionGeneration++;this.homeToolsMoving=false;return;}
     const generation=++this.homeToolsMotionGeneration;this.homeToolsMoving=true;
     const motion=canvasToolsMotion(this.homeToolsOpen||this.scheduleOpen||this.backgroundOpen);
     motion.onFinish=()=>{if(this.alive&&generation===this.homeToolsMotionGeneration)this.homeToolsMoving=false;};
-    this.getUIContext().animateTo(motion,()=>{this.layoutBoard();this.timingHeaderActive=this.scheduleOpen;this.backgroundHeaderActive=this.backgroundOpen&&!this.floatingHome();});
+    this.getUIContext().animateTo(motion,()=>this.layoutBoard());
   }
   private layoutBoard(): void {
     const layout=this.workspaceGeometry();
@@ -1677,25 +1714,29 @@ struct Index {
   private finishCustomizer(next:FridgeCard):void{
     const staged=this.stagedTemplateCards[0];
     if(staged&&staged.id===next.id&&this.store.state.canvasId===this.customizationCanvas){
-      const originals=this.store.state.cards,previousEdit=this.canvasEditBefore;
+      if(!this.canAddCards(1))return;
       this.beginCanvasEdit();
-      try{
-        this.store.state.cards=originals.filter((card:FridgeCard)=>card.template===undefined);
-        this.store.addCards(this.stagedTemplateCards);
-      }catch(e){
-        this.store.state.cards=originals;
-        this.canvasEditBefore=previousEdit;
-        this.templateError('添加模板失败',e as Error);
-        return;
-      }
+      const inserted=cardViewSnapshot(next);
+      this.clamp(inserted);
+      // An explicit fill transfers the placement role; it never replaces a card.
+      const keepFill=inserted.template?.fill===true;
+      if(keepFill&&!this.store.state.fillBackground)this.store.state.fillBackground=normalizeBackground(this.canvasBackground);
+      this.store.addCards([inserted],keepFill?inserted.id:'');
       this.stagedTemplateCards=[];
-      this.select(staged.id);
+      this.select(inserted.id);
+      if(keepFill)this.templateCanvasBackground(true);
+      this.change('add-template');
+      this.syncFields();
+      this.scheduleForegroundRefresh();
+      this.petProfile=recordPetBondEvent(this.petProfile,'canvas_customize',Date.now());
+      this.closeLocalPanel();
+      return;
     }
     const old=this.store.findCard(this.customizationCard);
     if(old&&this.store.state.canvasId===this.customizationCanvas&&next.id===old.id){
       const i=this.store.state.cards.findIndex(c=>c.id===old.id);
       const fillChanged=!!old.template&&!!next.template&&old.template.fill!==next.template.fill;
-      if((staged||fillChanged)&&next.template?.fill&&!this.store.state.fillBackground){
+      if(fillChanged&&next.template?.fill&&!this.store.state.fillBackground){
         this.store.state.fillBackground=normalizeBackground(this.canvasBackground);
       }
       if(!fillChanged){
@@ -1713,10 +1754,6 @@ struct Index {
       }
       if(this.customizerFromCanvas){this.history.record(next,'local-customization-'+Date.now(),compositionPaletteState(next,this.store.state.cards),this.canvasBackground,templateFillState(this.store.state.cards));this.undoAvailable=this.history.canUndo();this.redoAvailable=this.history.canRedo();}
       this.change('local-customization-'+Date.now());this.syncFields();
-      if(staged){
-        this.scheduleForegroundRefresh();
-        this.petProfile=recordPetBondEvent(this.petProfile,'canvas_customize',Date.now());
-      }
     }
     this.closeLocalPanel();
   }
@@ -2228,8 +2265,16 @@ struct Index {
     if(this.scheduledName||this.busy||this.canvasChanging||!this.canAddCards(1))return;
     this.addCardOpen=true;
   }
+  private tabletSheetWidth(maxWidth: number): number {
+    if (this.screenWidth < 600) return this.screenWidth;
+    return Math.min(maxWidth, Math.round(this.screenWidth * 0.9));
+  }
+  private tabletSheetHeight(compactHeight: Length): Length {
+    if (this.screenWidth < 600) return compactHeight;
+    return Math.max(520, Math.round(Math.min(this.screenWidth, this.screenHeight) * 0.9));
+  }
   @Builder
-  addCardSheet(){CardTemplatePicker({appDark:this.appDark,canvasAspect:this.canvasAspect,initialGridWidth:Math.max(0,Math.min(560,this.screenWidth)-40),loadPetPortrait:()=>this.loadTemplatePetPortrait(),loadPetRoomBackdrop:(wide:boolean)=>this.loadPetEditorRoomBackdrop(wide),loadPetBattery:()=>this.loadTemplatePetBattery(),loadPetTimetable:()=>this.loadTemplatePetTimetable(),loadPetPoses:(shouldAbort?:()=>boolean)=>this.loadTemplatePetPoses(PET_WIDGET_POSES,shouldAbort),onClose:()=>{this.addCardOpen=false;},onMaterials:()=>this.openMaterialLibrary(),onChoose:(id:string)=>{this.addCardOpen=false;this.createTemplate(id);},onCreative:()=>{this.addCardOpen=false;this.addCreativeCard();}})}
+  addCardSheet(){CardTemplatePicker({appDark:this.appDark,canvasAspect:this.canvasAspect,initialGridWidth:Math.max(0,this.tabletSheetWidth(920)-40),loadPetPortrait:()=>this.loadTemplatePetPortrait(),loadPetRoomBackdrop:(wide:boolean)=>this.loadPetEditorRoomBackdrop(wide),loadPetBattery:()=>this.loadTemplatePetBattery(),loadPetTimetable:()=>this.loadTemplatePetTimetable(),loadPetPoses:(poses:PetPortraitPose[],shouldAbort?:()=>boolean)=>this.loadTemplatePetPoses(poses,shouldAbort),onClose:()=>{this.addCardOpen=false;},onMaterials:()=>this.openMaterialLibrary(),onChoose:(id:string)=>{this.addCardOpen=false;this.createTemplate(id);},onCreative:()=>{this.addCardOpen=false;this.addCreativeCard();}})}
   @Builder
   petStudioSheet(){
     CompanionPetSheet({
@@ -2245,7 +2290,7 @@ struct Index {
   }
   private petHomeVisible(): boolean {
     return this.galleryVisible && !this.recoveryCenterOpen && !this.tutorialOpen && !this.customizerOpen &&
-      !this.materialLibraryOpen && !this.galleryTransitioning;
+      !this.materialLibraryOpen && !this.galleryTransitioning && !this.galleryReturnAnimating && !this.canvasChanging;
   }
   private openPetSpace(): void {
     this.galleryMounted = true;
@@ -2384,7 +2429,7 @@ struct Index {
       } else {
         art = await loadPetArtwork(context, profile, neededPoses, shouldAbort);
       }
-      if (!shouldAbort() && (square || wide)) await loadPetClockRooms(context, profile, this.appDark, square, wide, art);
+      if (!shouldAbort() && (square || wide)) await loadPetClockRooms(context, profile, this.appDark, square, wide, art,shouldAbort);
       return art;
     };
     prepareArtwork().then((art: PetAppearanceArtwork): void => {
@@ -2463,10 +2508,10 @@ struct Index {
       if(canvas!==this.store.state.canvasId||this.canvasChanging||this.heroActive||this.arriving||this.customizerOpen||this.materialLibraryOpen||
         this.scheduledName||this.scheduleTransition)return;
       cards.forEach((card: FridgeCard) => {
-        if (card.template) card.template.fill = true;
+        placeAddedTemplate(card,this.store.state.cards,this.canvasAspect);
         this.clamp(card);
       });
-      // The customizer previews the draft; the live canvas is not replaced until Done.
+      // The customizer edits a draft; the live canvas is untouched until Done.
       this.stagedTemplateCards=cards;
       this.select('',true);
       this.preview=cardRenderSnapshot(cards[0]);
@@ -2789,36 +2834,40 @@ struct Index {
   }
   private liveDataRefresh:Promise<void>|null=null;
   private liveDataPending:boolean=false;
-  private refreshLiveData():void {
+  private liveDataForcePush:boolean=false;
+  private refreshLiveData(forceWidgetPush:boolean=true):void {
     if(!this.ready||!this.alive||!this.pageVisible||!this.appWindowFocused||this.appBackgrounded)return;
     if(this.canvasChanging||this.galleryTransitioning||this.arriving||this.heroActive||this.activeBoardId||this.layerDrag||this.gestureGroup){this.scheduleForegroundRefresh();return;}
+    if(forceWidgetPush)this.liveDataForcePush=true;
     if(this.liveDataRefresh){this.liveDataPending=true;return;}
+    const pushRequested=this.liveDataForcePush;this.liveDataForcePush=false;
     const job=(async():Promise<void>=>{
-      await this.refreshCapabilities();
+      const changed=await this.refreshCapabilities();
       if(!this.alive||!this.pageVisible||!this.appWindowFocused||this.appBackgrounded)return;
       if(this.canvasChanging||this.galleryTransitioning||this.arriving||this.heroActive||this.activeBoardId||this.layerDrag||this.gestureGroup){this.scheduleForegroundRefresh();return;}
       this.galleryController.refreshVisible();
-      // Independent bindings all receive shared live data, even if the open canvas has none.
-      await this.store.refreshWidgets();
+      // Only push desktop widgets when live data actually changed or explicitly requested;
+      // desktop TextTimer already ticks pure time without minute-ly IPC/image churn.
+      if(pushRequested||changed)await this.store.refreshWidgets();
     })();this.liveDataRefresh=job;
     job.catch((e:Error)=>console.warn('Live data refresh: '+e.message)).finally(()=>{
       if(this.liveDataRefresh===job)this.liveDataRefresh=null;
-      if(this.liveDataPending){this.liveDataPending=false;this.refreshLiveData();}
+      if(this.liveDataPending){this.liveDataPending=false;this.refreshLiveData(this.liveDataForcePush);}
     });
   }
-  private async refreshCapabilities():Promise<void> {
-    if(!this.ready||!this.alive||!this.pageVisible||!this.appWindowFocused||this.appBackgrounded||this.canvasChanging||this.galleryTransitioning||this.arriving||this.heroActive||this.activeBoardId||this.layerDrag||this.gestureGroup.length>0||this.refreshingCapabilities||!this.context)return;
+  private async refreshCapabilities():Promise<boolean> {
+    if(!this.ready||!this.alive||!this.pageVisible||!this.appWindowFocused||this.appBackgrounded||this.canvasChanging||this.galleryTransitioning||this.arriving||this.heroActive||this.activeBoardId||this.layerDrag||this.gestureGroup.length>0||this.refreshingCapabilities||!this.context)return false;
     this.refreshingCapabilities=true;const canvasId=this.store.state.canvasId,generation=this.foregroundGeneration;
     const sources:FridgeCard[]=[],previous:CapBlock[]=[],results:CapBlock[]=[],keys:string[]=[];
+    let changed=false;
     try {
       for(const card of this.store.state.cards.slice())for(const cap of cardCapabilities(card)) {
         if(!needsDataRefresh(cap))continue;
         const key=capabilityRequestKey(cap),next=await readCapability(cap,this.context);
-        if(!this.alive||!this.pageVisible||!this.appWindowFocused||this.appBackgrounded||generation!==this.foregroundGeneration||this.store.state.canvasId!==canvasId)return;
+        if(!this.alive||!this.pageVisible||!this.appWindowFocused||this.appBackgrounded||generation!==this.foregroundGeneration||this.store.state.canvasId!==canvasId)return false;
         sources.push(card);previous.push(cap);results.push(next);keys.push(key);
       }
-      if(this.gestureGroup||this.layerDrag||this.activeBoardId||this.arriving||this.heroActive||this.canvasChanging||this.galleryTransitioning||this.appBackgrounded){this.scheduleForegroundRefresh();return;}
-      let changed=false;
+      if(this.gestureGroup||this.layerDrag||this.activeBoardId||this.arriving||this.heroActive||this.canvasChanging||this.galleryTransitioning||this.appBackgrounded){this.scheduleForegroundRefresh();return false;}
       sources.forEach((card:FridgeCard,index:number)=>{
         const cap=previous[index],next=results[index];
         if(this.store.findCard(card.id)!==card||!cardCapabilities(card).includes(cap)||capabilityRequestKey(cap)!==keys[index])return;
@@ -2828,6 +2877,7 @@ struct Index {
       });
       if(changed){this.render();this.persist(true);this.updateScheduledScene(true);}
     }finally{this.refreshingCapabilities=false;}
+    return changed;
   }
 
 
@@ -2878,7 +2928,7 @@ struct Index {
         }
         if(this.galleryMounted){
           CanvasGallery({ entries: this.canvasEntries, appDark: this.appDark, viewportWidth: this.screenWidth, viewportHeight:this.screenHeight, safeTop: this.safeTop, safeBottom: this.safeBottom,
-            busy: this.canvasChanging || this.galleryTransitioning || this.busy || this.sharing, warmAllowed:!this.petSpaceOpen&&!this.petSpaceReturning&&this.galleryWarmAllowed(), revision: this.galleryRevision, controller:this.galleryController, pageVisible:this.galleryVisible, chromeVisible:this.galleryVisible, heroId:this.galleryHeroId, previewMinute:this.tick,
+            busy: this.canvasChanging || this.galleryTransitioning || this.busy || this.sharing, returnAnimating: this.galleryReturnAnimating, warmAllowed:!this.petSpaceOpen&&!this.petSpaceReturning&&this.galleryWarmAllowed(), revision: this.galleryRevision, controller:this.galleryController, pageVisible:this.galleryVisible, chromeVisible:this.galleryVisible, heroId:this.galleryHeroId, previewMinute:this.tick,
             onLoad: async(id:string):Promise<FridgeState>=>{const source=await this.store.canvasPreviewSnapshot(id);const state=this.context?await projectCurrentPet(await projectCapabilityData(source,this.context),this.context,this.petProfile):source;state.canvasAspect=this.canvasHostAspect(state.canvasDimension,state.canvasAspect);return state;},
             onOpen: (id: string) => this.openGalleryCanvas(id), onCreate: (name: string, dimension: string) => this.createGalleryCanvas(name, dimension),
             onRename: (id: string, name: string) => this.renameGalleryCanvas(id, name),
@@ -2922,6 +2972,7 @@ struct Index {
         }
         if(this.customizerOpen){CardCustomizer({appDark:this.appDark,animateEntrance:this.customizerFromCanvas,entranceOrigin:this.customizerEntranceOrigin,returnOrigin:this.customizerReturnOrigin,exitRequest:this.customizerExitRequest,onExitStart:()=>this.customizerExitStart(),onEntranceStart:()=>this.customizerEntranceStart(),onEntranceEnd:()=>{this.customizerEntranceRunning=false;},initialCard:this.renderPetCard(this.preview),initialDocument:this.store.state,viewportW:this.screenWidth,viewportH:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,loadPetAppearance:(id:string)=>this.loadPetEditorArtwork(id),loadPetRoomBackdrop:(wide:boolean)=>this.loadPetEditorRoomBackdrop(wide),onWeatherChanged:()=>this.weatherChanged(),onDone:(card:FridgeCard)=>this.finishCustomizer(card),onCancel:()=>this.closeLocalPanel(),onPickObject:(card:FridgeCard)=>this.useCollectedObject(card),onPick:(asset:MaterialAsset,subject:boolean)=>this.useLibraryAsset(asset,subject)}).width('100%').height('100%').zIndex(220000)}
         if(this.photoEditorOpen){TemplatePhotoEditor({card:this.preview,sceneBackground:this.canvasBackground,appDark:this.appDark,viewportWidth:this.screenWidth,viewportHeight:this.screenHeight,safeTop:this.safeTop,safeBottom:this.safeBottom,tick:this.tick,onDone:(template:CardTemplate)=>this.finishPhotoEditor(template),onCancel:()=>this.finishPhotoEditor(null)}).width('100%').height('100%').zIndex(210000)}
+        if(this.galleryReturnAnimating&&!this.galleryHeroSource){this.galleryReturnArtwork()}
         Image(this.galleryHeroSource).id('galleryTransitionArtwork').syncLoad(true).objectFit(ImageFit.Fill)
           .width(this.galleryHeroW).height(this.galleryHeroH)
           .borderRadius(widgetFrameMetrics(this.galleryHeroW,this.galleryHeroH).radius).clip(true)
@@ -2945,7 +2996,7 @@ struct Index {
       })
   }
   private showCardActions(): boolean {
-    return !this.spaceObjectOpen&&!this.homeToolsOpen&&!this.backgroundOpen&&!this.scheduleOpen&&!this.navMenuOpen&&!this.addCardOpen && !this.customizerOpen && !this.materialLibraryOpen && !this.galleryVisible && !this.galleryTransitioning && !this.canvasChanging && !this.editing && !this.viewing && !this.arriving &&
+    return !this.spaceObjectOpen&&!this.homeToolsOpen&&!this.navMenuOpen&&!this.addCardOpen && !this.customizerOpen && !this.materialLibraryOpen && !this.galleryVisible && !this.galleryTransitioning && !this.canvasChanging && !this.editing && !this.viewing && !this.arriving &&
       !this.heroActive && !this.fillAnimating && !this.activeBoardId && !this.groupSelecting && this.selectedGroup().length < 2 &&
       !this.scheduledName && !this.scheduleTransition && !this.deletionId &&
       !!this.cardMap[this.selectedId] && !this.cardMap[this.selectedId].hidden;
@@ -3129,20 +3180,8 @@ struct Index {
         .position({ x: this.boardLeft, y: this.boardTop })
     }.width('100%').height('100%').opacity(this.arriving ? 1 : this.boardOpacity).accessibilityLevel(this.editing || this.viewing ? 'no-hide-descendants' : 'auto').hitTestBehavior(this.editing || this.viewing || this.canvasChanging ? HitTestMode.BLOCK_DESCENDANTS : HitTestMode.Default)
   }
-  private dismissCompactTools(kind:string):void {
-    // Popup destruction also fires during fold/rotation. Confirm against the settled
-    // host geometry before treating it as a user's dismissal.
-    const width=this.screenWidth,height=this.screenHeight;
-    setTimeout(()=>{
-      if(!this.alive||width!==this.screenWidth||height!==this.screenHeight||!this.floatingHome())return;
-      if(kind==='timing'&&this.scheduleOpen){this.scheduleOpen=false;this.updateScheduledScene(true);}
-      else if(kind==='background'&&this.backgroundOpen)this.closeBackgroundEditor();
-    },80);
-  }
   private floatingHome():boolean {return workspaceLayout(this.screenWidth,this.screenHeight,this.safeTop,this.safeBottom,this.canvasAspect).floating;}
   private homeToolsHeight():number {const available=Math.max(80,this.screenHeight-this.safeTop-this.safeBottom-96);const limit=Math.min(560,available,Math.max(200,(this.screenHeight-this.safeTop-this.safeBottom)*(this.screenHeight<600?.78:.56)));return Math.min(limit,Math.max(232,216+Math.min(4,this.cards.length)*72));}
-  private backgroundPopupHome():boolean {return this.floatingHome();}
-  private compactTimingLabel():boolean {return !this.floatingHome()&&(this.panelWidth<440||this.backgroundHeaderActive&&this.panelWidth<520);}
   @Builder
   phoneTools() {
     Stack({alignContent:Alignment.TopStart}) {this.homeLayers(true)}
@@ -3151,77 +3190,145 @@ struct Index {
   private closeBackgroundEditor():void {
     this.backgroundOpen=false;this.updateScheduledScene(true);
   }
-  private backgroundToolsHeight():number {
-    const extra=this.canvasBackground.mode==='solid'?160:this.canvasBackground.mode==='photo'?140:this.canvasBackground.mode==='transparent'?72:92;
-    return Math.min(this.homeToolsHeight(),376+extra);
-  }
-  @Builder
-  phoneBackgroundTools() {
-    Column(){this.backgroundEditor()}.width(this.floatingHome()?this.screenWidth-32:this.panelWidth).height(this.backgroundToolsHeight())
-      .borderRadius(24).backgroundColor(menuBackground(this.appDark)).clip(true)
-  }
-  @Builder
-  phoneTimingTools() {
-    Column(){this.scheduleEditor()}.width(this.screenWidth-32).height(this.homeToolsHeight())
-      .borderRadius(24).backgroundColor(menuBackground(this.appDark)).clip(true)
-  }
-  @Builder
-  timingButton(size:number) {
-    Button({type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}) {
-      Row({space:4}) {
-        SymbolGlyph($r('sys.symbol.timer')).fontSize(18).fontColor([this.scheduleOpen&&this.floatingHome()?AppDesign.onSelected(this.appDark):this.appText()]).hitTestBehavior(HitTestMode.None)
-        if(!this.compactTimingLabel()){Text('定时').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.scheduleOpen&&this.floatingHome()?AppDesign.onSelected(this.appDark):this.appText()).hitTestBehavior(HitTestMode.None)}
-      }
-    }.height(size).constraintSize({minWidth:44}).layoutWeight(!this.floatingHome()&&this.timingHeaderActive?1:0).padding({left:this.floatingHome()?14:8,right:this.floatingHome()?14:8})
-      .attributeModifier(this.scheduleOpen&&this.floatingHome()?undefined:immersiveChrome(this.appDark,false))
-      .backgroundColor(this.scheduleOpen&&this.floatingHome()?AppDesign.selected(this.appDark):Color.Transparent)
-      .visualEffect(illuminatedPillLight(false))
-      .accessibilityText(this.sceneEditing?'完成定时场景编辑':'定时：场景与画布轮换').onClick(()=>{if(this.sceneEditing){this.leaveTimedScene();return;}if(this.scheduleOpen){this.scheduleOpen=false;this.updateScheduledScene(true);}else this.openScenePanel();})
-      .bindPopup(this.floatingHome()&&this.scheduleOpen,{builder:this.phoneTimingTools,placement:Placement.Top,width:this.screenWidth-32,radius:24,transition:canvasToolsTransition(),popupColor:menuBackground(this.appDark),backgroundBlurStyle:BlurStyle.NONE,enableArrow:false,autoCancel:true,focusable:true,mask:{color:Color.Transparent},onStateChange:(event)=>{if(!event.isVisible)this.dismissCompactTools('timing');}})
-  }
   private hasFullCanvasTemplate(): boolean {
     return this.cards.some((card: FridgeCard): boolean => !card.hidden && card.template?.fill === true);
   }
+  private openWorkspaceTab(index:number,floating:boolean):void {
+    if(index===0){
+      this.scenePanelGeneration++;
+      this.getUIContext().animateTo({curve:curves.interpolatingSpring(0,1,328,34)},()=>{
+        this.scheduleOpen=false;this.backgroundOpen=false;
+      });
+      if(floating){this.refreshCanvasList();this.homeToolsOpen=!this.homeToolsOpen;}
+      else if(this.scheduledName)this.updateScheduledScene(true);
+    }else if(index===1){
+      if(this.sceneEditing){this.leaveTimedScene();return;}
+      if(this.scheduleOpen){
+        this.scenePanelGeneration++;
+        this.getUIContext().animateTo({curve:curves.interpolatingSpring(0,1,328,34)},()=>{this.scheduleOpen=false;});
+        this.updateScheduledScene(true);
+      }
+      else this.openScenePanel();
+    }else if(!this.scheduledName&&!this.scheduleTransition&&!this.hasFullCanvasTemplate()){
+      if(this.backgroundOpen)this.closeBackgroundEditor();else this.openBackgroundEditor();
+    }
+  }
+  private backgroundTabAvailable():boolean {
+    return !this.scheduledName&&!this.scheduleTransition&&!this.hasFullCanvasTemplate();
+  }
+  private syncDockBgState():void {
+    const next=this.backgroundTabAvailable();
+    if(next===this.dockHasBg)return;
+    if(!this.ready||this.galleryVisible||this.canvasChanging){
+      this.dockHasBg=next;
+      return;
+    }
+    this.getUIContext().animateTo({curve:curves.interpolatingSpring(0,1,328,34)},()=>{
+      this.dockHasBg=next;
+    });
+  }
+  private dockSlotWidth():number {
+    const available=this.floatingHome()?this.screenWidth-32:this.panelWidth-14;
+    return Math.max(40,Math.min(72,(available-62)/3));
+  }
+  private dockGlassWidth():number {
+    return this.dockSlotWidth()*(this.dockHasBg?3:2);
+  }
+  private dockTabsController: HdsTabsController = new HdsTabsController();
+  private panelTabsController: TabsController = new TabsController();
+  private lastDockTabAt: number = 0;
+  private lastDockAddAt: number = 0;
+  private selectedWorkspaceTab():number {
+    return this.scheduleOpen?1:this.backgroundOpen&&this.backgroundTabAvailable()?2:0;
+  }
+  private handleDockTabAction(index:number,floating:boolean):void {
+    const now=Date.now();
+    if(now-this.lastDockTabAt<220)return;
+    this.lastDockTabAt=now;
+    this.openWorkspaceTab(index,floating);
+  }
+  private handleDockAddAction():void {
+    if(this.scheduledName||this.scheduleTransition)return;
+    const now=Date.now();
+    if(now-this.lastDockAddAt<220)return;
+    this.lastDockAddAt=now;
+    this.addCard();
+  }
   @Builder
-  homeBackgroundButton(size:number) {
-      Button({type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}) {
-        Row({space:4}) {
-          SymbolGlyph($r('sys.symbol.paintpalette')).fontSize(18).fontColor([this.backgroundOpen&&this.floatingHome()?AppDesign.onSelected(this.appDark):this.appText()]).hitTestBehavior(HitTestMode.None)
-          if(!this.compactTimingLabel()||(this.backgroundHeaderActive&&!this.floatingHome())){Text('背景').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.backgroundOpen&&this.floatingHome()?AppDesign.onSelected(this.appDark):this.appText()).hitTestBehavior(HitTestMode.None)}
-        }.hitTestBehavior(HitTestMode.None)
-      }.constraintSize({minWidth:44}).layoutWeight(this.backgroundHeaderActive&&!this.floatingHome()?1:0).height(size).padding({left:this.floatingHome()?14:8,right:this.floatingHome()?14:8})
-        .attributeModifier(this.backgroundOpen&&this.floatingHome()?undefined:immersiveChrome(this.appDark,false))
-        .backgroundColor(this.backgroundOpen&&this.floatingHome()?AppDesign.selected(this.appDark):Color.Transparent)
-        .visualEffect(illuminatedPillLight(false))
-        .opacity(this.hasFullCanvasTemplate() ? 0.38 : 1)
-        .accessibilityText(this.hasFullCanvasTemplate() ? '全屏模板下画布背景不可用' : '画布背景')
-        .enabled(!this.scheduledName&&!this.scheduleTransition&&!this.hasFullCanvasTemplate()).onClick(()=>{if(this.backgroundOpen)this.closeBackgroundEditor();else this.openBackgroundEditor();})
-        .bindPopup(this.backgroundOpen&&this.backgroundPopupHome(),{builder:this.phoneBackgroundTools,placement:Placement.Top,width:this.floatingHome()?this.screenWidth-32:this.panelWidth,radius:24,transition:canvasToolsTransition(),popupColor:menuBackground(this.appDark),backgroundBlurStyle:BlurStyle.NONE,enableArrow:false,autoCancel:true,focusable:true,mask:{color:Color.Transparent},onStateChange:(event)=>{if(!event.isVisible)this.dismissCompactTools('background');}})
+  private plusDockTabBar() {
+    Column()
+      .width('100%').height('100%')
+      .onClick(() => { this.handleDockAddAction(); })
+  }
+  @Builder
+  private workspaceTabs(floating:boolean) {
+    Row(){
+      HdsTabs({index:this.selectedWorkspaceTab(),controller:this.dockTabsController}){
+        TabContent(){Column().hitTestBehavior(HitTestMode.None)}
+          .tabBar(new BottomTabBarStyle({normal:new SymbolGlyphModifier($r('sys.symbol.square_stack_3d'))},'图层'))
+        TabContent(){Column().hitTestBehavior(HitTestMode.None)}
+          .tabBar(new BottomTabBarStyle({normal:new SymbolGlyphModifier($r('sys.symbol.timer'))},this.sceneEditing?'完成':'定时'))
+        if(this.dockHasBg){
+          TabContent(){Column().hitTestBehavior(HitTestMode.None)}
+            .tabBar(new BottomTabBarStyle({normal:new SymbolGlyphModifier($r('sys.symbol.paintpalette'))},'背景'))
+        }
+      }
+      .width(this.dockGlassWidth()+48).height(104).barHeight(52)
+      .barPosition(BarPosition.End).barOverlap(true).vertical(false).scrollable(false)
+      .barFloatingStyle({
+        barWidth:{smallWidth:this.dockGlassWidth(),mediumWidth:this.dockGlassWidth(),largeWidth:this.dockGlassWidth()},
+        barBottomMargin:24,
+        gradientMask:{maskColor:Color.Transparent},
+        systemMaterialEffect:{
+          materialType:hdsMaterial.MaterialType.IMMERSIVE,
+          materialLevel:hdsMaterial.MaterialLevel.ADAPTIVE
+        }
+      })
+      .hitTestBehavior(HitTestMode.Transparent)
+      .onSelected((index:number)=>{
+        if(index!==this.selectedWorkspaceTab())this.handleDockTabAction(index,floating);
+      })
+      .onTabBarClick((index:number)=>{this.handleDockTabAction(index,floating);})
+      Stack({alignContent:Alignment.Bottom}){
+        HdsTabs({index:0}){
+          TabContent(){Column().hitTestBehavior(HitTestMode.None)}.tabBar(this.plusDockTabBar())
+        }
+        .width(100).height(104).barHeight(52)
+        .barPosition(BarPosition.End).barOverlap(true).vertical(false).scrollable(false).animationDuration(0)
+        .barFloatingStyle({
+          barWidth:{smallWidth:52,mediumWidth:52,largeWidth:52},
+          barBottomMargin:24,
+          gradientMask:{maskColor:Color.Transparent},
+          systemMaterialEffect:{
+            materialType:hdsMaterial.MaterialType.IMMERSIVE,
+            materialLevel:hdsMaterial.MaterialLevel.ADAPTIVE
+          }
+        })
+        .hitTestBehavior(HitTestMode.Transparent)
+        .accessibilityText('添加卡片')
+        .onTabBarClick(()=>{this.handleDockAddAction();})
+        Stack({alignContent:Alignment.Center}){
+          SymbolGlyph($r('sys.symbol.plus')).fontSize(23).fontColor([this.appText()])
+            .opacity(this.scheduledName||this.scheduleTransition?.38:1)
+            .hitTestBehavior(HitTestMode.None)
+        }.id('dockAddCard').width(56).height(56).margin({bottom:22}).borderRadius(28)
+          .backgroundColor(Color.Transparent).zIndex(10)
+          .hitTestBehavior(HitTestMode.Block)
+          .accessibilityText('添加卡片')
+          .onClick(()=>{this.handleDockAddAction();})
+      }
+      .width(100).height(104).margin({left:-40})
+      .hitTestBehavior(HitTestMode.Transparent)
+    }
+    .height(104).alignItems(VerticalAlign.Bottom)
+    .hitTestBehavior(HitTestMode.Transparent)
   }
   @Builder
   homeDock() {
-    Row({space:8}) {
-      Button({type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}) {
-        Row({space:8}) {
-          if(this.screenWidth>=360){SymbolGlyph($r('sys.symbol.square_stack_3d')).fontSize(19).fontColor([this.homeToolsOpen?AppDesign.onSelected(this.appDark):this.appText()])}
-          Text('图层').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.homeToolsOpen?AppDesign.onSelected(this.appDark):this.appText()).maxLines(1).textOverflow({overflow:TextOverflow.Ellipsis}).layoutWeight(1)
-          SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(12).fontColor([this.homeToolsOpen?AppDesign.onSelected(this.appDark):this.appMuted()]).rotate({angle:this.homeToolsOpen?180:0})
-        }.width('100%').hitTestBehavior(HitTestMode.None)
-      }.height(48).layoutWeight(1).padding({left:14,right:14})
-        .attributeModifier(this.homeToolsOpen?undefined:immersiveChrome(this.appDark,false))
-        .backgroundColor(this.homeToolsOpen?AppDesign.selected(this.appDark):Color.Transparent)
-        .visualEffect(illuminatedPillLight(false))
-        .accessibilityText('展开图层工具 '+this.canvasName).onClick(()=>{this.refreshCanvasList();this.scheduleOpen=false;this.backgroundOpen=false;this.homeToolsOpen=!this.homeToolsOpen;})
-      this.timingButton(48)
-      this.homeBackgroundButton(48)
-      Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}) {
-        SymbolGlyph($r('sys.symbol.plus')).fontSize(22).fontColor([AppDesign.onSelected(this.appDark)]).hitTestBehavior(HitTestMode.None)
-      }.width(48).height(48).backgroundColor(AppDesign.selected(this.appDark))
-        .shadow({radius:20,color:this.appDark?'#58000000':'#20000000',offsetY:7})
-        .visualEffect(ambientSourceLight(this.appDark,this.dockPlusPressed))
-        .onTouch((e:TouchEvent)=>{if(e.type===TouchType.Down)this.dockPlusPressed=true;else if(e.type===TouchType.Up||e.type===TouchType.Cancel)this.dockPlusPressed=false;})
-        .accessibilityText('添加卡片').enabled(!this.scheduledName&&!this.scheduleTransition).onClick(()=>this.addCard())
-    }.width(Math.min(368,this.screenWidth-32)).position({x:(this.screenWidth-Math.min(368,this.screenWidth-32))/2,y:this.screenHeight-this.safeBottom-68})
+    Column(){this.workspaceTabs(this.floatingHome())}
+      .width(this.floatingHome()?this.screenWidth:this.panelWidth).height(104)
+      .position({x:this.floatingHome()?0:this.panelLeft,y:this.screenHeight-this.safeBottom-84})
+      .zIndex(12).hitTestBehavior(HitTestMode.Transparent)
   }
   private selectLayerCard(id: string): void {
     if(this.scheduledName||this.scheduleTransition){this.getUIContext().getPromptAction().showToast({message:'请先恢复原始画布再编辑'});return;}
@@ -3387,11 +3494,11 @@ struct Index {
                 }
               }.width('100%').height(68).padding({left:10,right:10,top:8,bottom:8}).borderRadius(16)
                 .backgroundColor(this.layerDropId===id?(this.appDark?'#3C3932':'#E8E3D7'):!this.groupSelecting&&this.selectedId===id?(this.appDark?'#34322C':'#EFEBE1'):this.appControl())
-                .border({width:!this.groupSelecting&&this.selectedId===id?1.5:0.5,color:!this.groupSelecting&&this.selectedId===id?AppDesign.selected(this.appDark):AppDesign.border(this.appDark)})
+                .border({width:!this.groupSelecting&&this.selectedId===id?1:0.5,color:!this.groupSelecting&&this.selectedId===id?AppDesign.selected(this.appDark):AppDesign.border(this.appDark)})
   }
-  private homePanelTransition(timing:boolean):TransitionEffect {
-    return TransitionEffect.OPACITY.combine(TransitionEffect.scale({x:.92,y:.88,centerX:timing?'65%':'20%',centerY:0}))
-      .combine(TransitionEffect.translate({y:-16})).animation(canvasToolsMotion(true));
+  private homePanelTransition(_timing:boolean):TransitionEffect {
+    return TransitionEffect.OPACITY.combine(TransitionEffect.scale({x:.97,y:.97}))
+      .animation({curve:curves.interpolatingSpring(0,1,328,34)});
   }
   @Builder
   homeToolIslands(floating:boolean=false) {
@@ -3402,70 +3509,73 @@ struct Index {
             Button('导入',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).id('importTemplate').height(38).fontSize(13).fontWeight(FontWeight.Medium).padding({left:14,right:14}).backgroundColor(this.appControl()).fontColor(this.appText()).enabled(!this.sharing&&!this.backgroundBusy).onClick(()=>this.pickTemplate())
             Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}){SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(16).fontColor([this.appText()])}.width(38).height(38).backgroundColor(this.appControl()).accessibilityText('收起图层').onClick(()=>{this.homeToolsOpen=false;})
           }.width('100%').height(44).zIndex(10)
-        } else {
-        Row({space:6}) {
-          Button('图层',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
-            .height(44).layoutWeight(1).fontSize(15).fontColor(this.appText()).backgroundColor(this.appControl()).attributeModifier(opaqueChrome(this.appDark))
-            .onClick(()=>{this.scenePanelGeneration++;this.scheduleOpen=false;this.backgroundOpen=false;})
-          this.timingButton(44)
-          this.homeBackgroundButton(44)
-          Button(this.groupSelecting ? '取消' : '多选', { type: ButtonType.Capsule, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL }).width(52).padding({left:8,right:8}).height(44).fontSize(13).backgroundColor(this.appControl()).fontColor(this.appText()).attributeModifier(opaqueChrome(this.appDark)).enabled(!this.scheduledName).onClick(() => { this.scheduleOpen=false;this.backgroundOpen=false;this.groupSelecting = !this.groupSelecting; this.groupSelection = []; })
-          Button({ type: ButtonType.Circle, buttonStyle:ButtonStyleMode.NORMAL, role:ButtonRole.NORMAL }) {SymbolGlyph($r('sys.symbol.plus')).fontSize(22).fontColor([AppDesign.onSelected(this.appDark)]).hitTestBehavior(HitTestMode.None)}.width(44).height(AppDesign.controlHeight).backgroundColor(AppDesign.selected(this.appDark)).accessibilityText('添加卡片').enabled(!this.scheduledName&&!this.scheduleTransition).onClick(() => this.addCard())
-        }.width('100%').height(44).zIndex(10)
         }
   }
   @Builder
   homeLayers(floating:boolean=false) {
-      Stack({alignContent:Alignment.TopStart}) {
-        Column() {
-          Blank().height(54)
-        List({space:8,scroller:this.layersScroller}) {
-        if (this.cards.length >= CANVAS_CARD_TARGET) {
-          ListItem() {Row({space:8}) {
-            Text(this.cards.length + ' / ' + CANVAS_CARD_LIMIT).fontSize(12).fontColor(this.appMuted())
-              .accessibilityText('当前画布 '+this.cards.length+' 张卡片，最多 '+CANVAS_CARD_LIMIT+' 张')
-            Text(canvasCapacityHint(this.cards.length)).fontSize(12).fontColor(this.appMuted()).layoutWeight(1).maxLines(2)
-          }.width('100%').padding({bottom:12})}
-        }
+      Tabs({controller:this.panelTabsController}) {
+        TabContent() {
+          Stack({alignContent:Alignment.TopStart}) {
+            Column() {
+              if(floating){Blank().height(54)}
+              else if(this.cards.length>1){
+                Row(){
+                  Text('图层 · '+this.cards.length).fontSize(13).fontColor(this.appMuted()).layoutWeight(1)
+                  Button(this.groupSelecting?'取消':'多选',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
+                    .height(34).fontSize(12).backgroundColor(this.appControl()).fontColor(this.appText()).enabled(!this.scheduledName)
+                    .onClick(()=>{this.groupSelecting=!this.groupSelecting;this.groupSelection=[];})
+                }.width('100%').padding({bottom:8})
+              }
+            List({space:8,scroller:this.layersScroller}) {
+            if (this.cards.length >= CANVAS_CARD_TARGET) {
+              ListItem() {Row({space:8}) {
+                Text(this.cards.length + ' / ' + CANVAS_CARD_LIMIT).fontSize(12).fontColor(this.appMuted())
+                  .accessibilityText('当前画布 '+this.cards.length+' 张卡片，最多 '+CANVAS_CARD_LIMIT+' 张')
+                Text(canvasCapacityHint(this.cards.length)).fontSize(12).fontColor(this.appMuted()).layoutWeight(1).maxLines(2)
+              }.width('100%').padding({bottom:12})}
+            }
 
-          ForEach(this.orderedCards(), (card:FridgeCard) => {
-            ListItem(){this.homeLayerRow(card.id)}
-          }, (card:FridgeCard)=>card.id)
-        }.width('100%').layoutWeight(1).contentEndOffset(8).cachedCount(1).scrollBar(BarState.Off).clip(true).onAreaChange((_:Area,area:Area)=>{this.layerListY=Number(area.globalPosition.y);this.layerListHeight=Number(area.height);})
-        if (this.homeActionHeight() > 0) {
-        Column({ space: 12 }) {
-        if (this.groupSelecting) {
-          Row({space:8}) {
-            Button('组合 ' + this.groupSelection.length + ' 张卡片', { type: ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL })
-              .height(44).layoutWeight(1).fontSize(14).padding({left:18,right:18}).backgroundColor(this.groupSelection.length>1?AppDesign.selected(this.appDark):this.appControl()).fontColor(this.groupSelection.length>1?AppDesign.onSelected(this.appDark):this.appMuted()).opacity(1)
-              .accessibilityText('组合选中的 '+this.groupSelection.length+' 张卡片').accessibilityDescription(this.groupSelection.length<2?'至少选择两张卡片才能组合':'组合所选卡片').onClick(() => this.confirmGroup())
-            Button('景深组合',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(44).padding({left:16,right:16}).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl()).enabled(!this.busy&&this.groupSelection.length>1&&this.depthGroupMenu().length>0).bindMenu(this.depthGroupMenu())
-          }.width('100%')
+              ForEach(this.orderedCards(), (card:FridgeCard) => {
+                ListItem(){this.homeLayerRow(card.id)}
+              }, (card:FridgeCard)=>card.id)
+            }.width('100%').layoutWeight(1).contentEndOffset(8).cachedCount(1).scrollBar(BarState.Off).clip(true).onAreaChange((_:Area,area:Area)=>{this.layerListY=Number(area.globalPosition.y);this.layerListHeight=Number(area.height);})
+            if (this.homeActionHeight() > 0) {
+            Column({ space: 12 }) {
+            if (this.groupSelecting) {
+              Row({space:8}) {
+                Button('组合 ' + this.groupSelection.length + ' 张卡片', { type: ButtonType.Capsule, buttonStyle:ButtonStyleMode.EMPHASIZED, role:ButtonRole.NORMAL })
+                  .height(44).layoutWeight(1).fontSize(14).padding({left:18,right:18}).backgroundColor(this.groupSelection.length>1?AppDesign.selected(this.appDark):this.appControl()).fontColor(this.groupSelection.length>1?AppDesign.onSelected(this.appDark):this.appMuted()).opacity(1)
+                  .accessibilityText('组合选中的 '+this.groupSelection.length+' 张卡片').accessibilityDescription(this.groupSelection.length<2?'至少选择两张卡片才能组合':'组合所选卡片').onClick(() => this.confirmGroup())
+                Button('景深组合',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).height(44).padding({left:16,right:16}).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl()).enabled(!this.busy&&this.groupSelection.length>1&&this.depthGroupMenu().length>0).bindMenu(this.depthGroupMenu())
+              }.width('100%')
+            }
+            if (!this.groupSelecting && this.selectedId.length > 0) {
+              Row({space:8}) {
+                Button('编辑',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.EMPHASIZED}).layoutWeight(1).height(44).fontSize(14).fontWeight(FontWeight.Medium)
+                  .fontColor(AppDesign.onSelected(this.appDark)).backgroundColor(AppDesign.selected(this.appDark)).onClick(()=>this.openEditor(this.selectedId))
+                Button('更多',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).layoutWeight(1).height(44).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl())
+                  .accessibilityText('图层更多操作').bindMenu(this.layerActions())
+                  .bindSheet($$this.copyTargetOpen,this.copyTargets,{height:this.taskSheetHeight(),preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:this.tabletSheetWidth(600),showClose:false,dragBar:true,backgroundColor:sheetBackground(this.appDark)})
+              }.width('100%')
+            }
+            }.width('100%').padding({top:8,bottom:4})
+            }
+            }.width('100%').height('100%').padding({bottom:floating?26:34})
+            this.homeToolIslands(floating)
+          }.width('100%').height('100%')
         }
-        if (!this.groupSelecting && this.selectedId.length > 0) {
-          Row({space:8}) {
-            Button('编辑',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.EMPHASIZED}).layoutWeight(1).height(44).fontSize(14).fontWeight(FontWeight.Medium)
-              .fontColor(AppDesign.onSelected(this.appDark)).backgroundColor(AppDesign.selected(this.appDark)).onClick(()=>this.openEditor(this.selectedId))
-            Button('更多',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL}).layoutWeight(1).height(44).fontSize(14).fontColor(this.appText()).backgroundColor(this.appControl())
-              .accessibilityText('图层更多操作').bindMenu(this.layerActions())
-              .bindSheet($$this.copyTargetOpen,this.copyTargets,{height:this.taskSheetHeight(),preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(520,this.screenWidth),showClose:false,dragBar:true,backgroundColor:sheetBackground(this.appDark)})
-          }.width('100%')
+        TabContent() {
+          Column(){this.scheduleEditor()}.width('100%').height('100%').padding({bottom:34})
         }
-        }.width('100%').padding({top:8,bottom:4})
+        if(this.backgroundTabAvailable()){
+          TabContent() {
+            Column(){
+              if(this.backgroundOpen||this.backgroundContentStage>0){this.backgroundEditor()}
+            }.width('100%').height('100%').padding({bottom:34})
+          }
         }
-        }.width('100%').height('100%')
-          // Retain the layer list while inspecting background/timing. Recreating
-          // its native controls and thumbnails on return causes a visible stall.
-          .visibility(!floating&&(this.scheduleOpen||this.backgroundOpen)?Visibility.Hidden:Visibility.Visible)
-          .hitTestBehavior(!floating&&(this.scheduleOpen||this.backgroundOpen)?HitTestMode.None:HitTestMode.Default)
-          .accessibilityLevel(!floating&&(this.scheduleOpen||this.backgroundOpen)?'no-hide-descendants':'auto')
-        if(!floating&&this.scheduleOpen) {
-          Column(){this.scheduleEditor()}.width('100%').height('100%').padding({top:56}).transition(this.homePanelTransition(true))
-        } else if(!floating&&this.backgroundOpen) {
-          Column(){this.backgroundEditor()}.width('100%').height('100%').padding({top:56}).transition(this.homePanelTransition(true))
-        }
-        this.homeToolIslands(floating)
-      }.width(floating?this.screenWidth-32:this.panelWidth).height(floating?this.homeToolsHeight():this.cards.length===0&&!this.scheduleOpen&&!this.backgroundOpen?AppDesign.controlHeight+24:this.panelHeight).padding(14)
+      }.barHeight(0).scrollable(false).animationDuration(280)
+        .width(floating?this.screenWidth-32:this.panelWidth).height(floating?this.homeToolsHeight():Math.max(this.panelHeight,this.screenHeight-this.safeBottom-26-this.panelTop)).padding(14)
         .backgroundColor(floating?(this.appDark?'#D624221E':'#DCF6F2E9'):this.appSurface())
         .backgroundBlurStyle(floating?BlurStyle.COMPONENT_THICK:BlurStyle.NONE)
         .border({width:floating?0.5:0,color:this.appDark?'#28FFFFFF':'#16000000'})
@@ -3860,7 +3970,7 @@ struct Index {
           },
           style: navigationChrome(this.appDark, true)
         })
-        .bindSheet(this.capabilityPickerOpen||this.readingComparisonOpen,this.editorTaskSheet,{height:this.taskSheetHeight(true),detents:[this.taskSheetHeight(true)],preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:Math.min(560,this.screenWidth-24),showClose:true,dragBar:true,backgroundColor:sheetBackground(this.appDark),blurStyle:BlurStyle.NONE,onDisappear:()=>{this.capabilityPickerOpen=false;this.readingComparisonOpen=false;}})
+        .bindSheet(this.capabilityPickerOpen||this.readingComparisonOpen,this.editorTaskSheet,{height:this.taskSheetHeight(true),detents:[this.taskSheetHeight(true)],preferType:this.screenWidth>=600?SheetType.CENTER:SheetType.BOTTOM,width:this.tabletSheetWidth(680),showClose:true,dragBar:true,backgroundColor:sheetBackground(this.appDark),blurStyle:BlurStyle.NONE,onDisappear:()=>{this.capabilityPickerOpen=false;this.readingComparisonOpen=false;}})
         .id('editorNativeChrome').bindToScrollable([this.scroller]).hideBackButton(false).hideToolBar(true).mode(NavigationMode.Stack).width('100%').height('100%').backgroundColor(Color.Transparent)
     }.width('100%').height('100%').padding({ top: this.safeTop + EDITOR_SAFE_GAP }).opacity(this.editorOpacity)
       .hitTestBehavior(!this.editing || this.heroActive ? HitTestMode.None : HitTestMode.Default)

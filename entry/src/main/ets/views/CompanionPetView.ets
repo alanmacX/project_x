@@ -17,6 +17,9 @@ export struct CompanionPetView {
   @State private lift: number = 0;
   @State private hatLift: number = 0;
   @State private shadowSpread: number = 1;
+  @State private tapTilt:number=0;
+  @State private tapSlide:number=0;
+  private tapCount:number=0;
   private blinkTimer: number = -1;
   private hopTimers: number[] = [];
 
@@ -36,6 +39,7 @@ export struct CompanionPetView {
     this.lift = 0;
     this.hatLift = 0;
     this.shadowSpread = 1;
+    this.tapSlide=0;this.tapTilt=0;
   }
 
   private activeAction(): PetAction {
@@ -67,17 +71,21 @@ export struct CompanionPetView {
     if (!this.interactive) return;
     if (!this.staticThumbnail && !this.reacting) {
       this.reacting = true;
+      const gesture=this.tapCount++%4;
+      const lift=gesture===0?-3.5:gesture===1?-6:gesture===2?-1.5:-4.5;
       this.blink = false;
       this.getUIContext().animateTo({ duration: 105, curve: Curve.EaseOut }, (): void => {
-        this.lift = -3.5;
+        this.lift = lift;
+        this.tapSlide=gesture===2?-3:gesture===3?2.5:0;
+        this.tapTilt=gesture===1?7:gesture===2?-10:gesture===3?11:0;
         this.shadowSpread = 1.07;
       });
       this.hopTimers.push(setTimeout((): void => {
-        this.getUIContext().animateTo({ duration: 105, curve: Curve.EaseOut }, (): void => { this.hatLift = -3.5; });
+        this.getUIContext().animateTo({ duration: 105, curve: Curve.EaseOut }, (): void => { this.hatLift = lift; });
       }, 40));
       this.hopTimers.push(setTimeout((): void => {
         this.getUIContext().animateTo({ duration: 170, curve: Curve.EaseInOut }, (): void => {
-          this.lift = 0;
+          this.lift = 0;this.tapTilt=0;this.tapSlide=0;
           this.shadowSpread = 1;
         });
       }, 105));
@@ -172,6 +180,7 @@ export struct CompanionPetView {
         .translate({ y: this.sizeVp * 0.39 })
         .hitTestBehavior(HitTestMode.None)
 
+      Stack({alignContent:Alignment.Center}) {
       Image($rawfile(this.bodyAsset()))
         .width(this.sizeVp * 0.79).height(this.sizeVp * 0.79)
         .objectFit(ImageFit.Contain).interpolation(ImageInterpolation.High)
@@ -189,6 +198,8 @@ export struct CompanionPetView {
       .hitTestBehavior(HitTestMode.None)
 
       this.accessory()
+      }.width(this.sizeVp).height(this.sizeVp).translate({x:this.tapSlide}).rotate({angle:this.tapTilt})
+        .hitTestBehavior(HitTestMode.None)
     }
     .width(this.sizeVp).height(this.sizeVp)
     .hitTestBehavior(this.interactive ? HitTestMode.Default : HitTestMode.None)

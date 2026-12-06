@@ -114,7 +114,12 @@ export struct TemplateFace {
         .onDisAppear(()=>{this.ready=false;})
       if(/(paper|ledger|slips|sleeve$|receipt)/.test(this.card.template?.id??'')){Image($rawfile('template-paper.webp')).width('100%').height('100%').objectFit(ImageFit.Cover).opacity(.09).hitTestBehavior(HitTestMode.None)}
       this.images(1)
-      if(this.scene().marks.some((m)=>m.layer===2&&m.kind!=='image')){Canvas(this.ink).width('100%').height('100%').onReady(()=>{this.inkReady=true;this.drawInk();}).onDisAppear(()=>{this.inkReady=false;})}
+      if(this.scene().marks.some((m)=>m.layer===2&&m.kind!=='image')){
+        Canvas(this.ink).width('100%').height('100%')
+          .onReady(()=>{this.inkReady=true;this.drawInk();})
+          .onAreaChange((_old:Area,area:Area)=>{this.resized(area);if(this.inkReady)this.drawInk();})
+          .onDisAppear(()=>{this.inkReady=false;})
+      }
       this.images(2)
       this.images(3)
     }.width('100%').height('100%').clip(true).hitTestBehavior(HitTestMode.None)

@@ -445,11 +445,11 @@ export class PetPoseEngine {
     const sync = this.sync;
     const inFlight = this.springV !== 0 || this.springP !== this.springTarget;
     const activeReaction = this.reactions.length > 0;
-    const rate = inFlight || activeReaction ? 120 : (this.springTarget === 1 ? 60 : 30);
+    const rate = inFlight || activeReaction || this.springTarget === 1 ? 120 : 30;
     if (!sync || rate === this.frameRate) return;
     this.frameRate = rate;
     try {
-      sync.setExpectedFrameRateRange({ expected: rate, min: rate === 120 ? 60 : (rate === 60 ? 30 : 20), max: rate });
+      sync.setExpectedFrameRateRange({ expected: rate, min: rate === 120 ? 60 : 20, max: rate });
     } catch (_) {}
   }
 

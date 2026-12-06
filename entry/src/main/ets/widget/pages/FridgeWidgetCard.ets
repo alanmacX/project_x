@@ -147,11 +147,16 @@ struct FridgeWidgetCard {
     this.petPhase++;
     postCardAction(this, { action: 'message', params: { operation: 'petInteract', kind: 'pet' } });
   }
+  private lastPetTick:number=0;
   private onWidgetClock():void {
     this.syncRenderClock();
-    if (this.petPlacement?.enabled) this.petPhase++;
+    const now=Date.now();
+    if (this.petPlacement?.enabled && (this.lastPetTick===0 || now-this.lastPetTick>=4000)) {
+      this.lastPetTick=now;
+      this.petPhase++;
+    }
     if(!this.alive||!this.sceneReady||!(this.displayCanvasId||this.canvasId))return;
-    const period=this.providerPeriod(),now=Date.now();
+    const period=this.providerPeriod();
     if(period<=0||this.lastProviderRequest>0&&Math.floor(now/period)===Math.floor(this.lastProviderRequest/period))return;
     this.lastProviderRequest=now;
     postCardAction(this,{action:'message',params:{operation:'refreshProvider'}});

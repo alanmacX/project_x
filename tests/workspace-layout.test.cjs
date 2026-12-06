@@ -29,8 +29,15 @@ for(const [w,h] of [[768,1024],[834,1194],[1024,1366],[640,960]]) {
  assert.ok(l.previewH>300,'tablet preview is not capped at phone height');
 }
 assert.equal(workspaceLayout(520,800,28,24,1).wide,false,'narrow tablet split window uses compact layout');
-for(const [w,h] of [[390,844],[844,390],[520,800]]){const l=workspaceLayout(w,h,28,24,1);assert.equal(l.floating,true);assert.equal(l.panelH,52);assert.ok(l.expandedBoardY<=l.boardY);assert.ok(l.expandedBoardY>=28);assert.ok(l.expandedBoardY+l.boardH<=h-24,'lift remains within safe bounds');}
+for(const [w,h] of [[390,844],[520,800]]){const l=workspaceLayout(w,h,28,24,1);assert.equal(l.floating,false,'portrait phones keep the stacked panel expanded by default');assert.ok(l.panelH>=180&&l.panelH<=320);assert.ok(l.panelY>=l.boardY+l.boardH);}
+for(const [w,h] of [[300,260],[320,240]]){const l=workspaceLayout(w,h,38,24,1);assert.equal(l.floating,true,'cramped mini windows still collapse to floating dock');assert.equal(l.panelH,52);}
 for(const [w,h] of [[768,1024],[1024,768]])assert.equal(workspaceLayout(w,h,28,24,1).floating,false);
+for(const [w,h] of [[480,300],[600,300],[720,360],[844,390],[1200,800]])for(const ratio of [.5,1,2]){
+ const l=workspaceLayout(w,h,68,24,ratio);
+ assert.equal(l.floating,false,'landscape canvas controls belong to its sidebar');
+ assert.ok(l.panelX>=l.boardX+l.boardW,'sidebar tabs cannot intersect artwork');
+ assert.ok(l.panelY+l.panelH<=h-24);
+}
 console.log('PASS responsive workspace: 16 phone/tablet/split-window sizes, four canvas ratios, safe areas, portrait artwork priority and settings budget');
 
 // Actual emulator windows in vp (Pura X Max 440, Mate X7 500, triple fold 460 dpi).

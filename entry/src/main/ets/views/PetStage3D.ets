@@ -1,3 +1,4 @@
+import { hiTraceMeter } from '@kit.PerformanceAnalysisKit';
 import { BeachMotionTrack, beachFlagOffset, beachLidHalfAngle, PET_BEACH_CASTLE, PET_BEACH_CHEST, PET_BEACH_FLAG, PET_BEACH_OPEN, PET_BEACH_DEFAULT, PET_OUTDOOR_FAR, petWorldLightFixtures, PET_WORLD_ALL, PET_WORLD_LIGHTS, PET_WORLD_POWER, PET_WORLD_PROP, PET_WORLD_DETAIL, petWorldHas, PetWorld, PET_WORLD_NODES, petWorldNode } from '../model/PetWorld';
 import { ALBUM_ART_FACTOR, PetSoftware3D, PetSoftwareState, petImpulse, petNormalScale, petStageTarget } from '../model/PetSoftware3D';
 import { CAMERA_PITCH, CAMERA_YAW, PET_CAMERA_DURATION, PetCameraFocus, PetCameraShot, mixPetShot,
@@ -120,6 +121,7 @@ export struct PetStage3D {
   private fallbackLoading: boolean = false;
   private fallbackTimer: number = -1;
   private fallbackDrawing: boolean = false;
+  private fallbackMotionUntil:number=0;
   private fallbackDirty: boolean = false;
   private fallbackKey: string = '';
   private fallbackPhotoUri: string = '';
@@ -145,6 +147,18 @@ export struct PetStage3D {
   private appliedAppearance: string = '';
   private appliedSurface: string = '';
   private appliedFraming: number = -1;
+  private cameraApplied: boolean = false;
+  private appliedCamX: number = 0;
+  private appliedCamY: number = 0;
+  private appliedCamZ: number = 0;
+  private appliedCamPitch: number = 0;
+  private appliedCamYaw: number = 0;
+  private lightingActive: boolean = false;
+  private lightingStartMs: number = 0;
+  private lightingFrom: number = 0;
+  private lightingTarget: number = 0;
+  private boundFrameEmissive: SceneImage | null = null;
+  private boundAlbumEmissive: SceneImage | null = null;
   private activeShot: PetCameraShot | null = null;
   private focusFrom: PetCameraShot = petRoomShot('');
   private focusTo: PetCameraShot = petRoomShot('');
@@ -196,6 +210,7 @@ export struct PetStage3D {
     this.appeared = true;
     this.retargetBeachMotion(false);
     this.engine.setOpen(this.expanded);
+    this.fallbackMotionUntil=this.expanded?Date.now()+900:0;
     this.onFocusChanged();
     this.onStageControl();
   }
@@ -247,7 +262,9 @@ export struct PetStage3D {
 
   private onOpenChanged(): void {
     this.interactionSession++;
+    this.raycastPending = false;
     this.engine.setOpen(this.expanded);
+    this.fallbackMotionUntil=this.expanded?Date.now()+900:0;
     this.onFocusChanged();
     if (this.failed) this.requestFallback();
     this.onStageControl();
@@ -278,6 +295,7 @@ export struct PetStage3D {
   private pauseStage(): void {
     this.engine.pause();
     this.retargetBeachMotion(false);
+    this.lightingActive = false;
     if (this.lightingTimer >= 0) clearInterval(this.lightingTimer);
     this.lightingTimer = -1;
     if (this.fallbackTimer >= 0) clearTimeout(this.fallbackTimer);
@@ -316,6 +334,15 @@ export struct PetStage3D {
     this.appliedAppearance = '';
     this.appliedSurface = '';
     this.appliedFraming = -1;
+    this.cameraApplied = false;
+    this.appliedCamX = 0;
+    this.appliedCamY = 0;
+    this.appliedCamZ = 0;
+    this.appliedCamPitch = 0;
+    this.appliedCamYaw = 0;
+    this.lightingActive = false;
+    this.boundFrameEmissive = null;
+    this.boundAlbumEmissive = null;
     this.activeShot = null;
     this.frameMaterial = null;
     this.frameTexture = null;
@@ -335,6 +362,7 @@ export struct PetStage3D {
     this.lastRigScale = -1;
     this.nativePoses.clear();
     this.lastWiggles.clear();
+    this.raycastPending = false;
     this.albumInFlight = false;
     this.nightLevel = -1;
     this.roomLightBlend = -1;
@@ -580,8 +608,11 @@ export struct PetStage3D {
       }
       if (this.fallbackRenderer !== renderer || !this.isStageActive() || this.expanded !== room || this.fallbackDirty) return;
       const previous = this.fallbackFrame;
-      this.fallbackFrame = room ? renderer.render(state, this.engine.sampleFallback(this.showVinyl), this.viewportW, this.viewportH) :
-        renderer.portrait(state, 256).pixelMap;
+      hiTraceMeter.startTrace('Fridge.PetStage.SoftwareFrame',0);
+      try{
+        this.fallbackFrame = room ? renderer.render(state, this.engine.sampleFallback(this.showVinyl), this.viewportW, this.viewportH) :
+          renderer.portrait(state, 256).pixelMap;
+      }finally{hiTraceMeter.finishTrace('Fridge.PetStage.SoftwareFrame',0);}
       if (previous) setTimeout((): void => { previous.release().catch(() => {}); }, 260);
       this.onSpringProgress(room ? 1 : 0);
       this.fallbackRoom = room;
@@ -594,7 +625,7 @@ export struct PetStage3D {
     } finally {
       if (this.fallbackRenderer === renderer) {
         this.fallbackDrawing = false;
-        if (this.fallbackDirty || (this.expanded && !this.fallbackUnavailable)) {
+        if (this.fallbackDirty || (this.expanded && !this.fallbackUnavailable && Date.now()<this.fallbackMotionUntil)) {
           this.fallbackDirty = false;
           this.requestFallback();
         }
@@ -682,7 +713,7 @@ export struct PetStage3D {
 
   private syncBeachPlay():void {
     this.retargetBeachMotion(this.expanded&&this.world==='beach'&&this.canAnimate());
-    if(this.failed){this.requestFallback();return;}
+    if(this.failed){this.fallbackMotionUntil=Date.now()+1000;this.requestFallback();return;}
     if(this.isStageActive()&&this.world==='beach')this.applyBeachPlay(petWorldNode('beach',this.nightLevel>=.5));
   }
 
@@ -826,20 +857,16 @@ export struct PetStage3D {
     if (this.lightingTimer >= 0) clearInterval(this.lightingTimer);
     this.lightingTimer = -1;
     const target = this.darkMode ? 1 : 0;
-    if (this.stageFrozen || this.nightLevel < 0 || this.nightLevel === target) {
+    if (this.stageFrozen || this.nightLevel < 0 || this.nightLevel === target || !this.canAnimate()) {
+      this.lightingActive = false;
       this.applyLighting(target);
       return;
     }
-    const start = this.nightLevel;
-    const since = Date.now();
-    this.lightingTimer = setInterval((): void => {
-      const t = Math.min(1, (Date.now() - since) / 260);
-      this.applyLighting(start + (target - start) * t * t * (3 - 2 * t));
-      if (t === 1) {
-        clearInterval(this.lightingTimer);
-        this.lightingTimer = -1;
-      }
-    }, 16);
+    // Drive day/night lighting interpolation synchronously inside the DisplaySync frame tick.
+    this.lightingFrom = this.nightLevel;
+    this.lightingTarget = target;
+    this.lightingStartMs = Date.now();
+    this.lightingActive = true;
   }
 
   private applyLighting(night: number): void {
@@ -918,12 +945,20 @@ export struct PetStage3D {
       { x: 0, y: 0, z: 0, w: 1 };
     if (this.frameMaterial) {
       const photoGlow = this.showRoomDetails ? (.16 * day + .68 * evening) : 0;
-      this.frameMaterial.emissive.image = this.frameMaterial.baseColor.image;
+      const frameImg = this.frameMaterial.baseColor.image;
+      if (frameImg !== this.boundFrameEmissive) {
+        this.frameMaterial.emissive.image = frameImg;
+        this.boundFrameEmissive = frameImg;
+      }
       this.frameMaterial.emissive.factor = { x: photoGlow, y: photoGlow * .97, z: photoGlow * .91, w: 1 };
     }
     if (this.albumMaterial) {
       const albumGlow = this.showVinyl ? (.16 * day + .96 * evening) : 0;
-      this.albumMaterial.emissive.image = this.albumMaterial.baseColor.image;
+      const albumImg = this.albumMaterial.baseColor.image;
+      if (albumImg !== this.boundAlbumEmissive) {
+        this.albumMaterial.emissive.image = albumImg;
+        this.boundAlbumEmissive = albumImg;
+      }
       this.albumMaterial.emissive.factor = { x: albumGlow, y: albumGlow, z: albumGlow, w: 1 };
     }
     if (this.musicNoteMaterials.length > 0) {
@@ -984,7 +1019,10 @@ export struct PetStage3D {
   }
 
   private onActionTrigger(): void {
-    if (this.actionTriggerSeq > 0) this.engine.triggerReaction(this.actionTriggerKind);
+    if(this.actionTriggerSeq<=0)return;
+    this.engine.triggerReaction(this.actionTriggerKind);
+    if(this.failed){this.fallbackMotionUntil=Date.now()+2800;this.requestFallback();}
+
   }
 
   private onFocusChanged(): void {
@@ -1006,14 +1044,22 @@ export struct PetStage3D {
     const far = this.expanded && this.world !== 'room' ? PET_OUTDOOR_FAR : 30;
     if (camera.farPlane!==far) camera.farPlane=far;
     const shot = mixPetShot(petHomeShot(), this.sampleFocus(), blend);
-    if (shot !== this.activeShot) {
-      this.activeShot = shot;
-      const eye = shot.eye();
+    this.activeShot = shot;
+    const eye = shot.eye();
+    if (!this.cameraApplied || Math.abs(eye[0] - this.appliedCamX) > 1e-5 || Math.abs(eye[1] - this.appliedCamY) > 1e-5 ||
+      Math.abs(eye[2] - this.appliedCamZ) > 1e-5 || Math.abs(shot.pitch - this.appliedCamPitch) > 1e-5 ||
+      Math.abs(shot.yaw - this.appliedCamYaw) > 1e-5) {
+      this.cameraApplied = true;
+      this.appliedCamX = eye[0];
+      this.appliedCamY = eye[1];
+      this.appliedCamZ = eye[2];
+      this.appliedCamPitch = shot.pitch;
+      this.appliedCamYaw = shot.yaw;
       camera.position = { x: eye[0], y: eye[1], z: eye[2] };
       camera.rotation = this.asQuaternion(poseRotation(shot.pitch, shot.yaw, 0));
     }
     const fov = 2 * Math.atan(Math.tan(shot.halfFov) / Math.min(1, aspect));
-    if (fov !== this.appliedFraming) {
+    if (Math.abs(fov - this.appliedFraming) > 1e-5) {
       this.appliedFraming = fov;
       camera.fov = fov;
     }
@@ -1072,6 +1118,12 @@ export struct PetStage3D {
   }
 
   private applyNativePose(flight: PetFlight = this.engine.sampleFlight()): void {
+    if (this.lightingActive) {
+      const t = Math.min(1, (Date.now() - this.lightingStartMs) / 260);
+      const nextNight = this.lightingFrom + (this.lightingTarget - this.lightingFrom) * t * t * (3 - 2 * t);
+      if (t >= 1) this.lightingActive = false;
+      this.applyLighting(nextNight);
+    }
     if(this.world==='beach')this.updateBeachMotion(petWorldNode('beach',this.nightLevel>=.5));
     this.updateFraming(flight.rigBlend);
     const lightBlend = Math.round(easePose((flight.progress-.15)/.76)*16)/16;
@@ -1210,8 +1262,8 @@ export struct PetStage3D {
   private targetVisible(target: PetStageTarget): boolean {
     if(this.world!=='room') {
       if (target==='world-light') return petWorldHas(this.worldDecor,PET_WORLD_LIGHTS);
-      if (target==='world-prop') return petWorldHas(this.worldDecor,PET_WORLD_PROP);
-      if (target==='world-detail') return petWorldHas(this.worldDecor,PET_WORLD_DETAIL);
+      if (target==='world-prop') return false; // scenery meshes may cover the whole ground
+      if (target==='world-detail') return false;
       if (target==='beach-castle') return this.world==='beach'&&petWorldHas(this.beachPlay,PET_BEACH_CASTLE);
       if (target==='beach-chest') return this.world==='beach'&&petWorldHas(this.beachPlay,PET_BEACH_CHEST);
       return target==='pet'||target==='room';
@@ -1280,13 +1332,14 @@ export struct PetStage3D {
     const x = Math.max(0, Math.min(1, event.x / this.viewportW));
     const y = Math.max(0, Math.min(1, event.y / this.viewportH));
     if (this.failed && this.fallbackRenderer && this.fallbackRoom) {
-      this.onStageTap(this.fallbackRenderer.hitTest(x, y, this.viewportW, this.viewportH));
+      const target=this.fallbackRenderer.hitTest(x,y,this.viewportW,this.viewportH);
+      if(target!=='room'&&this.targetVisible(target))this.dispatchStageTap(target);
       return;
     }
-    if (!this.renderScene || this.lastProgress < 0.85) return;
+    if (!this.renderScene || this.lastProgress < 0.85 || this.focus) return;
     // The renderer raycasts AABBs. A nearby plant group can overlap a small
     // fixture, so prefer the lamp's tight projected bounds before larger props.
-    if (this.fixtureHit(x,y)) {
+    if (this.nightLevel>=.5&&this.fixtureHit(x,y)) {
       this.onStageTap('world-light');
       return;
     }
@@ -1299,7 +1352,8 @@ export struct PetStage3D {
     const interaction = this.interactionSession;
     let target: PetStageTarget = 'room';
     const camera = this.camera;
-    if (camera) {
+    if (camera&&!this.raycastPending) {
+      this.raycastPending=true;
       try {
         const hits = await camera.raycast({ x: x, y: y }, {});
         if (!this.expanded || !this.canAnimate() || generation !== this.generation || interaction !== this.interactionSession || camera !== this.camera) return;
@@ -1321,22 +1375,19 @@ export struct PetStage3D {
         }
       } catch (_) {
         // Keep the stage interactive on runtimes without raycast support.
-      }
+      }finally{this.raycastPending=false;}
       if (!this.expanded || !this.canAnimate() || generation !== this.generation || interaction !== this.interactionSession || camera !== this.camera) return;
       if (target === 'room') target = this.fallbackHit(x, y);
     }
-    if (target === 'pet') this.react();
-    else this.engine.tap(target);
-    this.onStageTap(target);
+    if(target!=='room')this.dispatchStageTap(target);
   }
 
-  private lastReaction: PetReaction = 'groove';
+  private raycastPending:boolean=false;
 
-  private react(): void {
-    const reactions: PetReaction[] = ['spin', 'shy', 'groove'];
-    const choices = reactions.filter((kind: PetReaction): boolean => kind !== this.lastReaction);
-    this.lastReaction = choices[Math.floor(Math.random() * choices.length)];
-    this.engine.react(this.lastReaction);
+  private dispatchStageTap(target:PetStageTarget):void {
+    this.engine.tap(target);
+    if(this.failed){this.fallbackMotionUntil=Date.now()+2800;this.requestFallback();}
+    this.onStageTap(target);
   }
 
   private prepareAlbum(): void {
@@ -1380,7 +1431,9 @@ export struct PetStage3D {
   }
 
   private stageRenderScale():Dimension {
-    if(!this.expanded||this.world==='room')return '76%';
+    // Keep renderWidth/renderHeight steady across open/close so entering or leaving
+    // PetSpace never destroys and recreates the Vulkan swapchain mid-transition.
+    if(this.world==='room')return '76%';
     // Render at screen density on phones, with a bounded target on large tablets.
     const ratio = Math.sqrt(3_400_000 / Math.max(1, this.viewportPixels));
     if (ratio >= 1) return '100%';

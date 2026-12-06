@@ -1,4 +1,4 @@
-import { FridgeCard, BOARD_W } from './CardSchema';
+import { FridgeCard, BOARD_W, BOARD_H } from './CardSchema';
 import { TemplateFreePlacement } from './CardTemplate';
 import { compositionDefinition } from './CompositionCatalog';
 
@@ -9,6 +9,29 @@ export function releaseTemplateFill(card:FridgeCard,aspect:number):void {
   if(p){card.x=p.x;card.y=p.y;card.w=p.w;card.h=p.h;card.rot=p.rot;}
   else{card.w=Math.min(260,BOARD_W/Math.max(.3,aspect)-24);card.h=compositionDefinition(t.id)&&aspect>=1.5?card.w/2:card.w;card.x=(BOARD_W-card.w)/2;card.y=12;card.rot=0;}
 }
+/** The first template may fill the canvas. Subsequent ones start as collage layers. */
+export function placeAddedTemplate(card:FridgeCard,existing:FridgeCard[],aspect:number):void {
+  if(!existing.length||!card.template)return;
+  releaseTemplateFill(card,aspect);
+  const height=BOARD_W/Math.max(.3,aspect);
+  const ratio=aspect>=1.5?2:1;
+  card.w=Math.min(BOARD_W*.55,(height-24)*ratio);
+  card.h=card.w/ratio;
+  const peers=existing.filter(c=>!c.hidden&&!c.template?.fill);
+  let best=Infinity;
+  // Prefer the lower right over the full-canvas artwork; avoid existing free layers.
+  for(const v of [1,0,.5])for(const u of [1,0,.5]){
+    const x=12+(BOARD_W-24-card.w)*u,y=12+(height-24-card.h)*v;
+    let area=0;
+    for(const other of peers){
+      const top=other.y*height/BOARD_H;
+      area+=Math.max(0,Math.min(x+card.w,other.x+other.w)-Math.max(x,other.x))*
+        Math.max(0,Math.min(y+card.h,top+other.h)-Math.max(y,top));
+    }
+    if(area<best){best=area;card.x=x;card.y=y*BOARD_H/height;}
+  }
+}
+
 /** Explicit replacement selects the owner; legacy duplicates retain the topmost owner. */
 export function enforceSingleTemplateFill(cards:FridgeCard[],aspect:number,preferredId:string=''):string[] {
   const full=cards.filter(card=>card.template?.fill);if(full.length<2)return [];

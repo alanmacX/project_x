@@ -36,7 +36,7 @@ console.log('PASS space materials: legacy/space persistence, portable inscriptio
   async unlink(name){files.delete(name);},
   accessSync:name=>files.has(name),readText:async name=>files.get(name),
  };
- const assetsEnv={exports:{},require:name=>name==='@kit.CoreFileKit'?{fileIo}:name==='./AlbumRotation'?{albumLibrary:cap=>cap.albumItems}:name==='./CardSchema'?{ElementBox:class{}}:{}};
+ const assetsEnv={exports:{},require:name=>name==='@kit.CoreFileKit'?{fileIo}:name==='./AlbumRotation'?{albumLibrary:cap=>cap.albumItems}:name==='./CardSchema'?{ElementBox:class{}}:name==='./PetTemplatePerformance'?model('PetTemplatePerformance'):{}};
  const source=fs.readFileSync(path.join(base,'model/MaterialAssets.ets'),'utf8').replace(/^@Concurrent\s*$/gm,'');
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,assetsEnv);
  const assets=assetsEnv.exports,lib=new assets.MaterialAssets();
@@ -50,5 +50,18 @@ console.log('PASS space materials: legacy/space persistence, portable inscriptio
  failWrite=true;await assert.rejects(assets.writeMaterialFileAsync(target,'[]'),/disk full/);
  assert.equal(files.get(target),'[{"id":"b"}]','a failed replacement leaves the last complete index intact');
  assert.equal(files.size,1);assert.equal(descriptors.size,0);
+ failWrite=false;
+ files.set(target,JSON.stringify([
+   {id:'portrait',original:'file:///pet_portrait_v9_lookback_mochi-cat_clay.png'},
+   {id:'room',original:'file:///pet_clock_bg_v8_room_d_s.png'},
+   {id:'user',original:'file:///my-pet.png'},{id:'user2',original:'file:///second.png'}
+ ]));
+ const reopened=new assets.MaterialAssets();await reopened.init({filesDir:'/local'});
+ assert.deepEqual(Array.from(reopened.items,item=>item.id),['user','user2'],'older generated files are hidden, user photos remain');
+ await reopened.removeMany(['user','user2']);
+ const again=new assets.MaterialAssets();await again.init({filesDir:'/local'});
+ assert.equal(again.items.length,0,'batch removal survives reopening without deleting photo files');
+ assert.equal(again.remember({src:'file:///my-pet.png',text:''},false),false,'an open canvas cannot re-add a removed photo');
+ assert.equal(again.remember({src:'file:///imported.png',text:'pet-room-foreground'},false),false);
  console.log('PASS material index: read-only room lookup, no-op album recognition, independent staging and failed-write preservation.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

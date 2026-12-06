@@ -28,11 +28,15 @@ export async function cachedGalleryPreview(dir:string,id:string):Promise<Gallery
     memory.set(memoryKey(dir,id),item);return item;
   }catch(_){return null;}
 }
+let previewSaveSeq:number=0;
 export async function saveGalleryPreview(dir:string,id:string,item:GalleryThumbnail):Promise<void>{
-  const previous=memory.get(memoryKey(dir,id));const path=indexPath(dir,id),temp=path+'.tmp';
-  const file=await fileIo.open(temp,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE|fileIo.OpenMode.TRUNC);
-  try{await fileIo.write(file.fd,JSON.stringify(item));}finally{await fileIo.close(file.fd);}
-  await fileIo.rename(temp,path);memory.set(memoryKey(dir,id),item);
+  const previous=memory.get(memoryKey(dir,id));const path=indexPath(dir,id),temp=path+'.'+Date.now()+'_'+(++previewSaveSeq)+'.tmp';
+  try{
+    const file=await fileIo.open(temp,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE|fileIo.OpenMode.TRUNC);
+    try{await fileIo.write(file.fd,JSON.stringify(item));}finally{await fileIo.close(file.fd);}
+    await fileIo.rename(temp,path);
+  }finally{fileIo.unlink(temp).catch(()=>{});}
+  memory.set(memoryKey(dir,id),item);
   if(previous&&previous.path!==item.path)fileIo.unlink(previous.path.slice(7)).catch(()=>{});
 }
 export async function removeGalleryPreview(dir:string,id:string):Promise<void>{

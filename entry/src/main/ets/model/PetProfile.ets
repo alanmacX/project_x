@@ -277,13 +277,19 @@ export function petAppearanceKey(profile: PetProfile): string {
   return [profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear].join(':');
 }
 
+/** Only visible inputs affect the room, not the small actor in front of it. */
+export function petClockBackdropKey(profile: PetProfile, darkMode: boolean): string {
+  const dark=profile.roomLighting==='night'||(profile.roomLighting==='system'&&darkMode);
+  const mode=dark?'n':'d';
+  if(profile.world==='beach')return ['beach',mode,String(profile.beachDecor),String(profile.beachPlay)].join('_');
+  if(profile.world==='glasshouse')return ['glasshouse',mode,String(profile.glasshouseDecor)].join('_');
+  const lamp=profile.lampConfigured?profile.lampOn:dark;
+  return ['room',mode,profile.lampVisible?(lamp?'l1':'l0'):'lx',
+    profile.plantVisible?'p1':'p0',profile.vinylVisible?'v1':'v0',profile.roomDetailsVisible?'r1':'r0'].join('_');
+}
+
 export function petClockRoomKey(profile: PetProfile, darkMode: boolean): string {
-  const dark = profile.roomLighting === 'night' || (profile.roomLighting === 'system' && darkMode);
-  const lamp = profile.lampConfigured ? profile.lampOn : dark;
-  return [petAppearanceKey(profile).replace(/:/g, '_'), profile.world, dark ? 'n' : 'd',
-    profile.lampVisible ? (lamp ? 'l1' : 'l0') : 'lx', profile.plantVisible ? 'p1' : 'p0',
-    profile.vinylVisible ? 'v1' : 'v0', profile.roomDetailsVisible ? 'r1' : 'r0',
-    String(profile.beachDecor), String(profile.beachPlay), String(profile.glasshouseDecor)].join('_');
+  return petAppearanceKey(profile).replace(/:/g,'_')+'_'+petClockBackdropKey(profile,darkMode);
 }
 
 export async function loadPetProfile(prefs: LibraryPreferences): Promise<PetProfile> {

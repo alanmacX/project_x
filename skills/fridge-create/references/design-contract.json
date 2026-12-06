@@ -31,10 +31,10 @@
     "htmlTemplateVersion": 1
   },
   "identity": {
-    "models": "e1b3a059a705831e7e6534e8b3f2b75053f56f0e7359ba36161f2a5388a66e00",
+    "models": "51d7a70c0ec2d6b86cde5120429818893531d79e46d20b95b78e256662198576",
     "materials": "28a16371ea4689d49d0401d6e36731c63cbc355d7d7b52697f53ed6b1d068be2",
     "browserAdapter": "ac87901ed6e531ca58f98c9044c1dbb2956e60400483bbc2db06d89de0ebfa4d",
-    "nativeViews": "9356259a0db7e11f661d82866bae85e09d7b6c669a55bebc5cae41fee9d52f91"
+    "nativeViews": "8362ced11e4b4e94e375a7824aed7c3655edc3e0ba37752d23019b7f8d7b101e"
   },
   "coordinates": {
     "boardWidth": 344,
@@ -292,14 +292,6 @@
           "name": "小贴电量",
           "sources": [
             "battery"
-          ]
-        },
-        {
-          "id": "pet-countdown",
-          "kind": "countdown",
-          "name": "小贴倒数",
-          "sources": [
-            "countdown"
           ]
         },
         {

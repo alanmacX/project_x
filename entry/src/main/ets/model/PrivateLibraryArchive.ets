@@ -1,3 +1,4 @@
+import { isGeneratedPetArtwork } from './PetTemplatePerformance';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { validateLibraryValues, validateCanvas } from './LibraryValidation';
@@ -253,7 +254,10 @@ export function buildPrivateLibraryArchive(
   if (matSource) {
     const parsedMat = JSON.parse(matSource) as MaterialDiskItem[];
     if (Array.isArray(parsedMat)) {
-      const exportedMat = parsedMat.filter((m: MaterialDiskItem): boolean => m.id !== 'sample-tabby').map((m: MaterialDiskItem): MaterialDiskItem => {
+      const removedPath=filesDir+'/material-library-removed.json';
+      const removed=fileIo.accessSync(removedPath)?JSON.parse(fileIo.readTextSync(removedPath)) as string[]:[];
+      const exportedMat = parsedMat.filter((m: MaterialDiskItem): boolean =>
+        m.id!=='sample-tabby'&&!isGeneratedPetArtwork(m.original??'')&&!removed.includes(m.original??'')).map((m: MaterialDiskItem): MaterialDiskItem => {
         const copy = JSON.parse(JSON.stringify(m)) as MaterialDiskItem;
         if (copy.original) copy.original = registerAsset(copy.original);
         if (copy.subject) copy.subject = registerAsset(copy.subject);

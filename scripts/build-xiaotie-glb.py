@@ -683,19 +683,29 @@ def make_scene(textures):
 
     glasses = s.node("Wear_Round", rig, **hidden)
     shades = s.node("Wear_Shades", rig, **hidden)
+    acetate = s.material("Mat_ShadesAcetate", "352A2B", rough=.43)
+    smoke = s.material("Mat_ShadesSmoke", "27232F", rough=.28)
+    def wayfarer(dim, radius, sign):
+        p, n, uv, tri = rounded_box(dim, radius)
+        y = p[:,1] / dim[1] + .5
+        p[:,0] *= .72 + .28*y
+        p[:,1] += p[:,0]*sign*.07
+        return p, n, uv, tri
     stars = s.node("Wear_Stars", rig, **hidden)
     for sign in (-1, 1):
         s.mesh(f"Glasses_Rim_{sign}",
                tube(lambda t: (sign*.156+.117*math.cos(math.tau*t),.101*math.sin(math.tau*t),0),
                     lambda t: (-math.sin(math.tau*t),math.cos(math.tau*t),0), .011, rows=28),
                gold, glasses)
-        box(f"Shades_Lens_{sign}", (.259,.155,.038), .017, teal, shades, (sign*.151,0,0))
-        box(f"Shades_Tint_{sign}", (.218,.124,.024), .011, tea_ink, shades, (sign*.151,0,.020))
+        s.mesh(f"Shades_Lens_{sign}", wayfarer((.282,.169,.043), .021, sign), acetate, shades, (sign*.152,0,0))
+        s.mesh(f"Shades_Tint_{sign}", wayfarer((.244,.129,.032), .016, sign), smoke, shades, (sign*.152,-.001,.018))
+        box(f"Shades_Hinge_{sign}", (.023,.013,.018), .005, gold, shades, (sign*.275,.036,.021))
+        box(f"Shades_Temple_{sign}", (.026,.029,.172), .010, acetate, shades, (sign*.279,.028,-.075))
         for n, roll in enumerate((0,60,120)):
             ball(f"Star_{sign}_{n}", (.042,.012,.010), gold, stars, (sign*.256,0,0),
                  cols=12, rotation=rotation((0,0,1), roll))
     box("Glasses_Bridge", (.091,.023,.025), .008, gold, glasses, (0,.018,0))
-    box("Shades_Bridge", (.085,.024,.028), .009, tea_ink, shades, (0,.022,0))
+    box("Shades_Bridge", (.080,.027,.033), .009, acetate, shades, (0,.033,.003))
 
     halo = s.node("Hat_Halo",rig,scale=[0,0,0])
     s.mesh("Halo_Ring",tube(lambda t:(.225*math.cos(math.tau*t),.225*math.sin(math.tau*t),0),

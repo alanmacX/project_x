@@ -98,4 +98,43 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
   assert.equal(win.__fridgeSchool.reply(1, 0), '', 'school-bridge.js reply(id) must be idempotent on duplicate taps.');
 }
 
-console.log('PASS architecture guard: layer parity, snapshot shadows/hop, TemplateEditorSchema, Index state machine, AddFormMenuItem & school-bridge idempotency.');
+// 7. Anti-Regression Guards: Home Flicker, Reactive Tile Positioning, PetStage3D Pipeline, Memory & Correctness
+{
+  const gallerySrc = read('entry/src/main/ets/views/CanvasGallery.ets');
+  assert.ok(gallerySrc.includes('struct GalleryTile') && gallerySrc.includes('@Observed') && gallerySrc.includes('@ObjectLink'),
+    'CanvasGallery must isolate tiles in @Component struct GalleryTile with @Observed/@ObjectLink so stable ID keys never freeze layout positions.');
+  assert.ok(gallerySrc.includes('(tile:GalleryTileState)=>tile.id'), 'CanvasGallery ForEach must key strictly by stable tile.id.');
+  assert.ok(gallerySrc.includes('returnAnimating'), 'CanvasGallery must defer offscreen preview snapshots while return-to-home animation is running.');
+
+  const petStageSrc = read('entry/src/main/ets/views/PetStage3D.ets');
+  assert.ok(petStageSrc.includes('!this.cameraApplied'), 'PetStage3D.updateFraming must guard initial camera placement with an explicit boolean instead of NaN arithmetic.');
+  const scaleBody = petStageSrc.slice(petStageSrc.indexOf('private stageRenderScale()'), petStageSrc.indexOf('build()'));
+  assert.ok(!scaleBody.includes('this.expanded'), 'PetStage3D.stageRenderScale must not toggle on expanded (avoids 23ms UI-thread Vulkan swapchain rebuild on PetSpace open/close).');
+
+  const petOverlaySrc = read('entry/src/main/ets/views/PetSpaceOverlay.ets');
+  assert.ok(petOverlaySrc.includes('navigationChrome(this.stageDark(), false, false)'),
+    'PetSpaceOverlay non-scrolling 3D header must keep native IMMERSIVE buttons while disabling scroll gradient blur snapshots.');
+
+  const boardCardSrc = read('entry/src/main/ets/views/BoardCard.ets');
+  const copyCardBody = boardCardSrc.slice(boardCardSrc.indexOf('private copyCard()'), boardCardSrc.indexOf('private handleKey:'));
+  for (const field of ['memento', 'html', 'hidden', 'capFree', 'subjectDepth', 'depthCapabilityFront', 'depthGroup', 'reliefSrc']) {
+    assert.ok(copyCardBody.includes('copy.' + field), `BoardCard.copyCard() must preserve FridgeCard.${field}.`);
+  }
+
+  const petCacheSrc = read('entry/src/main/ets/model/PetThumbnailCache.ets');
+  assert.ok(petCacheSrc.includes('scheduleAssetPackEviction') && !petCacheSrc.includes('EMPTY_ASSET_PACK'),
+    'PetThumbnailCache must evict idle main-thread raw buffers without sending empty buffers across SequenceRunner worker threads.');
+
+  const previewTimeBody = gallerySrc.slice(gallerySrc.indexOf('private previewTimeChanged()'), gallerySrc.indexOf('private reload()'));
+  assert.ok(previewTimeBody.includes('this.prepareReturn(id)') && !previewTimeBody.includes('if(this.documents.has(id)){this.requestPreview(id);return;}'),
+    'CanvasGallery.previewTimeChanged must re-run prepareReturn(id) so PetSpace/live-data updates re-project gallery thumbnails.');
+
+  const widgetCardSrc = read('entry/src/main/ets/widget/pages/FridgeWidgetCard.ets');
+  assert.ok(widgetCardSrc.includes('lastPetTick') && widgetCardSrc.includes('4000'),
+    'FridgeWidgetCard must throttle passive petPhase updates instead of rebuilding the desktop Form every 1 second.');
+
+  const indexSrc = read('entry/src/main/ets/pages/Index.ets');
+  assert.ok(indexSrc.includes('this.refreshLiveData(false)'), 'Index clockPulse must not unconditionally push desktop widgets every minute when no live capability changed.');
+}
+
+console.log('PASS architecture guard: layer parity, snapshot shadows/hop, TemplateEditorSchema, Index state machine, AddFormMenuItem, school-bridge & 120Hz/anti-flicker invariants.');

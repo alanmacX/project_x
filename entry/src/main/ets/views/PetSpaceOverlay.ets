@@ -77,6 +77,7 @@ export struct PetSpaceOverlay {
   @State private profile: PetProfile = new PetProfile();
   @State private albumCoverUris: string[] = [];
   @State private focus: PetCameraFocus = '';
+  @State private panelFocus: PetCameraFocus = '';
   @State private panelReady: boolean = false;
   @State private tab: number = 1;
   @State private activeAction: PetBehaviorState = 'wave';
@@ -212,18 +213,11 @@ export struct PetSpaceOverlay {
       this.toggleBeachPlay(target==='beach-castle'?PET_BEACH_FLAG:PET_BEACH_OPEN);
       return;
     }
-    if (this.profile.world !== 'room') {
-      if (target === 'world-light') {
-        if (this.stageDark()) this.toggleWorldDecor(PET_WORLD_POWER);
-        else this.openPanel('room');
-        return;
-      }
-      if (target === 'world-prop' || target === 'world-detail') {
-        this.openPanel('room');
-        return;
-      }
+    if(this.profile.world!=='room'&&target==='world-light'){
+      if(this.stageDark())this.toggleWorldDecor(PET_WORLD_POWER);
+      return;
     }
-    if (target === 'frame') {
+    if(target==='frame'&&this.profile.world==='room'){
       this.openPanel('frame');
       return;
     }
@@ -249,9 +243,11 @@ export struct PetSpaceOverlay {
   private openPanel(focus: PetCameraFocus): void {
     if (!this.open || (this.sheetOpen && this.focus === focus)) return;
     this.pulseHaptic();
+    const wasOpen = this.sheetOpen;
     this.focus = focus;
+    this.panelFocus = focus;
     this.sheetOpen = true;
-    this.onPanelChanged();
+    if (wasOpen) this.onPanelChanged();
   }
 
   private onPanelChanged(): void {
@@ -262,12 +258,11 @@ export struct PetSpaceOverlay {
       if (!this.open) this.commitProfile();
       return;
     }
+    if (this.focus) this.panelFocus = this.focus;
     this.panelReady = false;
     this.panelTimer = setTimeout((): void => {
       if (!this.alive || !this.open || !this.sheetOpen) return;
-      this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, (): void => {
-        this.panelReady = true;
-      });
+      this.panelReady = true;
     }, Math.round(PET_CAMERA_DURATION * .62));
   }
 
@@ -538,7 +533,7 @@ export struct PetSpaceOverlay {
   private focusPanel() {
     Column({ space: 10 }) {
       Row() {
-        Text(this.focus === 'pet' ? '装扮' : (this.focus === 'room' ? '布置' : '挂画'))
+        Text(this.panelFocus === 'pet' ? '装扮' : (this.panelFocus === 'room' ? '布置' : '挂画'))
           .fontSize(16).fontWeight(FontWeight.Bold).fontColor(AppDesign.text(this.appDark)).layoutWeight(1)
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
           SymbolGlyph($r('sys.symbol.xmark')).fontSize(16).fontColor([AppDesign.text(this.appDark)]).hitTestBehavior(HitTestMode.None)
@@ -550,9 +545,9 @@ export struct PetSpaceOverlay {
       }.width('100%').alignItems(VerticalAlign.Center)
       Scroll() {
         Column({ space: 10 }) {
-          if (this.focus === 'pet') {
+          if (this.panelFocus === 'pet') {
             this.wardrobeControls()
-          } else if (this.focus === 'room') {
+          } else if (this.panelFocus === 'room') {
             PetChoices({ appDark:this.appDark, labels:PET_WORLD_LABELS, selected:PET_WORLDS.indexOf(this.profile.world),
               onSelect:(i:number):void=>this.applyPatch((p:PetProfile):void=>{p.world=PET_WORLDS[i]??'room';}) })
             PetChoices({ appDark: this.appDark, labels: LIGHT_LABELS, selected: LIGHT_MODES.indexOf(this.profile.roomLighting),
@@ -570,6 +565,10 @@ export struct PetSpaceOverlay {
     .borderRadius(24).clip(true).backgroundColor(sheetBackground(this.appDark))
     .systemMaterial(sheetMaterial(this.appDark))
     .shadow({ radius: 20, color: '#330C0804', offsetY: 6 })
+    .transition(TransitionEffect.asymmetric(
+      TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 14 })).animation({ duration: 200, curve: Curve.Friction }),
+      TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 10 })).animation({ duration: 150, curve: Curve.EaseIn })
+    ))
     .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
   }
 
@@ -716,9 +715,9 @@ export struct PetSpaceOverlay {
   }
 
   private dockHeight(): number {
-    if(!this.sheetOpen)return 178;
-    const content=this.focus==='room'?(this.profile.world==='beach'?348:300):
-      this.focus==='frame'?360:(this.tab===3||this.tab===5?242:208);
+    const activeFocus = this.panelFocus || this.focus;
+    const content=activeFocus==='room'?(this.profile.world==='beach'?348:300):
+      activeFocus==='frame'?360:(this.tab===3||this.tab===5?242:208);
     return Math.max(120,Math.min(content,this.screenHeight-this.safeTop-this.safeBottom-106));
   }
 
@@ -794,7 +793,7 @@ export struct PetSpaceOverlay {
               isEnabled: this.shareStageReady && !this.sheetOpen && !this.shareBuilding,
               action: () => { this.shareMenuOpen = true; }
             } }] }
-          }, style: navigationChrome(this.stageDark(), true) })
+          }, style: navigationChrome(this.stageDark(), false, false) })
           .hideBackButton(false).hideToolBar(true).mode(NavigationMode.Stack).backgroundColor(Color.Transparent)
           .width('100%').height(this.safeTop + 68).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
           .zIndex(2).hitTestBehavior(HitTestMode.Transparent)
@@ -836,21 +835,28 @@ export struct PetSpaceOverlay {
         Stack({ alignContent: Alignment.Bottom }) {
           if (this.panelReady && this.sheetOpen) {
             this.focusPanel()
-          } else if (!this.sheetOpen && this.dockVisible) {
-            Row({ space: 10 }) {
-              PetLightButton({ appDark: this.stageDark(), label: '装扮', hasIcon: true, inline: true, icon: $r('sys.symbol.paintpalette'),
+          }
+          if (!this.sheetOpen && this.dockVisible) {
+            Row({ space: 4 }) {
+              PetLightButton({ appDark: this.stageDark(), label: '装扮', hasIcon: true, inline: true, docked:true, icon: $r('sys.symbol.paintpalette'),
                 run: (): void => this.openPanel('pet') })
-              PetLightButton({ appDark: this.stageDark(), label: '布置', hasIcon: true, inline: true, icon: $r('sys.symbol.square_stack_3d'),
+              PetLightButton({ appDark: this.stageDark(), label: '布置', hasIcon: true, inline: true, docked:true, icon: $r('sys.symbol.square_stack_3d'),
                 run: (): void => this.openPanel('room') })
               if(this.profile.world==='room') {
-                PetLightButton({ appDark: this.stageDark(), label: '挂画', hasIcon: true, inline: true, icon: $r('sys.symbol.picture_on_square'),
+                PetLightButton({ appDark: this.stageDark(), label: '挂画', hasIcon: true, inline: true, docked:true, icon: $r('sys.symbol.picture_on_square'),
                 run: (): void => this.openPanel('frame') })
               }
             }
+              .padding(5).borderRadius(27).backgroundColor(this.stageDark()?'#F72A2823':'#FCF7F1E6')
+              .border({width:.8,color:this.stageDark()?'#665B5141':'#D6CDBB'})
+              .shadow({radius:18,color:'#440F0D09',offsetY:5})
+              .transition(TransitionEffect.asymmetric(
+                TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 8 })).animation({ duration: 180, curve: Curve.Friction }),
+                TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 6 })).animation({ duration: 140, curve: Curve.EaseIn })
+              ))
               .justifyContent(FlexAlign.Center).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
           }
-        }.width('100%').height(this.dockHeight()).align(Alignment.Bottom).zIndex(2)
-          .position({ x: 0, y: this.screenHeight - this.safeBottom - this.dockHeight() - 16 })
+        }.width('100%').height('100%').padding({ bottom: this.safeBottom + 16 }).zIndex(2)
           .hitTestBehavior(HitTestMode.None)
       }
     }
@@ -910,6 +916,7 @@ struct PetLightButton {
   @Prop swatchDark: boolean = false;
   @Prop disabled: boolean = false;
   @Prop inline: boolean = false;
+  @Prop docked: boolean = false;
   @Prop fixedWidth: number = 0;
   run: () => void = () => {};
 
@@ -932,7 +939,7 @@ struct PetLightButton {
         .padding({ left: this.iconOnly ? 0 : 8, right: this.iconOnly ? 0 : 8 })
         .hitTestBehavior(HitTestMode.None)
     }.width(this.buttonWidth()).height(44).padding(0)
-      .backgroundColor(this.swatch ? this.swatch : (this.highlighted ? AppDesign.selected(this.appDark) :
+      .backgroundColor(this.swatch ? this.swatch : (this.highlighted ? AppDesign.selected(this.appDark) : this.docked?Color.Transparent:
         (this.inline ? (this.appDark ? '#14FFFFFF' : '#0C000000') : (this.appDark ? '#99242320' : '#CCF6F2E9'))))
       .backgroundBlurStyle(this.swatch || this.highlighted || this.inline ? BlurStyle.NONE : BlurStyle.COMPONENT_THICK)
       .border(this.swatch ?

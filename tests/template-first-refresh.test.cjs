@@ -7,7 +7,7 @@ const finish=source.slice(source.indexOf('  private finishCustomizer('),source.i
 const scheduling=source.slice(source.indexOf('  private scheduleForegroundRefresh():'),source.indexOf('  private syncSchedules():'));
 const timers=new Map();let sequence=0,id=0;
 const load=n=>models.FridgeCore.load(n);
-const env={exports:{},Date,isPetTemplate:load('CardTemplate').isPetTemplate,FridgeCard:load('CardSchema').FridgeCard,cardRenderSnapshot:load('CardViewSnapshot').cardRenderSnapshot,cardViewSnapshot:load('CardViewSnapshot').cardViewSnapshot,normalizeBackground:load('CardSchema').normalizeBackground,recordPetBondEvent:profile=>profile,cardCapabilities:models.FridgeCore.load('TemplateSources').cardCapabilities,makeTemplateCards:models.FridgeCore.load('TemplateFactory').makeTemplateCards,setTimeout:(fn,delay)=>{assert.ok(delay<60000);timers.set(++sequence,fn);return sequence;},clearTimeout:key=>timers.delete(key)};
+const env={exports:{},Date,placeAddedTemplate:load('TemplateFillPolicy').placeAddedTemplate,isPetTemplate:load('CardTemplate').isPetTemplate,FridgeCard:load('CardSchema').FridgeCard,cardRenderSnapshot:load('CardViewSnapshot').cardRenderSnapshot,cardViewSnapshot:load('CardViewSnapshot').cardViewSnapshot,normalizeBackground:load('CardSchema').normalizeBackground,recordPetBondEvent:profile=>profile,cardCapabilities:models.FridgeCore.load('TemplateSources').cardCapabilities,makeTemplateCards:models.FridgeCore.load('TemplateFactory').makeTemplateCards,setTimeout:(fn,delay)=>{assert.ok(delay<60000);timers.set(++sequence,fn);return sequence;},clearTimeout:key=>timers.delete(key)};
 const fixture=`export class Host {
  alive=true;busy=false;canvasAspect=2;pageVisible=true;appWindowFocused=true;appBackgrounded=false;foregroundGeneration=0;foregroundRefreshTimer=-1;heroActive=false;arriving=false;deletionId='';activeBoardId='';layerDrag='';gestureGroup='';tick=0;reads=0;
  canvasBackground={mode:'solid',color:'#fff'};customizerFromCanvas=false;stagedTemplateCards=[];selectedId='';
@@ -46,5 +46,12 @@ function flush(){assert.ok(timers.size);const [key,fn]=timers.entries().next().v
  host.heroActive=false;flush();assert.equal(host.reads,1);
  assert.equal(load('TemplateSources').cardCapabilities(host.store.state.cards[0]).find(c=>c.k==='battery').percent,78);
  assert.equal(timers.size,0);
+ const before=JSON.stringify(host.store.state.cards[0]);
+ await host.createTemplate('flip');
+ assert.equal(host.preview.template.fill,false,'the second template starts as a free layer');
+ assert.equal(JSON.stringify(host.store.state.cards[0]),before,'preview does not mutate the old template');
+ host.finishCustomizer(host.preview);
+ assert.equal(host.store.state.cards.length,2);
+ assert.equal(JSON.stringify(host.store.state.cards[0]),before,'finishing a second template does not drop or rewrite the first');
  console.log('PASS staged template: cancel leaves canvas untouched; first provider read survives confirmed commit and transition.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

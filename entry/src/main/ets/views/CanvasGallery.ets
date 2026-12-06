@@ -19,7 +19,7 @@ import { taskpool } from '@kit.ArkTS';
 import lazy { prepareSceneRelief } from '../model/SceneRelief';
 import { CanvasEntry } from '../model/CanvasLibrary';
 import { FridgeState, FridgeCard, BOARD_W, BOARD_H } from '../model/CardSchema';
-import { GalleryAnchor, GalleryController, GalleryItem, GalleryPlacement, galleryLayout, galleryPlacementKey, galleryPreviewSize } from '../model/CanvasGallery';
+import { GalleryAnchor, GalleryController, GalleryItem, GalleryPlacement, galleryLayout, galleryPreviewSize } from '../model/CanvasGallery';
 import { AppDesign } from '../model/AppDesign';
 import { chromeMaterial, sheetBackground, menuBackground } from '../model/ChromeMaterial';
 import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
@@ -36,16 +36,17 @@ const GALLERY_MEASUREMENT_DELAY_MS:number=300;
 
 @Component
 export struct CanvasGallery {
-  @Prop entries: CanvasEntry[] = [];
+  @Prop @Watch('syncTileModels') entries: CanvasEntry[] = [];
   @Prop @Watch('reload') revision: number = 0;
-  @Prop appDark: boolean = false;
+  @Prop @Watch('syncTileModels') appDark: boolean = false;
   @Prop @Watch('anchorViewportChanged') viewportWidth: number = 390;
   @Prop @Watch('anchorViewportChanged') viewportHeight:number=0;
   @Prop @Watch('anchorViewportChanged') safeTop: number = 0;
   @Prop @Watch('anchorViewportChanged') safeBottom: number = 0;
   @Prop @Watch('previewWorkChanged') busy: boolean = false;
+  @Prop @Watch('previewWorkChanged') returnAnimating: boolean = false;
   @Prop warmAllowed:boolean=false;
-  @Prop heroId: string = '';
+  @Prop @Watch('syncTileModels') heroId: string = '';
   @Prop @Watch('pageVisibilityChanged') pageVisible: boolean = true;
   @Prop chromeVisible: boolean = true;
   @Prop @Watch('previewTimeChanged') previewMinute: number = 0;
@@ -68,8 +69,8 @@ export struct CanvasGallery {
   onExportBackup: () => void = () => {};
   onImportBackup: () => void = () => {};
   onSkill: (url: string) => void = () => {};
-  @State items: GalleryItem[] = [];
-  @State widgetRects:Record<string,number[]>={};
+  @State @Watch('syncTileModels') items: GalleryItem[] = [];
+  @State @Watch('syncTileModels') widgetRects:Record<string,number[]>={};
   @State toolsOpen: boolean = false;
   @State @Watch('anchorViewportChanged') filter: string = '';
   @State creating: boolean = false;
@@ -82,8 +83,12 @@ export struct CanvasGallery {
   @State createIconWidth:number=22;
   @State draftName: string = '';
   @State draftDimension: string = '4*4';
-  @State renameId: string = '';
-  @State renameName: string = '';
+  @State @Watch('syncTileModels') renameId: string = '';
+  @State @Watch('syncTileModels') renameName: string = '';
+  @State private tileModels: GalleryTileState[] = [];
+  @State private tileExtent: number = 0;
+  private tilePool: Map<string, GalleryTileState> = new Map();
+  private scheduledTimers: Set<number> = new Set();
   private alive: boolean = false;
   private documents: Map<string, FridgeState> = new Map();
   private visibleIds: Set<string> = new Set();
@@ -134,7 +139,59 @@ export struct CanvasGallery {
     };
     this.loadItems();
   }
-  private anchorViewportChanged():void {this.visibleAnchors.clear();}
+  private anchorViewportChanged():void {
+    this.visibleAnchors.clear();
+    this.syncTileModels();
+  }
+  private syncTileModels(): void {
+    if (!this.tilePool) return;
+    const entries = this.placements();
+    const canDelete = this.entries.length > 1;
+    const activeIds = new Set<string>();
+    const nextModels: GalleryTileState[] = [];
+    for (const entry of entries) {
+      const item = entry.item;
+      activeIds.add(item.id);
+      let model = this.tilePool.get(item.id);
+      if (!model) {
+        model = new GalleryTileState(item.id);
+        this.tilePool.set(item.id, model);
+      }
+      const tileH = this.previewHeight(item, false);
+      const isEmpty = this.isTileEmpty(item);
+      const heroHidden = this.heroId === item.id;
+      const renaming = this.renameId === item.id;
+      const renameText = renaming ? this.renameName : '';
+      if (model.name !== item.name) model.name = item.name;
+      if (model.dimension !== item.dimension) model.dimension = item.dimension;
+      if (model.preview !== item.preview) model.preview = item.preview;
+      if (model.loaded !== item.loaded) model.loaded = item.loaded;
+      if (model.failed !== item.failed) model.failed = item.failed;
+      if (model.empty !== isEmpty) model.empty = isEmpty;
+      if (Math.abs(model.x - entry.x) > 0.01) model.x = entry.x;
+      if (Math.abs(model.y - entry.y) > 0.01) model.y = entry.y;
+      if (Math.abs(model.w - entry.w) > 0.01) model.w = entry.w;
+      if (Math.abs(model.tileH - tileH) > 0.01) model.tileH = tileH;
+      if (model.appDark !== this.appDark) model.appDark = this.appDark;
+      if (model.heroHidden !== heroHidden) model.heroHidden = heroHidden;
+      if (model.renaming !== renaming) model.renaming = renaming;
+      if (model.renameText !== renameText) model.renameText = renameText;
+      if (model.busy !== this.busy) model.busy = this.busy;
+      if (model.canDelete !== canDelete) model.canDelete = canDelete;
+      nextModels.push(model);
+    }
+    this.tilePool.forEach((_: GalleryTileState, id: string) => {
+      if (!activeIds.has(id)) this.tilePool.delete(id);
+    });
+    if (Math.abs(this.tileExtent - this.layoutExtent) > 0.01) this.tileExtent = this.layoutExtent;
+    let listChanged = nextModels.length !== this.tileModels.length;
+    if (!listChanged) {
+      for (let i = 0; i < nextModels.length; i++) {
+        if (nextModels[i] !== this.tileModels[i]) { listChanged = true; break; }
+      }
+    }
+    if (listChanged) this.tileModels = nextModels;
+  }
   private isPreviewReady(id:string):boolean {
     const item=this.items.find((value:GalleryItem)=>value.id===id),state=this.documents.get(id);
     return !!item?.preview&&!!state&&this.decodedPreviews.get(id)===item.preview&&item.previewSource===this.previewSource(state);
@@ -145,9 +202,17 @@ export struct CanvasGallery {
     if(this.pageVisible&&!this.busy)this.controller.anchor(id,false);
     if(this.isPreviewReady(id))this.onPreviewReady(id);
   }
-  aboutToDisappear(): void { this.alive = false; this.generation++; }
+  aboutToDisappear(): void {
+    this.alive = false;
+    this.generation++;
+    this.scheduledTimers.forEach((timerId: number) => clearTimeout(timerId));
+    this.scheduledTimers.clear();
+  }
   private pageVisibilityChanged():void{
-    if(!this.pageVisible){this.creating=false;this.sizeMenuOpen=false;this.splitOpen=false;this.renameId='';this.toolsOpen=false;}
+    if(!this.pageVisible){
+      if(this.scheduledTimers){this.scheduledTimers.forEach((timerId:number)=>clearTimeout(timerId));this.scheduledTimers.clear();}
+      this.creating=false;this.sizeMenuOpen=false;this.splitOpen=false;this.renameId='';this.toolsOpen=false;
+    }
     // Parent callbacks can run before @Prop updates arrive. Reconcile again when
     // visibility actually changes; the busy watcher handles either update order.
     else this.previewWorkChanged();
@@ -161,9 +226,10 @@ export struct CanvasGallery {
       while(true){await pending;if(this.previewQueue===pending)break;pending=this.previewQueue;}
     }finally{if(this.warmRequests.get(id)===request)this.warmingIds.delete(id);}
   }
-  private previewWorkAllowed(warmId:string=''):boolean {return this.alive&&!this.busy&&((this.pageVisible&&!this.previewsPaused)||(!this.pageVisible&&this.warmAllowed&&this.warmingIds.has(warmId)));}
+  private previewWorkAllowed(warmId:string=''):boolean {return this.alive&&!this.busy&&!this.returnAnimating&&((this.pageVisible&&!this.previewsPaused)||(!this.pageVisible&&this.warmAllowed&&this.warmingIds.has(warmId)));}
   private previewWorkChanged():void {
-    if(this.pageVisible&&!this.busy)this.previewsPaused=false;
+    if(this.tilePool){this.tilePool.forEach((m:GalleryTileState)=>{if(m.busy!==this.busy)m.busy=this.busy;});}
+    if(this.pageVisible&&!this.busy&&!this.returnAnimating)this.previewsPaused=false;
     if(this.previewWorkAllowed())this.previewTimeChanged();
   }
   private previewTimeChanged():void{
@@ -171,13 +237,16 @@ export struct CanvasGallery {
     if(!this.previewWorkAllowed())return;
     let delay=0;
     this.visibleIds.forEach((id:string)=>{
-      const wait=delay;delay+=32;
+      const wait=delay;delay+=64;
       const run=():void=>{
         if(!this.previewWorkAllowed()||!this.visibleIds.has(id))return;
         this.prepareReturn(id).then(()=>{if(this.previewWorkAllowed()&&this.visibleIds.has(id))this.requestPreview(id);}).catch(()=>{});
       };
       if(wait===0)run();
-      else setTimeout(run,wait);
+      else {
+        const timerId=setTimeout(()=>{if(this.scheduledTimers)this.scheduledTimers.delete(timerId);run();},wait);
+        if(this.scheduledTimers)this.scheduledTimers.add(timerId);
+      }
     });
   }
   private reload(): void { if (this.alive) this.loadItems(); }
@@ -299,19 +368,26 @@ export struct CanvasGallery {
     });
     const ids=new Set(this.entries.map((entry:CanvasEntry)=>entry.id));
     this.documents.forEach((_:FridgeState,id:string)=>{if(!ids.has(id))this.documents.delete(id);});
-    // Restore all image/size metadata before slow documents or native host queries can delay another row.
-    await Promise.all(this.entries.map(async(entry:CanvasEntry)=>{
-      const cached=await cachedGalleryPreview(cacheDir,entry.id);
-      if(!cached||!this.alive||generation!==this.generation)return;
-      this.items=this.items.map((item:GalleryItem):GalleryItem=>{
-        if(item.id!==entry.id||item.preview)return item;
-        const next=new GalleryItem();next.id=item.id;next.name=item.name;next.dimension=cached.dimension;next.aspect=cached.aspect;
-        next.preview=cached.path;next.previewSource=cached.source;next.empty=cached.empty===true;return next;
-      });
-    }));
+    // Batch disk preview metadata into a single state commit to avoid N-way gallery re-renders.
+    const cachedList=await Promise.all(this.entries.map(async(entry:CanvasEntry):Promise<GalleryThumbnail|null>=>cachedGalleryPreview(cacheDir,entry.id)));
+    if(!this.alive||generation!==this.generation)return;
+    const cachedById=new Map<string,GalleryThumbnail>();
+    for(let i=0;i<this.entries.length;i++){const c=cachedList[i];if(c)cachedById.set(this.entries[i].id,c);}
+    let cacheChanged=false;
+    const afterCache=this.items.map((item:GalleryItem):GalleryItem=>{
+      const cached=cachedById.get(item.id);
+      if(!cached||item.preview)return item;
+      cacheChanged=true;
+      const next=new GalleryItem();next.id=item.id;next.name=item.name;next.dimension=cached.dimension;next.aspect=cached.aspect;
+      next.preview=cached.path;next.previewSource=cached.source;next.empty=cached.empty===true;next.loaded=item.loaded;return next;
+    });
+    if(cacheChanged)this.items=afterCache;
     if(!this.alive||generation!==this.generation)return;
     if(context&&!this.rectsLoaded){try{this.widgetRects=await widgetRectangles(context);this.rectsLoaded=true;}catch(_){}}
     if(!this.alive||generation!==this.generation)return;
+    // Batch document loads into one state commit instead of triggering N sequential layout passes.
+    const loadedStates=new Map<string,FridgeState>();
+    const failedIds=new Set<string>();
     await Promise.all(this.entries.map(async(entry:CanvasEntry)=>{
       if(refreshId&&entry.id!==refreshId&&this.documents.has(entry.id))return;
       const request=(this.documentRequests.get(entry.id)??0)+1;this.documentRequests.set(entry.id,request);
@@ -319,23 +395,45 @@ export struct CanvasGallery {
         const state=await this.onLoad(entry.id);
         if(!this.alive||generation!==this.generation||this.documentRequests.get(entry.id)!==request)return;
         this.documents.set(entry.id,state);
-        const isEmpty=Array.isArray(state.cards)&&state.cards.every((card:FridgeCard):boolean=>card.hidden);
-        this.items=this.items.map((old:GalleryItem):GalleryItem=>{
-          if(old.id!==entry.id)return old;
-          const item=new GalleryItem();item.id=old.id;item.name=old.name;item.dimension=state.canvasDimension;item.aspect=state.canvasAspect;
-          item.loaded=true;item.empty=isEmpty;item.preview=old.preview;item.previewSource=old.previewSource;return item;
-        });
-        // Navigation waits for metadata only. Decode/snapshot visible items once the transition settles.
-        if(this.visibleIds.has(entry.id))this.requestPreview(entry.id);
+        loadedStates.set(entry.id,state);
       }catch(_){
         if(!this.alive||generation!==this.generation||this.documentRequests.get(entry.id)!==request)return;
-        this.items=this.items.map((item:GalleryItem):GalleryItem=>{
-          if(item.id!==entry.id)return item;
-          const failed=new GalleryItem();failed.id=item.id;failed.name=item.name;failed.dimension=item.dimension;failed.aspect=item.aspect;
-          failed.preview=item.preview;failed.previewSource=item.previewSource;failed.empty=item.empty;failed.failed=true;return failed;
-        });
+        failedIds.add(entry.id);
       }
     }));
+    if(!this.alive||generation!==this.generation)return;
+    let metaChanged=false;
+    const afterLoad=this.items.map((old:GalleryItem):GalleryItem=>{
+      const state=loadedStates.get(old.id);
+      if(state){
+        const isEmpty=Array.isArray(state.cards)&&state.cards.every((card:FridgeCard):boolean=>card.hidden);
+        if(old.loaded&&!old.failed&&old.dimension===state.canvasDimension&&old.aspect===state.canvasAspect&&old.empty===isEmpty)return old;
+        metaChanged=true;
+        const item=new GalleryItem();item.id=old.id;item.name=old.name;item.dimension=state.canvasDimension;item.aspect=state.canvasAspect;
+        item.loaded=true;item.empty=isEmpty;item.preview=old.preview;item.previewSource=old.previewSource;return item;
+      }
+      if(failedIds.has(old.id)){
+        if(old.failed)return old;
+        metaChanged=true;
+        const failed=new GalleryItem();failed.id=old.id;failed.name=old.name;failed.dimension=old.dimension;failed.aspect=old.aspect;
+        failed.preview=old.preview;failed.previewSource=old.previewSource;failed.empty=old.empty;failed.failed=true;return failed;
+      }
+      return old;
+    });
+    if(metaChanged)this.items=afterLoad;
+    let stagger=0;
+    for(const entry of this.entries){
+      if(!loadedStates.has(entry.id)||!this.visibleIds.has(entry.id))continue;
+      const current=this.items.find((item:GalleryItem)=>item.id===entry.id);
+      const doc=this.documents.get(entry.id);
+      if(current&&doc&&current.preview&&current.previewSource===this.previewSource(doc))continue;
+      const wait=stagger;stagger+=140;
+      if(wait===0)this.requestPreview(entry.id);
+      else {
+        const timerId=setTimeout(()=>{if(this.scheduledTimers)this.scheduledTimers.delete(timerId);if(this.alive&&generation===this.generation&&this.visibleIds.has(entry.id))this.requestPreview(entry.id);},wait);
+        if(this.scheduledTimers)this.scheduledTimers.add(timerId);
+      }
+    }
   }
   private requestPreview(id: string, force:boolean=false): Promise<void> {
     const item=this.items.find((value:GalleryItem)=>value.id===id),state=this.documents.get(id);
@@ -446,47 +544,6 @@ export struct CanvasGallery {
   private contentWidth(): number { return Math.min(1120, this.viewportWidth - (this.viewportWidth >= 720 ? 48 : 32)); }
   private tileWidth(item:GalleryItem):number {return galleryPreviewSize(item.dimension,item.aspect,this.contentWidth(),this.widgetRects)[0];}
   private previewHeight(item: GalleryItem, wide: boolean): number { return galleryPreviewSize(item.dimension,item.aspect,this.contentWidth(),this.widgetRects)[1]; }
-  private formWant(item: GalleryItem): Want {
-    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-    const bundleName = ctx?.abilityInfo?.bundleName ?? 'com.fridgewidget.app';
-    const dim = item.dimension === '2*2'
-      ? formInfo.FormDimension.Dimension_2_2
-      : item.dimension === '2*4'
-        ? formInfo.FormDimension.Dimension_2_4
-        : formInfo.FormDimension.Dimension_4_4;
-    return {
-      bundleName: bundleName,
-      abilityName: 'FridgeFormAbility',
-      parameters: {
-        'ohos.extra.param.key.form_dimension': dim,
-        'ohos.extra.param.key.form_name': 'FridgeForm',
-        'ohos.extra.param.key.module_name': 'entry',
-        'canvasId': item.id
-      }
-    };
-  }
-  @Builder
-  private tileMenu(item: GalleryItem) {
-    Menu() {
-      AddFormMenuItem(this.formWant(item), 'canvasPreview_' + item.id, {
-        formBindingData: formBindingData.createFormBindingData({}),
-        style: { options: { content: '添加到桌面' } },
-        callback: (err: BusinessError, formId: string) => {
-          if (err && err.code !== 0) {
-            hilog.error(0x0000, 'AddFormMenu', 'gallery add failed canvas=%{public}s code=%{public}d msg=%{public}s', item.id, err.code, err.message ?? '');
-            const msg = err.code === 16501017 ? '桌面空间不足，请清理桌面后重试' : '添加失败，请在桌面双指捏合添加';
-            this.getUIContext().getPromptAction().showToast({ message: msg });
-            return;
-          }
-          if (formId) this.onPinForm(item.id, item.dimension, formId);
-        }
-      })
-      MenuItem({ content: '重命名' }).onClick(() => { this.renameId = item.id; this.renameName = item.name; })
-      MenuItem({ content: '复制画布' }).onClick(() => this.onDuplicate(item.id))
-      MenuItem({ content: '分享画布' }).onClick(() => this.onShare(item.id))
-      MenuItem({ content: '删除画布' }).enabled(this.entries.length > 1).onClick(() => this.onDelete(item.id))
-    }
-  }
   private saveName(item: GalleryItem): void {
     if (!this.renameName.trim() || this.busy) return;
     this.onRename(item.id, this.renameName.trim());
@@ -502,61 +559,15 @@ export struct CanvasGallery {
     if (doc) return doc.cards.every((card: FridgeCard): boolean => card.hidden);
     return item.empty === true;
   }
-  @Builder
-  tile(item: GalleryItem, wide: boolean) {
-    Column({ space: 4 }) {
-      Button({ type: ButtonType.ROUNDED_RECTANGLE, buttonStyle: ButtonStyleMode.NORMAL }) {
-        Stack() {
-          if (item.preview) { Image(item.preview).syncLoad(true).width('100%').height('100%').objectFit(ImageFit.Contain).draggable(false).onComplete(()=>this.previewDecoded(item.id,item.preview)).onError(() => this.previewUnavailable(item.id, item.preview)) }
-          else {
-            Column({ space: 10 }) {
-              SymbolGlyph($r('sys.symbol.square_stack_3d')).fontSize(28).fontColor([AppDesign.muted(this.appDark)])
-              if(item.failed){Text('预览暂不可用').fontSize(12).fontColor(AppDesign.muted(this.appDark))}
-            }
-          }
-          if (this.isTileEmpty(item) && (item.preview || item.loaded)) {
-            Column({ space: 6 }) {
-              Row({ space: 4 }) {
-                SymbolGlyph($r('sys.symbol.plus')).fontSize(13).fontColor([AppDesign.muted(this.appDark)])
-                Text('空画布').fontSize(12).fontWeight(FontWeight.Medium).fontColor(AppDesign.muted(this.appDark))
-              }
-              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-              .borderRadius(16)
-              .backgroundColor(this.appDark ? '#B825231F' : '#CCF6F2E9')
-              .border({ width: 0.5, color: AppDesign.border(this.appDark) })
-            }.hitTestBehavior(HitTestMode.None)
-          }
-        }.width('100%').height(this.previewHeight(item, wide)).backgroundColor(Color.Transparent).clip(true)
-          .opacity(this.heroId===item.id ? .001 : 1)
-      }.id('canvasPreview_'+item.id).width('100%').height(this.previewHeight(item, wide)).padding(0).borderRadius(widgetFrameMetrics(this.tileWidth(item),this.previewHeight(item,wide)).radius).clip(true).border({width:this.appDark?0.5:1,color:this.appDark?'#24FFFFFF':AppDesign.border(false)}).shadow({radius:18,color:this.appDark?'#36000000':'#12000000',offsetY:6}).backgroundColor(AppDesign.surface(this.appDark))
-        .bindContextMenu(this.tileMenu(item), ResponseType.LongPress)
-        .accessibilityText('打开画布 ' + item.name).onClick(() => { if(!this.busy){this.controller.anchor(item.id,false);this.onOpen(item.id);} })
-        .onVisibleAreaChange([0], (visible: boolean) => { if (visible) { this.visibleIds.add(item.id); const cachedDoc = this.documents.get(item.id); if (cachedDoc && item.preview && item.previewSource === this.previewSource(cachedDoc)) return; this.prepareReturn(item.id).then(()=>this.requestPreview(item.id)).catch(()=>{}); } else this.visibleIds.delete(item.id); })
-      if (this.renameId === item.id) {
-        Column({ space: 4 }) {
-          TextInput({ text: this.renameName, placeholder: '画布名称' }).height(44).width('100%').maxLength(40)
-            .fontColor(AppDesign.text(this.appDark)).backgroundColor(AppDesign.surface(this.appDark)).borderRadius(12)
-            .onChange((value: string) => this.renameName = value).onSubmit(() => this.saveName(item))
-          Row({ space: 4 }) {
-            Button('保存', { type: ButtonType.Capsule }).height(44).layoutWeight(1).backgroundColor(AppDesign.selected(this.appDark)).fontColor(AppDesign.onSelected(this.appDark))
-              .enabled(!!this.renameName.trim() && !this.busy).onClick(() => this.saveName(item))
-            Button('取消', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }).height(44).layoutWeight(1)
-              .backgroundColor(AppDesign.surface(this.appDark)).fontColor(AppDesign.text(this.appDark)).onClick(() => this.renameId = '')
-          }.width('100%')
-        }.width('100%')
-      } else {
-        Row({ space: 4 }) {
-          Column({ space: 3 }) {
-            Text(item.name).fontSize(15).fontWeight(FontWeight.Medium).fontColor(AppDesign.text(this.appDark)).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-            Text(item.dimension.replace('*', '×')).fontSize(12).fontColor(AppDesign.muted(this.appDark)).width('100%')
-          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-          Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
-            SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(20).fontColor([AppDesign.muted(this.appDark)]).hitTestBehavior(HitTestMode.None)
-          }.id('shareCanvas_' + item.id).width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.busy).accessibilityText(item.name + '的更多操作')
-            .bindMenu(this.tileMenu(item))
-        }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 2, right: 2, top: 4 })
+  private handleTileVisibility(id: string, visible: boolean): void {
+    if (visible) {
+      this.visibleIds.add(id);
+      if (this.previewWorkAllowed()) {
+        this.prepareReturn(id).then(() => this.requestPreview(id)).catch(() => {});
       }
-    }.width(this.tileWidth(item)).alignItems(HorizontalAlign.Start)
+    } else {
+      this.visibleIds.delete(id);
+    }
   }
   @Builder
   private secondaryMenu(items: MenuElement[]) {
@@ -578,24 +589,46 @@ export struct CanvasGallery {
                 Button(dimension ? dimension.replace('*', '×') : '全部', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
                   .height(44).padding({ left: 18, right: 18 }).fontSize(14)
                   .backgroundColor(this.filter === dimension ? AppDesign.selected(this.appDark) : AppDesign.surface(this.appDark)).fontColor(AppDesign.choiceText(this.appDark, this.filter === dimension))
-                  .onClick(() => this.filter = dimension)
+                  .onClick(() => {
+                    if (this.filter === dimension) return;
+                    this.getUIContext().animateTo({ duration: 240, curve: Curve.Friction }, () => { this.filter = dimension; });
+                  })
               }, (dimension: string) => dimension || 'all')
             }
           }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
           Stack({alignContent:Alignment.TopStart}){
-            ForEach(this.placements(),(entry:GalleryPlacement)=>{
-              Column(){this.tile(entry.item,false)}.width(entry.w).position({x:entry.x,y:entry.y})
-            },(entry:GalleryPlacement)=>galleryPlacementKey(entry))
-          }.width('100%').height(this.layoutHeight())
-          if (!this.placements().length) {
+            ForEach(this.tileModels,(tile:GalleryTileState)=>{
+              GalleryTile({
+                tile: tile,
+                onOpen: (id: string) => { if (!this.busy) { this.controller.anchor(id, false); this.onOpen(id); } },
+                onDecoded: (id: string, path: string) => this.previewDecoded(id, path),
+                onFailed: (id: string, path: string) => this.previewUnavailable(id, path),
+                onVisibility: (id: string, visible: boolean) => this.handleTileVisibility(id, visible),
+                onStartRename: (id: string, name: string) => { this.renameId = id; this.renameName = name; },
+                onRenameInput: (value: string) => { this.renameName = value; },
+                onSaveRename: (id: string) => {
+                  const target = this.items.find((v: GalleryItem) => v.id === id);
+                  if (target) this.saveName(target);
+                },
+                onCancelRename: () => { this.renameId = ''; },
+                onDuplicate: (id: string) => this.onDuplicate(id),
+                onShare: (id: string) => this.onShare(id),
+                onPinForm: (id: string, dim: string, formId: string) => this.onPinForm(id, dim, formId),
+                onDelete: (id: string) => this.onDelete(id)
+              })
+            },(tile:GalleryTileState)=>tile.id)
+          }.width('100%').height(this.tileExtent)
+          if (!this.tileModels.length) {
             Column({ space: 12 }) {
-              Text(this.filter ? '还没有这个尺寸的画布' : '从第一张画布开始').fontSize(18).fontColor(AppDesign.text(this.appDark))
+              Text(this.filter ? '快去创作吧！' : '从第一张画布开始').fontSize(18).fontColor(AppDesign.text(this.appDark))
               Text(this.filter ? '可以先查看全部作品' : '添加照片、文字或卡片').fontSize(14).fontColor(AppDesign.muted(this.appDark))
               if (this.filter !== '') {
                 Button('查看全部', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
                   .height(44).padding({ left: 20, right: 20 }).fontSize(14)
                   .fontColor(AppDesign.onSelected(this.appDark)).backgroundColor(AppDesign.selected(this.appDark))
-                  .onClick(() => this.filter = '')
+                  .onClick(() => {
+                    this.getUIContext().animateTo({ duration: 240, curve: Curve.Friction }, () => { this.filter = ''; });
+                  })
               }
             }.width('100%').padding({ top: 64, bottom: 64 })
           }
@@ -630,5 +663,198 @@ export struct CanvasGallery {
       .bindSheet($$this.creating,this.creationSheet,{height:SheetSize.FIT_CONTENT,preferType:this.viewportWidth>=600?SheetType.CENTER:SheetType.BOTTOM,
         width:Math.min(480,this.viewportWidth),keyboardAvoidMode:SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,showClose:false,dragBar:true,
         backgroundColor:sheetBackground(this.appDark),onDisappear:()=>this.creating=false})
+  }
+}
+
+/**
+ * Observed per-tile model so ArkUI V1 ForEach keeps stable canvas ID keys (zero subtree
+ * destruction/flicker) while @ObjectLink reactively updates coordinates, dimensions, and previews.
+ */
+@Observed
+class GalleryTileState {
+  id: string;
+  name: string = '';
+  dimension: string = '';
+  preview: string = '';
+  loaded: boolean = false;
+  failed: boolean = false;
+  empty: boolean = false;
+  x: number = 0;
+  y: number = 0;
+  w: number = 160;
+  tileH: number = 160;
+  appDark: boolean = false;
+  heroHidden: boolean = false;
+  renaming: boolean = false;
+  renameText: string = '';
+  busy: boolean = false;
+  canDelete: boolean = true;
+  constructor(id: string) { this.id = id; }
+}
+
+/**
+ * Isolated reactive gallery tile keyed by stable canvas ID.
+ * Double-buffers preview swaps so background thumbnail refreshes never flash blank or destroy/recreate nodes.
+ */
+@Component
+struct GalleryTile {
+  @ObjectLink @Watch('syncPreview') tile: GalleryTileState;
+  onOpen: (id: string) => void = () => {};
+  onDecoded: (id: string, path: string) => void = () => {};
+  onFailed: (id: string, path: string) => void = () => {};
+  onVisibility: (id: string, visible: boolean) => void = () => {};
+  onStartRename: (id: string, name: string) => void = () => {};
+  onRenameInput: (value: string) => void = () => {};
+  onSaveRename: (id: string) => void = () => {};
+  onCancelRename: () => void = () => {};
+  onDuplicate: (id: string) => void = () => {};
+  onShare: (id: string) => void = () => {};
+  onPinForm: (id: string, dim: string, formId: string) => void = () => {};
+  onDelete: (id: string) => void = () => {};
+
+  @State private settledPreview: string = '';
+
+  aboutToAppear(): void {
+    this.settledPreview = this.tile.preview;
+  }
+
+  private syncPreview(): void {
+    if (!this.tile.preview) {
+      if (this.settledPreview) this.settledPreview = '';
+    } else if (!this.settledPreview) {
+      this.settledPreview = this.tile.preview;
+    }
+  }
+
+  private formWant(): Want {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    const bundleName = ctx?.abilityInfo?.bundleName ?? 'com.fridgewidget.app';
+    const dim = this.tile.dimension === '2*2'
+      ? formInfo.FormDimension.Dimension_2_2
+      : this.tile.dimension === '2*4'
+        ? formInfo.FormDimension.Dimension_2_4
+        : formInfo.FormDimension.Dimension_4_4;
+    return {
+      bundleName: bundleName,
+      abilityName: 'FridgeFormAbility',
+      parameters: {
+        'ohos.extra.param.key.form_dimension': dim,
+        'ohos.extra.param.key.form_name': 'FridgeForm',
+        'ohos.extra.param.key.module_name': 'entry',
+        'canvasId': this.tile.id
+      }
+    };
+  }
+
+  @Builder
+  private tileMenu() {
+    Menu() {
+      AddFormMenuItem(this.formWant(), 'canvasPreview_' + this.tile.id, {
+        formBindingData: formBindingData.createFormBindingData({}),
+        style: { options: { content: '添加到桌面' } },
+        callback: (err: BusinessError, formId: string) => {
+          if (err && err.code !== 0) {
+            hilog.error(0x0000, 'AddFormMenu', 'gallery add failed canvas=%{public}s code=%{public}d msg=%{public}s', this.tile.id, err.code, err.message ?? '');
+            const msg = err.code === 16501017 ? '桌面空间不足，请清理桌面后重试' : '添加失败，请在桌面双指捏合添加';
+            this.getUIContext().getPromptAction().showToast({ message: msg });
+            return;
+          }
+          if (formId) this.onPinForm(this.tile.id, this.tile.dimension, formId);
+        }
+      })
+      MenuItem({ content: '重命名' }).onClick(() => this.onStartRename(this.tile.id, this.tile.name))
+      MenuItem({ content: '复制画布' }).onClick(() => this.onDuplicate(this.tile.id))
+      MenuItem({ content: '分享画布' }).onClick(() => this.onShare(this.tile.id))
+      MenuItem({ content: '删除画布' }).enabled(this.tile.canDelete).onClick(() => this.onDelete(this.tile.id))
+    }
+  }
+
+  build() {
+    Column({ space: 4 }) {
+      Button({ type: ButtonType.ROUNDED_RECTANGLE, buttonStyle: ButtonStyleMode.NORMAL }) {
+        Stack() {
+          if (this.settledPreview) {
+            Image(this.settledPreview)
+              .syncLoad(this.settledPreview === this.tile.preview)
+              .width('100%').height('100%').objectFit(ImageFit.Contain).draggable(false)
+              .onComplete(() => {
+                if (this.settledPreview === this.tile.preview) this.onDecoded(this.tile.id, this.settledPreview);
+              })
+              .onError(() => {
+                if (this.settledPreview === this.tile.preview) {
+                  this.settledPreview = '';
+                  this.onFailed(this.tile.id, this.tile.preview);
+                }
+              })
+          }
+          if (this.tile.preview && this.tile.preview !== this.settledPreview) {
+            Image(this.tile.preview)
+              .syncLoad(false)
+              .width('100%').height('100%').objectFit(ImageFit.Contain).draggable(false)
+              .transition(TransitionEffect.OPACITY.animation({ duration: 150, curve: Curve.EaseOut }))
+              .onComplete(() => {
+                this.settledPreview = this.tile.preview;
+                this.onDecoded(this.tile.id, this.tile.preview);
+              })
+              .onError(() => this.onFailed(this.tile.id, this.tile.preview))
+          }
+          if (!this.settledPreview && !this.tile.preview) {
+            Column({ space: 10 }) {
+              SymbolGlyph($r('sys.symbol.square_stack_3d')).fontSize(28).fontColor([AppDesign.muted(this.tile.appDark)])
+              if (this.tile.failed) { Text('预览暂不可用').fontSize(12).fontColor(AppDesign.muted(this.tile.appDark)) }
+            }
+          }
+          if (this.tile.empty && (this.tile.preview || this.tile.loaded)) {
+            Column({ space: 6 }) {
+              Row({ space: 4 }) {
+                SymbolGlyph($r('sys.symbol.plus')).fontSize(13).fontColor([AppDesign.muted(this.tile.appDark)])
+                Text('空画布').fontSize(12).fontWeight(FontWeight.Medium).fontColor(AppDesign.muted(this.tile.appDark))
+              }
+              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+              .borderRadius(16)
+              .backgroundColor(this.tile.appDark ? '#B825231F' : '#CCF6F2E9')
+              .border({ width: 0.5, color: AppDesign.border(this.tile.appDark) })
+            }.hitTestBehavior(HitTestMode.None)
+          }
+        }.width('100%').height(this.tile.tileH).backgroundColor(Color.Transparent).clip(true)
+          .opacity(this.tile.heroHidden ? .001 : 1)
+      }.id('canvasPreview_' + this.tile.id).width('100%').height(this.tile.tileH).padding(0)
+        .borderRadius(widgetFrameMetrics(this.tile.w, this.tile.tileH).radius).clip(true)
+        .border({ width: this.tile.appDark ? 0.5 : 1, color: this.tile.appDark ? '#24FFFFFF' : AppDesign.border(false) })
+        .shadow({ radius: 18, color: this.tile.appDark ? '#36000000' : '#12000000', offsetY: 6 })
+        .backgroundColor(AppDesign.surface(this.tile.appDark))
+        .bindContextMenu(this.tileMenu(), ResponseType.LongPress)
+        .accessibilityText('打开画布 ' + this.tile.name)
+        .onClick(() => this.onOpen(this.tile.id))
+        .onVisibleAreaChange([0], (visible: boolean) => this.onVisibility(this.tile.id, visible))
+      if (this.tile.renaming) {
+        Column({ space: 4 }) {
+          TextInput({ text: this.tile.renameText, placeholder: '画布名称' }).height(44).width('100%').maxLength(40)
+            .fontColor(AppDesign.text(this.tile.appDark)).backgroundColor(AppDesign.surface(this.tile.appDark)).borderRadius(12)
+            .onChange((value: string) => this.onRenameInput(value)).onSubmit(() => this.onSaveRename(this.tile.id))
+          Row({ space: 4 }) {
+            Button('保存', { type: ButtonType.Capsule }).height(44).layoutWeight(1)
+              .backgroundColor(AppDesign.selected(this.tile.appDark)).fontColor(AppDesign.onSelected(this.tile.appDark))
+              .enabled(!!this.tile.renameText.trim() && !this.tile.busy).onClick(() => this.onSaveRename(this.tile.id))
+            Button('取消', { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }).height(44).layoutWeight(1)
+              .backgroundColor(AppDesign.surface(this.tile.appDark)).fontColor(AppDesign.text(this.tile.appDark))
+              .onClick(() => this.onCancelRename())
+          }.width('100%')
+        }.width('100%')
+      } else {
+        Row({ space: 4 }) {
+          Column({ space: 3 }) {
+            Text(this.tile.name).fontSize(15).fontWeight(FontWeight.Medium).fontColor(AppDesign.text(this.tile.appDark))
+              .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+            Text(this.tile.dimension.replace('*', '×')).fontSize(12).fontColor(AppDesign.muted(this.tile.appDark)).width('100%')
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
+            SymbolGlyph($r('sys.symbol.ellipsis_circle')).fontSize(20).fontColor([AppDesign.muted(this.tile.appDark)]).hitTestBehavior(HitTestMode.None)
+          }.id('shareCanvas_' + this.tile.id).width(44).height(44).backgroundColor(Color.Transparent)
+            .enabled(!this.tile.busy).accessibilityText(this.tile.name + '的更多操作')
+            .bindMenu(this.tileMenu())
+        }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 2, right: 2, top: 4 })
+      }
+    }.width(this.tile.w).position({ x: this.tile.x, y: this.tile.y }).alignItems(HorizontalAlign.Start)
   }
 }

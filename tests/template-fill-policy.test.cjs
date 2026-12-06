@@ -29,6 +29,26 @@ vm.runInNewContext(ts.transpileModule(`export class Store {state={canvasId:'a',c
  const copy=structuredClone(owner);copy.id='duplicated';store.addCard(copy);assert.equal(owner.template.fill,true);assert.equal(copy.template.fill,false);assert.equal(store.state.cards.length,2);
  const imported=[create('import1'),create('import2')];imported.forEach(c=>toggle(c,1));store.addCards(imported);assert.equal(store.state.cards.filter(c=>c.template?.fill).length,1);assert(imported.every(c=>!c.template.fill));
  store.target={canvasId:'b',canvasAspect:2,maxZ:20,cards:[create('target',2)]};toggle(store.target.cards[0],2);await store.copyCardTo(owner,'b');assert.equal(store.target.cards.filter(c=>c.template?.fill).length,1);assert.equal(store.target.cards[0].template.fill,true);assert.equal(owner.template.fill,true);
+ // Add a second and third template via the exact production placement and store methods.
+ for(const aspect of [1,2]){
+  const collage=new env.exports.Store();collage.state.canvasAspect=aspect;
+  const first=factory.makeTemplateCards('flip',aspect,()=> 'first')[0];
+  const second=factory.makeTemplateCards('pet-depth-clock',aspect,()=> 'second')[0];
+  const third=factory.makeTemplateCards('pet-battery',aspect,()=> 'third')[0];
+  policy.placeAddedTemplate(first,collage.state.cards,aspect);collage.addCards([first]);
+  const savedFirst=JSON.stringify(first);
+  policy.placeAddedTemplate(second,collage.state.cards,aspect);collage.addCards([second]);
+  policy.placeAddedTemplate(third,collage.state.cards,aspect);collage.addCards([third]);
+  assert.equal(JSON.stringify(first),savedFirst,'normal insertion preserves the original look and ID');
+  assert.equal(first.template.fill,true);assert.equal(second.template.fill,false);assert.equal(third.template.fill,false);
+  assert.notEqual(second.x,third.x,'new layers avoid putting one preview exactly on top of the other');
+  const reopened=schema.normalizeState(JSON.parse(JSON.stringify(collage.state)));
+  assert.deepEqual(Array.from(reopened.cards,c=>c.id),['first','second','third']);
+  toggle(third,aspect);
+  collage.addCards([], 'third');
+  assert.equal(first.template.fill,false);assert.equal(third.template.fill,true);
+  assert.equal(collage.state.cards.length,3,'explicitly transferring fill never deletes earlier templates');
+ }
  const empty=new env.exports.Store(),full=create('only');toggle(full,1);empty.addCard(full);assert.equal(full.template.fill,true,'empty canvas can accept a full-canvas import');
  console.log(`PASS single full-canvas policy: ${scenarios} ratios; switch/restore, paired undo/redo, ordinary-card isolation, legacy migration, idempotent reopening, actual add/import/duplicate/cross-canvas copy methods`);
 })().catch(e=>{console.error(e);process.exitCode=1;});

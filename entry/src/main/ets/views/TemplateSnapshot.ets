@@ -1,3 +1,4 @@
+import { PetDesktopFrame, petDesktopClip } from '../model/PetTemplatePerformance';
 import { isPetTemplate } from '../model/CardTemplate';
 import { prepareTemplateDigits, preparePetCourseFont, prepareAlbumNewsFont } from '../model/TemplateFont';
 import { layoutTemplateText, TemplateTextLayout } from '../model/TemplateTextLayout';
@@ -37,75 +38,21 @@ export struct TemplateSnapshot {
     if(this.petHop===0||!isPetTemplate(this.card.template?.id??''))return;
     const generation=++this.petMotionGeneration;
     this.petLift=0;this.petShiftX=0;this.petTilt=0;this.petStretch=1;
-    const move: number = this.petHop % 5;
-    const settle = (dur: number = 220): void => {
-      if(generation!==this.petMotionGeneration)return;
-      animateTo({duration:dur,curve:Curve.EaseInOut},()=>{
+    this.stepPetClip(petDesktopClip(this.petHop),0,generation,this.petHop%2===0?1:-1);
+  }
+  private stepPetClip(frames:PetDesktopFrame[],index:number,generation:number,direction:number):void {
+    if(generation!==this.petMotionGeneration)return;
+    const frame=frames[index];
+    if(!frame){
+      animateTo({duration:180,curve:Curve.EaseOut},()=>{
         this.petLift=0;this.petShiftX=0;this.petTilt=0;this.petStretch=1;
       });
-    };
-    if (move === 0) {
-      // Double hop: high spring bounce + playful mini follow-up hop
-      animateTo({duration:135,curve:Curve.EaseOut,onFinish:()=>{
-        if(generation!==this.petMotionGeneration)return;
-        animateTo({duration:145,curve:Curve.EaseInOut,onFinish:()=>{
-          if(generation!==this.petMotionGeneration)return;
-          animateTo({duration:110,curve:Curve.EaseOut,onFinish:()=>settle(160)},()=>{
-            this.petLift=-.065;this.petShiftX=0;this.petTilt=-6;this.petStretch=1.05;
-          });
-        }},()=>{
-          this.petLift=.015;this.petShiftX=0;this.petTilt=2;this.petStretch=.93;
-        });
-      }},()=>{
-        this.petLift=-.13;this.petShiftX=0;this.petTilt=8;this.petStretch=1.08;
-      });
-    } else if (move === 1) {
-      // Happy wiggle: joyful left-right sway
-      animateTo({duration:110,curve:Curve.EaseOut,onFinish:()=>{
-        if(generation!==this.petMotionGeneration)return;
-        animateTo({duration:140,curve:Curve.EaseInOut,onFinish:()=>{
-          if(generation!==this.petMotionGeneration)return;
-          animateTo({duration:120,curve:Curve.EaseInOut,onFinish:()=>settle(150)},()=>{
-            this.petLift=-.04;this.petShiftX=-.035;this.petTilt=-8;this.petStretch=1.03;
-          });
-        }},()=>{
-          this.petLift=-.05;this.petShiftX=.045;this.petTilt=12;this.petStretch=1.04;
-        });
-      }},()=>{
-        this.petLift=-.04;this.petShiftX=-.045;this.petTilt=-12;this.petStretch=1.04;
-      });
-    } else if (move === 2) {
-      // Squish & boing: cute compress down then elastic pop up
-      animateTo({duration:100,curve:Curve.EaseIn,onFinish:()=>{
-        if(generation!==this.petMotionGeneration)return;
-        animateTo({duration:150,curve:Curve.EaseOut,onFinish:()=>settle(230)},()=>{
-          this.petLift=-.14;this.petShiftX=0;this.petTilt=(this.petHop%2===0?-7:7);this.petStretch=1.12;
-        });
-      }},()=>{
-        this.petLift=.035;this.petShiftX=0;this.petTilt=0;this.petStretch=.84;
-      });
-    } else if (move === 3) {
-      // Curious peek: lean sideways & tilt head, then bounce back
-      const dir: number = this.petHop % 2 === 0 ? 1 : -1;
-      animateTo({duration:160,curve:Curve.EaseOut,onFinish:()=>{
-        if(generation!==this.petMotionGeneration)return;
-        animateTo({duration:150,curve:Curve.EaseInOut,onFinish:()=>settle(170)},()=>{
-          this.petLift=-.03;this.petShiftX=-dir*.025;this.petTilt=-dir*5;this.petStretch=1.02;
-        });
-      }},()=>{
-        this.petLift=-.05;this.petShiftX=dir*.065;this.petTilt=dir*13;this.petStretch=1.04;
-      });
-    } else {
-      // Excited cheer: big buoyant leap with joyful tilt flip
-      animateTo({duration:140,curve:Curve.EaseOut,onFinish:()=>{
-        if(generation!==this.petMotionGeneration)return;
-        animateTo({duration:130,curve:Curve.EaseInOut,onFinish:()=>settle(210)},()=>{
-          this.petLift=-.11;this.petShiftX=.03;this.petTilt=13;this.petStretch=1.07;
-        });
-      }},()=>{
-        this.petLift=-.15;this.petShiftX=-.03;this.petTilt=-13;this.petStretch=1.10;
-      });
+      return;
     }
+    animateTo({duration:frame.ms,curve:index===0?Curve.EaseOut:Curve.EaseInOut,
+      onFinish:()=>this.stepPetClip(frames,index+1,generation,direction)},()=>{
+      this.petLift=frame.y;this.petShiftX=direction*frame.x;this.petTilt=direction*frame.tilt;this.petStretch=frame.stretch;
+    });
   }
   private decodedWeatherKey:string='';
   private decodedWeather:WeatherSnapshot|null=null;

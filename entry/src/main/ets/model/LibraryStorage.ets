@@ -47,10 +47,14 @@ export function setLibraryRecoveryLock(context: Context, locked: boolean): void 
   else recoveryLocks.delete(context.databaseDir);
 }
 
+function hasFirstRow(rs: relationalStore.ResultSet): boolean {
+  return rs.rowCount !== 0 && rs.goToFirstRow();
+}
+
 async function readGeneration(store: relationalStore.RdbStore | relationalStore.Transaction): Promise<number> {
   const res = await store.querySql("SELECT value FROM library_values WHERE key='__library_generation'");
   try {
-    if (!res.goToFirstRow()) return 1;
+    if (!hasFirstRow(res)) return 1;
     const n = JSON.parse(res.getString(0)) as number;
     return Number.isSafeInteger(n) && n >= 1 ? n : 1;
   } finally {
@@ -67,7 +71,9 @@ interface TelemetryCapRecord {
   updatedAt?: number;
   attemptedAt?: number;
   refreshState?: string;
+  temp?: string;
   desc?: string;
+  weatherSnapshot?: Object | null;
   events?: Object[];
 }
 
@@ -100,6 +106,13 @@ function scrubVolatileCap(cap: TelemetryCapRecord | null | undefined): void {
     cap.attemptedAt = undefined;
     cap.refreshState = undefined;
     cap.desc = undefined;
+  } else if (cap.k === 'weatherLocal') {
+    cap.weatherSnapshot = undefined;
+    cap.temp = undefined;
+    cap.desc = undefined;
+    cap.updatedAt = undefined;
+    cap.attemptedAt = undefined;
+    cap.refreshState = undefined;
   }
 }
 
@@ -154,7 +167,7 @@ class LibrarySession implements LibraryPreferences {
   async get(key: string, fallback: nativePreferences.ValueType): Promise<nativePreferences.ValueType> {
     if (this.writes.has(key)) { const value = this.writes.get(key); return value === null || value === undefined ? fallback : JSON.parse(value) as nativePreferences.ValueType; }
     const result = await this.db.querySql('SELECT value FROM library_values WHERE key=?', [key]);
-    try { const raw = result.goToFirstRow() ? result.getString(0) : null; if (!this.observed.has(key)) this.observed.set(key, raw); return raw === null ? fallback : JSON.parse(raw) as nativePreferences.ValueType; } finally { result.close(); }
+    try { const raw = hasFirstRow(result) ? result.getString(0) : null; if (!this.observed.has(key)) this.observed.set(key, raw); return raw === null ? fallback : JSON.parse(raw) as nativePreferences.ValueType; } finally { result.close(); }
   }
   async put(key: string, value: nativePreferences.ValueType): Promise<void> { if (artworkKey(key) && !this.observed.has(key)) await this.get(key, ''); this.writes.set(key, JSON.stringify(value)); }
   async delete(key: string): Promise<void> { if (artworkKey(key) && !this.observed.has(key)) await this.get(key, ''); this.writes.set(key, null); }
@@ -173,7 +186,7 @@ class LibrarySession implements LibraryPreferences {
       try {
         const lockRow = await transaction.querySql("SELECT value FROM library_values WHERE key='__recovery_lock'");
         let locked = false;
-        try { locked = lockRow.goToFirstRow(); } finally { lockRow.close(); }
+        try { locked = hasFirstRow(lockRow); } finally { lockRow.close(); }
         if (locked) throw new Error('作品库处于恢复保护状态，已暂停写入');
         const liveGeneration = await readGeneration(transaction);
         if (liveGeneration !== this.sessionGeneration) {
@@ -182,7 +195,7 @@ class LibrarySession implements LibraryPreferences {
         const unchangedArtwork = new Set<string>();
         for (const key of batch.keys()) if (artworkKey(key)) {
           const current = await transaction.querySql('SELECT value FROM library_values WHERE key=?', [key]); let raw: string | null = null;
-          try { if (current.goToFirstRow()) raw = current.getString(0); } finally { current.close(); }
+          try { if (hasFirstRow(current)) raw = current.getString(0); } finally { current.close(); }
           if (!sameCreativeRecord(key, raw, this.observed.get(key) ?? null)) throw new Error('画布已由其他操作更新，请重新打开画布');
           if (raw === (batch.get(key) ?? null)) unchangedArtwork.add(key);
           else changedArtwork = true;
@@ -205,7 +218,7 @@ class LibrarySession implements LibraryPreferences {
             validateLibraryValues(values);
           }
           const counter = await transaction.querySql("SELECT value FROM library_values WHERE key='__commit_sequence'"); let sequence = 0;
-          try { if (counter.goToFirstRow()) sequence = JSON.parse(counter.getString(0)) as number; } finally { counter.close(); }
+          try { if (hasFirstRow(counter)) sequence = JSON.parse(counter.getString(0)) as number; } finally { counter.close(); }
           await transaction.execute("INSERT OR REPLACE INTO library_values(key,value) VALUES('__commit_sequence',?)", [JSON.stringify(sequence + 1)]);
         }
         await transaction.commit();
@@ -230,7 +243,7 @@ async function preserveDraft(db: relationalStore.RdbStore, batch: Map<string, st
   const transaction = await db.createTransaction();
   try {
     const rows = await transaction.querySql('SELECT payload FROM library_drafts WHERE scope=? ORDER BY id DESC LIMIT 1', [scope]); let previous = '';
-    try { if (rows.goToFirstRow()) previous = rows.getString(0); } finally { rows.close(); }
+    try { if (hasFirstRow(rows)) previous = rows.getString(0); } finally { rows.close(); }
     if (previous !== payload) {
       await transaction.execute('INSERT INTO library_drafts(scope,payload,created_at) VALUES(?,?,?)', [scope, payload, Date.now()]);
       await transaction.execute('DELETE FROM library_drafts WHERE scope=? AND id NOT IN (SELECT id FROM library_drafts WHERE scope=? ORDER BY id DESC LIMIT 5)', [scope, scope]);
@@ -264,9 +277,9 @@ async function libraryDatabase(context: Context): Promise<relationalStore.RdbSto
         await db.executeSql('CREATE TABLE IF NOT EXISTS library_drafts(id INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,payload TEXT NOT NULL,created_at INTEGER NOT NULL)');
         const lockCheck = await db.querySql("SELECT value FROM library_values WHERE key='__recovery_lock'");
         let dbLocked = false;
-        try { dbLocked = lockCheck.goToFirstRow(); } finally { lockCheck.close(); }
+        try { dbLocked = hasFirstRow(lockCheck); } finally { lockCheck.close(); }
         if (dbLocked) throw new Error('上次恢复尚未完成，已进入恢复保护并暂停写入');
-        const result = await db.querySql("SELECT value FROM library_values WHERE key='__migrated_v1'"); let migrated = false; try { migrated = result.goToFirstRow(); } finally { result.close(); }
+        const result = await db.querySql("SELECT value FROM library_values WHERE key='__migrated_v1'"); let migrated = false; try { migrated = hasFirstRow(result); } finally { result.close(); }
         if (!migrated) {
           // Missing/corrupt legacy XML is not an empty new library. Never initialize over it.
           const broken = context.preferencesDir + '/fridge_store.broken';
@@ -274,7 +287,33 @@ async function libraryDatabase(context: Context): Promise<relationalStore.RdbSto
           const legacy = await nativePreferences.getPreferences(context, 'fridge_store');
           const values = await legacy.getAll() as Record<string, nativePreferences.ValueType>;
           const artwork: Record<string, string> = {};
-          for (const k of Object.keys(values)) if (artworkKey(k)) artwork[k] = values[k] as string;
+          for (const k of Object.keys(values)) {
+            if (!artworkKey(k)) continue;
+            const rawVal = values[k];
+            if (typeof rawVal === 'string' && rawVal.length > 0) artwork[k] = rawVal;
+          }
+          // Safe legacy 1.0/1.1 migration rescue: if active canvas lives only in fridge_state_json
+          // or a legacy canvas document omits canvasId, repair in-memory before strict validation.
+          if (artwork['fridge_canvases_json']) {
+            try {
+              const cat = JSON.parse(artwork['fridge_canvases_json']) as Record<string, Object>;
+              const activeId = typeof cat['activeId'] === 'string' ? cat['activeId'] as string : '';
+              if (activeId && !artwork['fridge_canvas_' + activeId] && artwork['fridge_state_json']) {
+                artwork['fridge_canvas_' + activeId] = artwork['fridge_state_json'];
+              }
+            } catch (_) { /* Let validateLibraryValues handle truly corrupt catalog JSON. */ }
+          }
+          for (const k of Object.keys(artwork)) {
+            if (!k.startsWith('fridge_canvas_') || k === 'fridge_canvas_specs_json') continue;
+            const expectedId = k.slice('fridge_canvas_'.length);
+            try {
+              const parsed = JSON.parse(artwork[k]) as Record<string, Object>;
+              if (parsed && Array.isArray(parsed['cards']) && !parsed['canvasId']) {
+                parsed['canvasId'] = expectedId;
+                artwork[k] = JSON.stringify(parsed);
+              }
+            } catch (_) { /* Let validateLibraryValues surface corrupt JSON safely. */ }
+          }
           if (Object.keys(artwork).length === 0 && hasExistingSnapshotsOnDisk(context.filesDir)) {
             throw new Error('检测到历史备份但当前数据库为空，已停止初始化空库');
           }
@@ -282,9 +321,17 @@ async function libraryDatabase(context: Context): Promise<relationalStore.RdbSto
           const transaction = await db.createTransaction();
           try {
             // Recheck under the write transaction: a second process must not reimport stale XML.
-            const check = await transaction.querySql("SELECT value FROM library_values WHERE key='__migrated_v1'"); let done = false; try { done = check.goToFirstRow(); } finally { check.close(); }
+            const check = await transaction.querySql("SELECT value FROM library_values WHERE key='__migrated_v1'"); let done = false; try { done = hasFirstRow(check); } finally { check.close(); }
             if (!done) {
-              for (const k of Object.keys(values)) await transaction.execute('INSERT OR IGNORE INTO library_values(key,value) VALUES(?,?)', [k, JSON.stringify(values[k])]);
+              for (const k of Object.keys(values)) {
+                const migratedVal: nativePreferences.ValueType = artworkKey(k) && artwork[k] !== undefined ? artwork[k] : values[k];
+                await transaction.execute('INSERT OR IGNORE INTO library_values(key,value) VALUES(?,?)', [k, JSON.stringify(migratedVal)]);
+              }
+              for (const k of Object.keys(artwork)) {
+                if (values[k] === undefined) {
+                  await transaction.execute('INSERT OR IGNORE INTO library_values(key,value) VALUES(?,?)', [k, JSON.stringify(artwork[k])]);
+                }
+              }
               await transaction.execute("INSERT INTO library_values(key,value) VALUES('__migrated_v1','true')");
             }
             await transaction.commit();
@@ -374,7 +421,7 @@ export async function recoverLibraryFromValues(context: Context, values: Record<
     nextGen = prevGen + 1;
     let prevSeq = 0;
     const seqRow = await tx.querySql("SELECT value FROM library_values WHERE key='__commit_sequence'");
-    try { if (seqRow.goToFirstRow()) prevSeq = JSON.parse(seqRow.getString(0)) as number; } finally { seqRow.close(); }
+    try { if (hasFirstRow(seqRow)) prevSeq = JSON.parse(seqRow.getString(0)) as number; } finally { seqRow.close(); }
     const existing = await tx.querySql('SELECT key FROM library_values');
     const toRemove: string[] = [];
     try {

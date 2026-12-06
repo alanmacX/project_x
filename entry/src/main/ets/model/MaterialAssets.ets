@@ -1,3 +1,4 @@
+import { isGeneratedPetArtwork } from './PetTemplatePerformance';
 import { sampleAlbumEdges } from './AlbumEdges';
 import { imageColorRaster } from './BackgroundInputs';
 import { importAlbumCover } from './AlbumWorker';
@@ -35,16 +36,28 @@ export async function writeMaterialFileAsync(path:string,value:string):Promise<v
   }finally{try{await fileIo.unlink(temporary);}catch(_){}}
 }
 
-export async function readExistingMaterials(filesDir:string):Promise<MaterialAsset[]|null>{
+// Keep a small tombstone for each removed source. Canvases and backups still
+// own the referenced file and may be read into the library again later.
+async function removedMaterialSources(filesDir:string):Promise<string[]>{
+  const path=filesDir+'/material-library-removed.json';
+  if(!fileIo.accessSync(path))return [];
+  const raw=JSON.parse(await fileIo.readText(path)) as string[];
+  if(!Array.isArray(raw))throw new Error('素材库删除记录无法读取');
+  return raw;
+}
+
+export async function readExistingMaterials(filesDir:string,removed?:string[]):Promise<MaterialAsset[]|null>{
   const path=filesDir+'/material-library.json';
   if(!fileIo.accessSync(path))return null;
   const items=JSON.parse(await fileIo.readText(path)) as MaterialAsset[];
   if(!Array.isArray(items))throw new Error('素材库记录无法读取');
-  return items;
+  const excluded=new Set(removed??await removedMaterialSources(filesDir));
+  return items.filter(item=>!isGeneratedPetArtwork(item.original)&&!excluded.has(item.original));
 }
 
 export class MaterialAssets {
   items:MaterialAsset[]=[];
+  private removed:string[]=[];
   private context:Context|null=null;
   private saveQueue:Promise<void>=Promise.resolve();
   private save():void {writeMaterialFile(this.context!.filesDir+'/material-library.json',JSON.stringify(this.items));}
@@ -56,12 +69,26 @@ export class MaterialAssets {
   }
   async init(context:Context):Promise<void>{
     this.context=context;
-    const existing=await readExistingMaterials(context.filesDir);
+    this.removed=await removedMaterialSources(context.filesDir);
+    const existing=await readExistingMaterials(context.filesDir,this.removed);
     if(existing){this.items=existing;return;}
     const item=new MaterialAsset();item.id='sample-tabby';item.name='窗边的猫';item.category='示例';item.aspect=960/1480;
     item.original=await this.resource('sample-tabby.jpg');item.subject=await this.resource('sample-tabby-cutout.png');
-    item.crop.x=0;item.crop.y=0;item.crop.w=1;item.crop.h=1;this.items=[item];await this.flushAsync();
+    item.crop.x=0;item.crop.y=0;item.crop.w=1;item.crop.h=1;
+    this.items=this.removed.includes(item.original)?[]:[item];await this.flushAsync();
   }
+  async removeMany(ids:string[]):Promise<void>{
+    if(!this.context||!ids.length)return;
+    const selection=new Set(ids);
+    const excluded=Array.from(new Set(this.removed.concat(this.items.filter(item=>selection.has(item.id)).map(item=>item.original))));
+    await this.saveQueue.catch(()=>{});
+    await writeMaterialFileAsync(this.context.filesDir+'/material-library-removed.json',JSON.stringify(excluded));
+    this.removed=excluded;
+    this.items=this.items.filter(item=>!selection.has(item.id));
+    // The tombstone is the commit point; compact the old index on success.
+    await this.flushAsync().catch(()=>{});
+  }
+
   private async resource(name:string):Promise<string>{
     const path=this.context!.filesDir+'/'+name;
     if(!fileIo.accessSync(path)){const bytes=await this.context!.resourceManager.getRawFileContent(name),file=await fileIo.open(path,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE);try{await fileIo.write(file.fd,bytes.buffer);}finally{await fileIo.close(file);}}
@@ -70,11 +97,17 @@ export class MaterialAssets {
   async importPhoto():Promise<MaterialAsset|null>{
     const result=await new photoAccessHelper.PhotoViewPicker().select({MIMEType:photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE,maxSelectNumber:1});
     if(!result.photoUris.length)return null;
-    const item=new MaterialAsset();item.id='material_'+Date.now();item.name='照片 '+(this.items.length+1);
-    const path=this.context!.filesDir+'/'+item.id+'.jpg',source=await fileIo.open(result.photoUris[0],fileIo.OpenMode.READ_ONLY);
-    try{const target=await fileIo.open(path,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE);try{await fileIo.copyFile(source.fd,target.fd);}finally{await fileIo.close(target);}}finally{await fileIo.close(source);}
-    const file=await fileIo.open(path,fileIo.OpenMode.READ_ONLY),decoder=image.createImageSource(file.fd);
-    try{const info=await decoder.getImageInfo();item.aspect=info.size.width/info.size.height;}finally{await decoder.release();await fileIo.close(file);}
+    const item=new MaterialAsset();item.id='material_'+Date.now()+'_'+(++materialWriteSequence);item.name='照片 '+(this.items.length+1);
+    const path=this.context!.filesDir+'/'+item.id+'.jpg';
+    try{
+      const source=await fileIo.open(result.photoUris[0],fileIo.OpenMode.READ_ONLY);
+      try{const target=await fileIo.open(path,fileIo.OpenMode.CREATE|fileIo.OpenMode.READ_WRITE|fileIo.OpenMode.TRUNC);try{await fileIo.copyFile(source.fd,target.fd);}finally{await fileIo.close(target);}}finally{await fileIo.close(source);}
+      const file=await fileIo.open(path,fileIo.OpenMode.READ_ONLY),decoder=image.createImageSource(file.fd);
+      try{const info=await decoder.getImageInfo();item.aspect=info.size.width>0&&info.size.height>0?info.size.width/info.size.height:1;}finally{await decoder.release();await fileIo.close(file);}
+    }catch(e){
+      fileIo.unlink(path).catch(()=>{});
+      throw e as Error;
+    }
     item.original='file://'+path;item.crop.x=0;item.crop.y=0;item.crop.w=1;item.crop.h=1;
     this.items.push(item);await this.flushAsync();return item;
   }
@@ -82,7 +115,8 @@ export class MaterialAssets {
     const result=await extractSubject(item.original,this.context!.filesDir);item.subject=result.src;item.crop=result.crop;item.aspect=result.sourceAspect;item.tones=[];await this.flushAsync();
   }
   remember(element:CanvasElement, persistNow:boolean=true):boolean{
-    if(!element.src||this.match(element.src))return false;
+    if(!element.src||element.text.startsWith('pet-pose-')||element.text==='pet-room-backdrop'||element.text==='pet-room-foreground'||
+      isGeneratedPetArtwork(element.src)||this.removed.includes(element.src)||this.match(element.src))return false;
     const item=new MaterialAsset();item.id='saved_'+Date.now()+'_'+this.items.length;item.name='作品中的照片';item.original=element.src;item.subject=element.depthForeground;item.aspect=element.depthSourceAspect||1;item.crop=JSON.parse(JSON.stringify(element.depthCrop)) as ElementBox;
     this.items.push(item);if(persistNow)this.save();return true;
   }
@@ -90,7 +124,7 @@ export class MaterialAssets {
     if(cap.k!=='album')return false;
     let changed=false;
     for(const album of albumLibrary(cap)){
-      if(!album.cover)continue;
+      if(!album.cover||this.removed.includes(album.cover)||isGeneratedPetArtwork(album.cover))continue;
       let item=this.match(album.cover);
       if(!item){item=new MaterialAsset();item.id='album_'+Date.now()+'_'+this.items.length;item.original=album.cover;item.photoSource=false;item.aspect=1;item.crop.w=1;item.crop.h=1;this.items.push(item);}
       const name=item.name||album.title||'专辑封面',tint=album.tint||item.albumTint,edges=album.edges?.length?album.edges:(item.albumEdges??[]);
@@ -162,7 +196,7 @@ async function toneMaterialPhoto(src:string,maskSrc:string,cropJson:string,index
 @Concurrent
 async function prepareMaterialAlbum(src:string,filesDir:string):Promise<string>{
   const input=fileIo.openSync(src.startsWith('file://')?src.slice(7):src,fileIo.OpenMode.READ_ONLY),decoder=image.createImageSource(input.fd);
-  const temporary=filesDir+'/material_cover_'+Date.now()+'.jpg';let pixel:image.PixelMap|null=null,packer:image.ImagePacker|null=null;
+  const temporary=filesDir+'/material_cover_'+Date.now()+'_'+Math.random().toString(36).slice(2)+'.jpg';let pixel:image.PixelMap|null=null,packer:image.ImagePacker|null=null;
   try{
     const info=await decoder.getImageInfo(),ratio=Math.min(1,1000/Math.max(info.size.width,info.size.height));
     const w=Math.max(1,Math.round(info.size.width*ratio)),h=Math.max(1,Math.round(info.size.height*ratio)),edge=Math.min(w,h);

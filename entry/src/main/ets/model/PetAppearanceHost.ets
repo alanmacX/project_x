@@ -39,11 +39,11 @@ export async function projectCurrentPet(state: FridgeState, context: Context, pr
 /** Use the same aspect-specific room pair for editor, gallery and Form; a missing
  * render leaves the card's last good pair in place. */
 export async function loadPetClockRooms(context: Context, profile: PetProfile, dark: boolean,
-  square: boolean, wide: boolean, art: PetAppearanceArtwork): Promise<void> {
-  if (square) {
+  square: boolean, wide: boolean, art: PetAppearanceArtwork,shouldAbort:()=>boolean=()=>false): Promise<void> {
+  if (square&&!shouldAbort()) {
     try { art.roomSquare = await ensurePetClockSpaceFiles(context.resourceManager, context.filesDir, profile, dark, false); } catch (_) {}
   }
-  if (wide) {
+  if (wide&&!shouldAbort()) {
     try { art.roomWide = await ensurePetClockSpaceFiles(context.resourceManager, context.filesDir, profile, dark, true); } catch (_) {}
   }
 }

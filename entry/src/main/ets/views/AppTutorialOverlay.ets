@@ -109,7 +109,6 @@ export struct AppTutorialOverlay {
   @State private demoNightCard: FridgeCard = new FridgeCard();
   @State private demoPinCard: FridgeCard = new FridgeCard();
   @State private demoPetCard: FridgeCard = new FridgeCard();
-  @State private demoPetFrontCard: FridgeCard = new FridgeCard();
   @State private demoRules: SceneRule[] = [];
   @State private demoScenes: CanvasEntry[] = [];
   @State private demoCanvases: CanvasEntry[] = [];
@@ -301,11 +300,7 @@ export struct AppTutorialOverlay {
       this.demoPetCard.template.petBackdrop = 'space';
       this.demoPetCard.template.petForeground = true;
     }
-    this.demoPetFrontCard = this.makeDemoCard('pet-depth-clock', '', true);
-    if (this.demoPetFrontCard.template) {
-      this.demoPetFrontCard.template.petBackdrop = 'space';
-      this.demoPetFrontCard.template.petForeground = false;
-    }
+
   }
 
   private buildDemoSchedules(): void {
@@ -351,25 +346,23 @@ export struct AppTutorialOverlay {
       if (!this.alive) return;
       if (portrait) {
         applyPetTemplatePortrait(this.demoPetCard, portrait, () => 'tut_pet_p1');
-        applyPetTemplatePortrait(this.demoPetFrontCard, portrait, () => 'tut_pet_p2');
       }
       const pair = await this.loadPetRoomBackdrop(false);
       if (!this.alive) return;
       if (pair.backdrop && pair.foreground) {
         setPetClockRoomAssets(this.demoPetCard, pair);
-        setPetClockRoomAssets(this.demoPetFrontCard, pair);
       }
     } catch (_) {}
   }
 
   private schedulePhaseAdvance(): void {
     if (this.demoTimer >= 0) clearTimeout(this.demoTimer);
-    if (!this.alive) return;
+    if (!this.alive || this.demoPhase >= 2) return;
     this.demoTimer = setTimeout((): void => {
       this.demoTimer = -1;
       if (!this.alive) return;
       this.getUIContext().animateTo({ duration: 480, curve: curves.springMotion(0.45, 0.85) }, (): void => {
-        this.demoPhase = (this.demoPhase + 1) % 3;
+        this.demoPhase++;
       });
       this.schedulePhaseAdvance();
     }, 2400);
@@ -379,14 +372,24 @@ export struct AppTutorialOverlay {
     const clamped = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, index));
     if (clamped === this.activeStep) return;
     this.activeStep = clamped;
-    this.demoPhase = 0;
-    this.schedulePhaseAdvance();
+    this.replayDemo();
   }
 
   private goStep(index: number): void {
     const clamped = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, index));
-    this.swiperController.changeIndex(clamped, true);
-    this.selectStep(clamped);
+    if(clamped===this.activeStep)return;
+    if(clamped===this.activeStep+1)this.swiperController.showNext();
+    else if(clamped===this.activeStep-1)this.swiperController.showPrevious();
+    else this.swiperController.changeIndex(clamped,true);
+  }
+
+  private replayDemo(): void {
+    this.demoPhase = 0;
+    this.schedulePhaseAdvance();
+  }
+
+  private stepHasDemo(stepId: string): boolean {
+    return stepId !== 'templates';
   }
 
   private isWideLayout(): boolean {
@@ -396,12 +399,12 @@ export struct AppTutorialOverlay {
   private stageScale(): number {
     if (this.isWideLayout()) {
       const maxW = this.screenWidth * 0.46 - 32;
-      const maxH = this.screenHeight - this.safeTop - this.safeBottom - 104;
-      return Math.max(0.58, Math.min(0.92, maxW / REAL_W, maxH / REAL_H));
+      const maxH = this.screenHeight - this.safeTop - this.safeBottom - 148;
+      return Math.max(0.56, Math.min(0.92, maxW / REAL_W, maxH / REAL_H));
     }
     const maxW = this.screenWidth - 32;
-    const maxH = this.screenHeight - this.safeTop - this.safeBottom - 262;
-    return Math.max(0.58, Math.min(0.94, maxW / REAL_W, maxH / REAL_H));
+    const maxH = this.screenHeight - this.safeTop - this.safeBottom - 302;
+    return Math.max(0.54, Math.min(0.92, maxW / REAL_W, maxH / REAL_H));
   }
 
   private stageDisplayW(): number {
@@ -418,20 +421,15 @@ export struct AppTutorialOverlay {
 
   @Builder
   private touchRing(xPos: number, yPos: number, targetPhase: number) {
-    Stack() {
-      Circle()
-        .width(56)
-        .height(56)
-        .fill(Color.Transparent)
-        .stroke(this.appDark ? '#88FFFFFF' : '#661A1814')
-        .strokeWidth(2)
-        .scale({ x: this.demoPhase === targetPhase ? 1.1 : 0.72, y: this.demoPhase === targetPhase ? 1.1 : 0.72 })
-    }
-    .width(56)
-    .height(56)
-    .position({ x: xPos - 28, y: yPos - 28 })
-    .opacity(this.demoPhase === targetPhase ? 1 : 0)
-    .hitTestBehavior(HitTestMode.None)
+    Row({space:4}) {
+      Text('↖').fontSize(13).fontWeight(FontWeight.Bold).fontColor('#FFFBEB')
+      Text('轻点').fontSize(11).fontWeight(FontWeight.Medium).fontColor('#FFFBEB')
+    }.height(24).padding({left:7,right:7}).borderRadius(9).backgroundColor('#38302A')
+      .shadow({radius:8,color:'#40000000',offsetY:3})
+      .position({x:Math.min(REAL_W-58,xPos+8),y:Math.min(REAL_H-29,yPos+11)})
+      .translate({y:this.demoPhase===targetPhase?0:6})
+      .opacity(this.demoPhase===targetPhase?1:0)
+      .hitTestBehavior(HitTestMode.None)
   }
 
   /** Verbatim Index.ets canvasNavigation() HdsNavigation titleBar */
@@ -967,7 +965,7 @@ export struct AppTutorialOverlay {
 
       Stack({ alignContent: Alignment.Center }) {
         CardFace({
-          card: this.demoPhase === 2 ? this.demoPetFrontCard : this.demoPetCard,
+          card: this.demoPetCard,
           scaleFactor: 1,
           tick: this.tick,
           snapshot: true
@@ -1320,6 +1318,34 @@ export struct AppTutorialOverlay {
   }
 
   @Builder
+  private stageSection(stepId: string) {
+    Column({ space: 10 }) {
+      this.stageFrame(stepId)
+      if (this.stepHasDemo(stepId)) {
+        Button({ type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL }) {
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+              .fontSize(14)
+              .fontColor([AppDesign.text(this.appDark)])
+            Text('重播演示')
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(AppDesign.text(this.appDark))
+          }.hitTestBehavior(HitTestMode.None)
+        }
+        .id('tutorialReplay_' + stepId)
+        .height(34)
+        .padding({ left: 14, right: 16 })
+        .backgroundColor(AppDesign.surface(this.appDark))
+        .border({ width: 0.6, color: this.appDark ? '#28FFFFFF' : '#16000000' })
+        .opacity(this.demoPhase >= 2 ? 1 : 0.78)
+        .onClick((): void => this.replayDemo())
+      }
+    }
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
   private stepTextBlock(step: TutorialStepSpec) {
     Column({ space: 8 }) {
       Text(step.title)
@@ -1409,7 +1435,7 @@ export struct AppTutorialOverlay {
         ForEach(TUTORIAL_STEPS, (step: TutorialStepSpec) => {
           if (this.isWideLayout()) {
             Row({ space: 36 }) {
-              this.stageFrame(step.id)
+              this.stageSection(step.id)
               Column({ space: 20 }) {
                 this.stepTextBlock(step)
               }
@@ -1423,8 +1449,8 @@ export struct AppTutorialOverlay {
             .justifyContent(FlexAlign.Center)
             .alignItems(VerticalAlign.Center)
           } else {
-            Column({ space: 16 }) {
-              this.stageFrame(step.id)
+            Column({ space: 14 }) {
+              this.stageSection(step.id)
               this.stepTextBlock(step)
             }
             .width('100%')
@@ -1437,7 +1463,6 @@ export struct AppTutorialOverlay {
       }
       .width('100%')
       .layoutWeight(1)
-      .index(this.activeStep)
       .indicator(false)
       .loop(false)
       .onChange((index: number): void => this.selectStep(index))

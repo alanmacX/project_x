@@ -62,11 +62,16 @@ export default class FridgeFormAbility extends FormExtensionAbility {
   }
   private register(formId:string,dim:string,remove:boolean=false,width:number=0,height:number=0,editFormId:string='',temporary:boolean=false):Promise<void>{
     this.registrationQueue=this.registrationQueue.catch(()=>{}).then(async()=>{
-      if(remove){await removeWidget(this.context,formId);return;}
+      if(remove){
+        await removeWidget(this.context,formId);
+        try{const receipts=await preferences.getPreferences(this.context,'fridge_widget_live');await receipts.delete('delivery_'+formId);await receipts.flush();}catch(_){}
+        return;
+      }
       const instance=await registerWidget(this.context,formId,dim,editFormId,temporary);
       if(!instance.ownerId&&instance.kind==='desktop'&&width>0&&height>0){
         const prefs=await getLibraryPreferences(this.context);
-        const rects=JSON.parse(await prefs.get('fridge_widget_rects_json','{}') as string) as Record<string,number[]>;
+        let rects:Record<string,number[]>={};
+        try{const parsed=JSON.parse(await prefs.get('fridge_widget_rects_json','{}') as string) as Record<string,number[]>;if(parsed&&typeof parsed==='object')rects=parsed;}catch(_){}
         rects[instance.dimension]=[width,height];await prefs.put('fridge_widget_rects_json',JSON.stringify(rects));await prefs.flush();
       }
     });return this.registrationQueue;
@@ -187,7 +192,7 @@ export default class FridgeFormAbility extends FormExtensionAbility {
         await this.pushForm(formId, false);
         return;
       }
-      if(message?.operation==='configure'){formProvider.openFormEditAbility('ability://WidgetConfigAbility',formId,true);return;}
+      if(message?.operation==='configure'){try{formProvider.openFormEditAbility('ability://WidgetConfigAbility',formId,true);}catch(e){hilog.warn(0,'FridgeForm','configure %{public}s',(e as Error).message);}return;}
       if(message?.operation==='dismissScene') {
         const base=await this.loadState(formId);
         if(dismissScene(base,message.ruleId??'',message.occurrence??'',Date.now())){if(!base.scenePolicyV2){await this.saveStateAndWidgets(base);await this.scheduleForm(formId);return;}const prefs=await getLibraryPreferences(this.context),catalog=readCatalog(await prefs.get('fridge_canvases_json','') as string);catalog.sceneRules=base.sceneRules;await prefs.put('fridge_canvases_json',JSON.stringify(catalog));await prefs.flush();await this.pushForm(formId);await this.scheduleForm(formId);}return;

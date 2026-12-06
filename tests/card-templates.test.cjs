@@ -8,12 +8,12 @@ const previous=fs.readFileSync(reviewDir+'before.tsv','utf8').trim().split('\n')
 const removed=fs.readFileSync(reviewDir+'retired.tsv','utf8').trim().split('\n').slice(1).map(line=>line.split('\t'));
 assert.equal(removed.length,29);
 for(const row of removed)assert.deepEqual(row,previous[Number(row[0])-1]);
-retired.push(...removed.map(row=>row[2]));
+retired.push(...removed.map(row=>row[2]),'pet-countdown');
 const retainedIds=previous.filter(row=>!retired.includes(row[2])).map(row=>row[2]);
 const publicIds=Array.from(t.CARD_TEMPLATES,template=>template.id);
 const singles=t.CARD_TEMPLATES.filter(template=>template.kind!=='ensemble');
 const approvedIds=['album-sleeve-stage','album-ink'];
-assert.equal(singles.length,28);assert.equal(publicIds.length,31);
+assert.equal(singles.length,27);assert.equal(publicIds.length,30);
 assert.deepEqual(publicIds.filter(id=>!approvedIds.includes(id)),retainedIds);
 assert.deepEqual(publicIds.filter(id=>approvedIds.includes(id)),approvedIds);
 assert.equal(t.templateDefinition('album-ambient'),undefined);
@@ -40,7 +40,7 @@ for(const item of t.ALL_CARD_TEMPLATES){
 const dial=f.makeTemplateCards('dial',1,()=>String(++id),now)[0],marks=r.cardTemplateScene(dial,now).marks,rects=marks.filter(m=>m.kind==='rect');assert.equal(rects.length,2);assert.equal(marks.filter(m=>m.kind==='text').length,0);assert.equal(rects[0].angle,48);assert.equal(rects[1].angle,304);assert.ok(rects.every(m=>m.end&&m.h>m.w));
 const photo=f.makeTemplateCards('portrait',1,()=>String(++id),now)[0],el=new s.CanvasElement();Object.assign(el,{kind:'image',src:'file:///photo.webp',depthForeground:'file:///subject.png',depthEnabled:true,depthSourceAspect:1});photo.elements=[el];photo.template.offsetY=.2;let scene=r.cardTemplateScene(photo,now);assert.ok(scene.marks.some(m=>m.layer===3&&m.src===el.depthForeground));photo.template.depth=false;assert.ok(!r.cardTemplateScene(photo,now).marks.some(m=>m.layer===3));
 const state=s.defaultState();state.cards=[new s.FridgeCard()];assert.equal(p.packageScene(JSON.stringify(state),'').version,1);assert.equal(s.normalizeState(state).cards[0].template,undefined);
-console.log('Native card templates: 31 selectable designs and 46 retired designs, 5 canvas ratios, round trips, palette axes, depth layering passed');
+console.log('Native card templates: 30 selectable designs and 47 retired designs, 5 canvas ratios, round trips, palette axes, depth layering passed');
 
 const modelRoot=require('node:path').resolve('entry/src/main/ets/model'),ts=require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript'),moduleCache=new Map();
 function nativeLoad(name){if(moduleCache.has(name))return moduleCache.get(name).exports;const mod={exports:{}};moduleCache.set(name,mod);const code=ts.transpileModule(fs.readFileSync(modelRoot+'/'+name+'.ets','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;vm.runInThisContext('(function(require,module,exports){'+code+'\n})')(key=>nativeLoad(key.replace('./','')),mod,mod.exports);return mod.exports;}

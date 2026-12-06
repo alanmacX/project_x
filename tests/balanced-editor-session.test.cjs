@@ -36,4 +36,5 @@ const popup=new popupEnv.exports.PopupHost();assert.equal(popup.showCardActions(
 for(const panel of ['customizerOpen','materialLibraryOpen']){popup[panel]=true;assert.equal(popup.showCardActions(),false,'canvas delete/edit popup cannot cover '+panel);assert.equal(popup.workspaceChromeVisible(),false);popup[panel]=false;assert.equal(popup.showCardActions(),true);}
 console.log('PASS modal return: opening either panel hides canvas action popup/chrome; closing restores original selection actions');
 
-for(const panel of ['homeToolsOpen','backgroundOpen','scheduleOpen']){popup[panel]=true;assert.equal(popup.showCardActions(),false);popup[panel]=false;}
+popup.homeToolsOpen=true;assert.equal(popup.showCardActions(),false);popup.homeToolsOpen=false;
+for(const panel of ['backgroundOpen','scheduleOpen']){popup[panel]=true;assert.equal(popup.showCardActions(),true,'canvas stays editable while on non-layer tab: '+panel);popup[panel]=false;}

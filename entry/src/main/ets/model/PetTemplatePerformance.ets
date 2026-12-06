@@ -12,12 +12,19 @@ export function isLocalPetPortrait(src: string): boolean {
   return src.startsWith('file://') && /^pet_portrait_(?:v2_|v4_|v5_|v6_|v7_|v8_|v9_)?[a-z0-9_-]+\.png$/.test(file);
 }
 
+/** Generated projections are never user-owned library entries. */
+export function isGeneratedPetArtwork(src:string):boolean {
+  if(!src)return false;
+  const file=src.slice(src.lastIndexOf('/')+1);
+  return isLocalPetPortrait(src)||(src.startsWith('file://')&&/^pet_clock_(?:bg|fg)_v[0-9]+_[a-z0-9_-]+\.png$/.test(file));
+}
+
 export const PET_COUNTDOWN_POSES: PetPortraitPose[] = ['peek', 'cheer', 'lookback'];
 export const PET_WEATHER_POSES: PetPortraitPose[] = ['lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
-export const PET_WIDGET_POSES: PetPortraitPose[] = ['peek', 'cheer', 'lookback', 'sleep'];
+export const PET_WIDGET_POSES: PetPortraitPose[] = ['peek', 'cheer', 'lookback', 'sleep', 'stretch', 'wave'];
 const PET_COURSE_POSES: PetPortraitPose[] = ['cheer', 'sleep'];
-const PET_BATTERY_POSES: PetPortraitPose[] = ['cheer', 'lookback', 'sleep'];
-const PET_CLOCK_POSES: PetPortraitPose[] = ['sleep'];
+const PET_BATTERY_POSES: PetPortraitPose[] = ['cheer', 'lookback', 'sleep', 'stretch'];
+const PET_CLOCK_POSES: PetPortraitPose[] = ['sleep', 'stretch', 'wave'];
 export function petTemplatePoses(id: string): PetPortraitPose[] {
   return id === 'pet-countdown' ? PET_COUNTDOWN_POSES : id === 'pet-timetable' ? PET_COURSE_POSES :
     id === 'pet-battery' ? PET_BATTERY_POSES : id === 'pet-depth-clock' ? PET_CLOCK_POSES :
@@ -31,7 +38,41 @@ export function petWeatherPerformance(condition: string, celsius: number, hour: 
 }
 
 export function petBatteryFace(level: number, charging: boolean, full: boolean, stale: boolean): PetPortraitPose {
-  return stale || level < 0 ? 'rest' : full ? 'lookback' : charging ? 'cheer' : level <= 20 ? 'sleep' : 'rest';
+  return stale || level < 0 ? 'rest' : full ? 'lookback' : charging ? 'cheer' : level <= 20 ? 'sleep' : level >= 80 ? 'stretch' : 'rest';
+}
+
+export function petClockFace(hour:number):PetPortraitPose {
+  if(hour<6||hour>=22)return 'sleep';
+  if(hour<10)return 'wave';
+  if(hour>=12&&hour<15)return 'stretch';
+  return 'rest';
+}
+
+export class PetDesktopFrame {
+  readonly ms:number;
+  readonly y:number;
+  readonly x:number;
+  readonly tilt:number;
+  readonly stretch:number;
+  constructor(ms:number,y:number,x:number,tilt:number,stretch:number){
+    this.ms=ms;this.y=y;this.x=x;this.tilt=tilt;this.stretch=stretch;
+  }
+}
+
+const PET_TAP_CLIPS:PetDesktopFrame[][]=[
+  [new PetDesktopFrame(110,-.04,-.045,-12,1.04),new PetDesktopFrame(140,-.05,.045,12,1.04),new PetDesktopFrame(120,-.04,-.035,-8,1.03)],
+  [new PetDesktopFrame(100,.035,0,0,.84),new PetDesktopFrame(150,-.14,0,7,1.12)],
+  [new PetDesktopFrame(160,-.05,.065,13,1.04),new PetDesktopFrame(150,-.03,-.025,-5,1.02)],
+  [new PetDesktopFrame(140,-.15,-.03,-13,1.10),new PetDesktopFrame(130,-.11,.03,13,1.07)],
+  [new PetDesktopFrame(135,-.13,0,8,1.08),new PetDesktopFrame(145,.015,0,2,.93),new PetDesktopFrame(110,-.065,0,-6,1.05)],
+  [new PetDesktopFrame(160,.01,0,0,.92),new PetDesktopFrame(230,-.07,0,-2,1.19)],
+  [new PetDesktopFrame(125,-.06,.062,7,1.0),new PetDesktopFrame(120,-.11,0,0,1.04),new PetDesktopFrame(125,-.06,-.062,-7,1.0)],
+  [new PetDesktopFrame(150,0,-.055,-8,.98),new PetDesktopFrame(110,-.07,.023,5,1.11),new PetDesktopFrame(160,0,.06,8,.99)]
+];
+
+export function petDesktopClip(pulse:number):PetDesktopFrame[]{
+  const index=(Math.max(1,Math.floor(pulse))-1)%PET_TAP_CLIPS.length;
+  return PET_TAP_CLIPS[index];
 }
 
 export interface PetPerformance {

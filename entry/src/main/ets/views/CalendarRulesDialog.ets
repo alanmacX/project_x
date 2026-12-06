@@ -17,15 +17,18 @@ export struct CalendarRulesDialog {
   @State busy:boolean=false;
   @State error:string='';
   private alive:boolean=true;
+  private dayTimer:number=-1;
   private lessonDialog:CustomDialogController|null=null;
   private dismissDialog():void {this.controller?.close();this.onClose();}
   aboutToAppear():void {this.draft=JSON.parse(JSON.stringify(this.cap)) as CapBlock;}
-  aboutToDisappear():void {this.alive=false;this.lessonDialog?.close();this.lessonDialog=null;}
+  aboutToDisappear():void {this.alive=false;if(this.dayTimer>=0){clearTimeout(this.dayTimer);this.dayTimer=-1;}this.lessonDialog?.close();this.lessonDialog=null;}
   private missingYears():number[] {return missingHolidayYears(this.draft.semester??'',Math.max(1,...(this.draft.courses??[]).map((c)=>c.lastWeek)));}
   private update():void {this.draft=JSON.parse(JSON.stringify(this.draft)) as CapBlock;}
   private day(run:(date:string)=>void,initial:string=dateKey(new Date())):void {
     this.getUIContext().showDatePickerDialog({selected:new Date(initial+'T12:00:00'),onAccept:(value:DatePickerResult)=>{
-      const key=dateKey(new Date(value.year??2026,value.month??0,value.day??1));setTimeout(()=>{if(this.alive)run(key);},100);
+      const key=dateKey(new Date(value.year??2026,value.month??0,value.day??1));
+      if(this.dayTimer>=0)clearTimeout(this.dayTimer);
+      this.dayTimer=setTimeout(()=>{this.dayTimer=-1;if(this.alive)run(key);},100);
     }});
   }
   private setDays(rules:TeachingDay[]):void {

@@ -157,7 +157,12 @@ export struct BoardCard {
   @State atMinimum: boolean = false;
   private copyCard(): FridgeCard {
     const copy = new FridgeCard();
-    if(this.card.template!==undefined)copy.template=copyCardTemplate(this.card.template);copy.id = this.card.id; copy.groupId = this.card.groupId;
+    if (this.card.template !== undefined) copy.template = copyCardTemplate(this.card.template);
+    if (this.card.memento !== undefined) copy.memento = this.card.memento;
+    if (this.card.html !== undefined) copy.html = this.card.html;
+    copy.id = this.card.id;
+    copy.hidden = this.card.hidden;
+    copy.groupId = this.card.groupId;
     copy.x = this.card.x;
     copy.y = this.card.y;
     copy.w = this.card.w;
@@ -171,13 +176,20 @@ export struct BoardCard {
     copy.ink = this.card.ink;
     copy.capability = this.card.capability;
     copy.capBox = this.card.capBox;
+    copy.capFree = this.card.capFree;
     copy.elements = this.card.elements;
     copy.subjectPhoto = this.card.subjectPhoto;
     copy.subjectBorder = this.card.subjectBorder;
     copy.subjectAspect = this.card.subjectAspect;
     copy.subjectInk = this.card.subjectInk;
     copy.subjectVersion = this.card.subjectVersion;
+    copy.subjectDepth = this.card.subjectDepth;
+    copy.depthCapabilityFront = this.card.depthCapabilityFront;
+    copy.depthGroup = this.card.depthGroup;
+    copy.depthPass = this.card.depthPass;
+    copy.depthOwnerId = this.card.depthOwnerId;
     copy.cutout = this.card.cutout;
+    copy.reliefSrc = this.card.reliefSrc;
     copy.outline = this.card.outline;
     copy.renderContourKey = this.card.renderContourKey;
     copy.inDoor = this.card.inDoor;

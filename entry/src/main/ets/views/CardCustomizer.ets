@@ -37,6 +37,7 @@ import { ColorSetting } from './ColorSetting';
 import { MaterialAssets, MaterialAsset } from '../model/MaterialAssets';
 import { MinutePulse } from '../model/MinutePulse';
 import { AppDesign } from '../model/AppDesign';
+import { sheetBackground } from '../model/ChromeMaterial';
 import { navigationChrome } from '../model/NavigationChrome';
 import { menuBackground, immersiveChrome } from '../model/ChromeMaterial';
 import { ambientSourceLight, illuminatedPillLight } from '../model/SpatialLight';
@@ -92,6 +93,8 @@ export struct CardCustomizer {
   onPick: (asset: MaterialAsset, subject: boolean) => void = () => {};
   @State ready: boolean = false;
   @State assetsReady: boolean = false;
+  @State private selectingAssets: boolean = false;
+  @State private selectedAssets: string[] = [];
   @State busy: boolean = false;
   @State error: string = '';
   @StorageProp('fridgeWeatherDisplayV1') private cachedWeather: string = '';
@@ -348,7 +351,7 @@ export struct CardCustomizer {
           const coverUri = item.albumCover || item.original;
           this.face.capability.albumItems = (this.face.capability.albumItems ?? []).filter((a: AlbumCover): boolean => a.cover === coverUri);
         }
-      } catch (e) { this.toast((e as Error).message); return; } finally { this.busy = false; }
+      } catch (e) { this.toast((e as Error).message); return; } finally { if (this.alive) this.busy = false; }
     } else {
       this.attachPhoto(this.face, item, false);
       this.toneIndex = 0;
@@ -369,7 +372,7 @@ export struct CardCustomizer {
       if (!this.alive) return;
       this.sheet = false;
       this.onPick(item, this.libraryPurpose !== 'album' && this.subjectMaterial);
-    } catch (e) { this.toast((e as Error).message); } finally { this.busy = false; }
+    } catch (e) { this.toast((e as Error).message); } finally { if (this.alive) this.busy = false; }
   }
 
   private label(card: FridgeCard): string {
@@ -718,7 +721,7 @@ export struct CardCustomizer {
           await this.useMaterial(item);
         }
       }
-    } catch (e) { this.toast((e as Error).message); } finally { this.busy = false; }
+    } catch (e) { this.toast((e as Error).message); } finally { if (this.alive) this.busy = false; }
   }
 
   private async extract(): Promise<void> {
@@ -730,7 +733,7 @@ export struct CardCustomizer {
       await this.library.cutout(asset.id);
       this.assets = this.library.items.slice();
       this.toast('主体已存入素材库');
-    } catch (e) { this.toast((e as Error).message); } finally { this.busy = false; }
+    } catch (e) { this.toast((e as Error).message); } finally { if (this.alive) this.busy = false; }
   }
 
   private async tone(index: number): Promise<void> {
@@ -745,7 +748,7 @@ export struct CardCustomizer {
         this.toneIndex = index;
         this.publishFace();
       }
-    } catch (e) { this.toast((e as Error).message); } finally { this.busy = false; }
+    } catch (e) { this.toast((e as Error).message); } finally { if (this.alive) this.busy = false; }
   }
 
   private variants(): TemplateDefinition[] {
@@ -1100,7 +1103,7 @@ export struct CardCustomizer {
                   icon: new SymbolGlyphModifier($r('sys.symbol.plus')).fontSize(20).fontColor([AppDesign.text(this.appDark)]),
                   label: '导入照片',
                   type: IconStyleMode.NORMAL,
-                  isEnabled: this.assetsReady && !this.busy,
+                  isEnabled: this.assetsReady && !this.busy && !this.selectingAssets,
                   action: () => { this.materialTarget = this.libraryMode ? this.materialTarget : 'library'; this.importPhoto(); }
                 }
               }
@@ -1121,6 +1124,34 @@ export struct CardCustomizer {
       .hitTestBehavior(HitTestMode.Transparent)
     }.width('100%').height('100%')
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+  }
+
+  private toggleAssetSelection(id:string):void {
+    if(this.busy)return;
+    this.selectedAssets=this.selectedAssets.includes(id)?this.selectedAssets.filter(key=>key!==id):this.selectedAssets.concat([id]);
+  }
+
+  private confirmAssetRemoval():void {
+    if(this.busy||!this.selectedAssets.length)return;
+    const ids=this.selectedAssets.slice();
+    this.getUIContext().showAlertDialog({
+      title:'移出 '+ids.length+' 项素材？',
+      message:'已经使用这些素材的画布不受影响。',
+      primaryButton:{value:'取消',action:()=>{}},
+      secondaryButton:{value:'移出',fontColor:'#C43A35',action:()=>this.removeAssets(ids)}
+    });
+  }
+
+  private async removeAssets(ids:string[]):Promise<void> {
+    if(this.busy)return;
+    this.busy=true;
+    try{
+      await this.library.removeMany(ids);
+      if(!this.alive)return;
+      this.assets=this.library.items.slice();
+      this.selectingAssets=false;this.selectedAssets=[];
+    }catch(e){if(this.alive)this.toast((e as Error).message);}
+    finally{this.busy=false;}
   }
 
   @Builder
@@ -1160,6 +1191,22 @@ export struct CardCustomizer {
             .onClick(() => this.importPhoto())
         }
       }.width('100%')
+
+      if(!inSheet&&this.libraryMode&&this.libraryPurpose==='all'&&this.assetsReady&&!this.error&&(this.assets.length>0||this.selectingAssets)){
+        Row({space:10}){
+          Text(this.selectingAssets?'已选 '+this.selectedAssets.length+' 项':'管理素材')
+            .fontSize(13).fontColor(AppDesign.muted(this.appDark)).layoutWeight(1)
+          if(this.selectingAssets){
+            Button('移出',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
+              .height(36).fontColor('#C43A35').backgroundColor(AppDesign.control(this.appDark))
+              .enabled(this.selectedAssets.length>0&&!this.busy).onClick(()=>this.confirmAssetRemoval())
+          }
+          this.chip(this.selectingAssets?'取消':'多选',false,()=>{
+            if(this.busy)return;
+            this.selectingAssets=!this.selectingAssets;this.selectedAssets=[];
+          })
+        }.width('100%')
+      }
 
       if (this.error) {
         Column({ space: 10 }) {
@@ -1211,7 +1258,8 @@ export struct CardCustomizer {
                   .aspectRatio(1)
                   .borderRadius(18)
                   .backgroundColor(AppDesign.surface(this.appDark))
-                  .border({ width: 0.5, color: AppDesign.border(this.appDark) })
+                  .border({ width: this.selectingAssets&&!inSheet&&this.selectedAssets.includes(asset.id)?3:0.5,
+                    color: this.selectingAssets&&!inSheet&&this.selectedAssets.includes(asset.id)?AppDesign.selected(this.appDark):AppDesign.border(this.appDark) })
                 Text(asset.name)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1234,8 +1282,10 @@ export struct CardCustomizer {
                 curve: curves.interpolatingSpring(0, 1, 230, 22),
                 delay: !inSheet ? (this.libraryExpanded ? 32 + Math.min(idx, 10) * 30 : Math.min(idx, 6) * 12) : 0
               })
+              .accessibilityDescription(this.selectingAssets&&!inSheet?(this.selectedAssets.includes(asset.id)?'已选中':'未选中'):'')
               .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
               .onClick(() => {
+                if(!inSheet&&this.selectingAssets){this.toggleAssetSelection(asset.id);return;}
                 if (!inSheet && !this.libraryMode) { this.materialTarget = 'library'; this.sheet = true; }
                 this.useMaterial(asset);
               })
@@ -1726,16 +1776,6 @@ export struct CardCustomizer {
     Column({ space: 10 }) {
       if (this.face.template?.id === 'pet-depth-clock') {
         Column({ space: 10 }) {
-          SettingsSegmented({
-            labels: ['穿插景深', '时间在前'],
-            selectedIndex: this.face.template.petForeground !== false ? 0 : 1,
-            appDark: this.appDark,
-            onSelect: (index: number) => {
-              if (this.face.template?.id !== 'pet-depth-clock') return;
-              this.face.template.petForeground = index === 0 ? undefined : false;
-              this.publishFace();
-            }
-          })
           SettingsSegmented({
             labels: ['纯色底', '跟随小贴空间'],
             selectedIndex: this.face.template.petBackdrop === 'space' ? 1 : 0,
@@ -2430,7 +2470,7 @@ export struct CardCustomizer {
           keyboardAvoidMode: SheetKeyboardAvoidMode.TRANSLATE_AND_RESIZE,
           showClose: false,
           dragBar: true,
-          backgroundColor: this.appDark ? '#1C1C1E' : '#F6F4EF',
+          backgroundColor: sheetBackground(this.appDark),
           maskColor: this.appDark ? '#88000000' : '#40000000',
           blurStyle: BlurStyle.NONE,
           onWillDismiss: (action: DismissSheetAction) => {

@@ -10,6 +10,7 @@ export class WidgetInstance {
 }
 export class WidgetGuard { context:Context; instance:WidgetInstance; constructor(context:Context,instance:WidgetInstance){this.context=context;this.instance=instance;} }
 const connections:Map<string,Promise<relationalStore.RdbStore>>=new Map();
+function hasFirstRow(result:relationalStore.ResultSet):boolean{return result.rowCount!==0&&result.goToFirstRow();}
 export function widgetDimension(value:Object|undefined):string {
   if(value===2||value==='2'||value==='2*2')return '2*2';
   if(value===3||value==='3'||value==='2*4')return '2*4';
@@ -33,24 +34,35 @@ function record(result:relationalStore.ResultSet):WidgetInstance{
 const columns='form_id,dimension,canvas_id,owner_id,kind,revision,removed';
 export async function widgetInstance(context:Context,id:string):Promise<WidgetInstance|null>{
   if(!id)return null;const result=await (await database(context)).querySql('SELECT '+columns+' FROM widget_instances WHERE form_id=?',[id]);
-  try{return result.goToFirstRow()?record(result):null;}finally{result.close();}
+  try{return hasFirstRow(result)?record(result):null;}finally{result.close();}
 }
 export async function widgetInstances(context:Context,includePreviews:boolean=false):Promise<WidgetInstance[]>{
-  await importLegacyWidgets(context);const result=await (await database(context)).querySql('SELECT '+columns+" FROM widget_instances WHERE removed=0"+(includePreviews?'':" AND kind='desktop'"));
+  await importLegacyWidgets(context);
+  const result=await (await database(context)).querySql('SELECT '+columns+" FROM widget_instances WHERE removed=0"+(includePreviews?'':" AND kind='desktop'"));
   const items:WidgetInstance[]=[];try{while(result.goToNextRow())items.push(record(result));}finally{result.close();}return items;
 }
 /** INSERT OR IGNORE is idempotent across processes; never rewrite an existing choice. */
 export async function importLegacyWidgets(context:Context):Promise<void>{
-  const db=await database(context);
   const prefs=await getLibraryPreferences(context);
-  const dims=JSON.parse(await prefs.get('fridge_form_dims_json','{}') as string) as Record<string,string>;
-  const bindings=JSON.parse(await prefs.get('fridge_form_bindings_json','{}') as string) as Record<string,string>;
+  const rawDims=await prefs.get('fridge_form_dims_json','') as string;
+  if(!rawDims||rawDims==='{}')return;
+  let dims:Record<string,string>={};
+  try{const parsed=JSON.parse(rawDims) as Record<string,string>;if(parsed&&typeof parsed==='object')dims=parsed;}catch(_){return;}
+  const ids=Object.keys(dims);
+  if(ids.length===0)return;
+  const db=await database(context);
+  let bindings:Record<string,string>={};
+  try{const parsed=JSON.parse(await prefs.get('fridge_form_bindings_json','{}') as string) as Record<string,string>;if(parsed&&typeof parsed==='object')bindings=parsed;}catch(_){}
   const raw=await prefs.get('fridge_canvases_json','') as string,catalog=readCatalog(raw);
-  const followed=raw&&(JSON.parse(raw) as Record<string,Object>)['desktopFollowsSelection']===true;
-  for(const id of Object.keys(dims)){
+  let followed=false;
+  try{followed=!!raw&&(JSON.parse(raw) as Record<string,Object>)['desktopFollowsSelection']===true;}catch(_){}
+  for(const id of ids){
     const existing=await widgetInstance(context,id);
     if(existing){
-      if(!existing.removed&&existing.kind==='legacy'){const native=await nativeWidgetDimension(id);if(native)await db.executeSql("UPDATE widget_instances SET dimension=?,kind='desktop',revision=revision+1 WHERE form_id=? AND kind='legacy' AND removed=0",[native,id]);}
+      if(!existing.removed&&existing.kind==='legacy'){
+        const native=await nativeWidgetDimension(id);
+        if(native)await db.executeSql("UPDATE widget_instances SET dimension=?,kind='desktop',revision=revision+1 WHERE form_id=? AND kind='legacy' AND removed=0",[native,id]);
+      }
       continue;
     }
     const reported=await nativeWidgetDimension(id),dimension=reported||widgetDimension(dims[id]);if(!dimension)continue;
@@ -115,7 +127,7 @@ export async function acquireWidgetDelivery(guard:WidgetGuard):Promise<string>{
     if(!await widgetGuardCurrent(guard))return '';
     const now=Date.now();await db.executeSql('UPDATE widget_instances SET lease_token=?,lease_until=? WHERE form_id=? AND removed=0 AND revision=? AND lease_until<?',[token,now+120000,guard.instance.id,guard.instance.revision,now]);
     const result=await db.querySql('SELECT lease_token FROM widget_instances WHERE form_id=?',[guard.instance.id]);
-    try{if(result.goToFirstRow()&&result.getString(0)===token)return token;}finally{result.close();}
+    try{if(hasFirstRow(result)&&result.getString(0)===token)return token;}finally{result.close();}
     await new Promise<void>(resolve=>setTimeout(resolve,80));
   }
   throw new Error('小组件正在刷新，请稍后重试');

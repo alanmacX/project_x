@@ -9,7 +9,7 @@ import { validDay } from './HolidayCalendar';
 import { activeAlbum, albumLibrary } from './AlbumRotation';
 import { FridgeCard, CapBlock, CanvasElement } from './CardSchema';
 import { ADAPTIVE_ALBUM_IDS, isPetTemplate } from './CardTemplate';
-import { petBatteryFace, petCountdownPerformance, petPoseSource, petDuetOffset } from './PetTemplatePerformance';
+import { petClockFace, petBatteryFace, petCountdownPerformance, petPoseSource, petDuetOffset } from './PetTemplatePerformance';
 import { deriveAlbumScheme } from './AlbumAdaptiveColor';
 import { calendarCells, progressOf, daysLeftOf } from './CapabilityCalendar';
 import { clockOffset, clockCity, lunarReading } from './TimeCapabilities';
@@ -1281,7 +1281,7 @@ export function cardTemplateScene(card: FridgeCard, tick: number): TemplateScene
         if (hasMatchedSpace) {
             // Matched 3D space foreground already renders XiaoTie in exact perspective.
         } else if (photo) {
-            const face = performance?.pose ?? (!photo.depthEnabled && (hour < 6 || hour >= 22) ? 'sleep' : 'rest');
+            const face = performance?.pose ?? (photo.depthEnabled?'rest':petClockFace(hour));
             const posed = petPoseSource(card.elements, face);
             const src = posed || (clock && photo.depthEnabled && photo.depthForeground ? photo.depthForeground : photo.src);
             const portrait = image(src, px, py, size, size, front ? 3 : 1);

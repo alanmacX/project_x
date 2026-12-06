@@ -1,8 +1,9 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { fileIo } from '@kit.CoreFileKit';
-import { PetPoseAsset, petTemplatePoses } from '../model/PetTemplatePerformance';
+import { PetPortraitPose, PetPoseAsset, petTemplatePoses } from '../model/PetTemplatePerformance';
 import { PetClockSpaceFiles, setPetClockRoomAssets } from '../model/PetAppearanceProjection';
 import { prepareTemplateDigits } from '../model/TemplateFont';
-import { CARD_TEMPLATES, CURATED_FEATURED_IDS, ADAPTIVE_ALBUM_IDS, PET_TEMPLATE_IDS, isPetTemplate, TemplateDefinition } from '../model/CardTemplate';
+import { CARD_TEMPLATES, CURATED_FEATURED_IDS, PET_TEMPLATE_IDS, isPetTemplate, TemplateDefinition } from '../model/CardTemplate';
 import { BOARD_W, FridgeCard, CapBlock, CanvasElement, AgendaItem, CourseItem, AlbumCover } from '../model/CardSchema';
 import { makeTemplateCards, applyPetTemplatePortrait, applyPetPoseAssets } from '../model/TemplateFactory';
 import { cardCapabilities } from '../model/TemplateSources';
@@ -21,10 +22,13 @@ interface PickerGroup {
 
 const PICKER_GROUPS: PickerGroup[] = [
   { key: 'featured', label: '精选', subKinds: [], subLabels: [] },
+  { key: 'all', label: '全部', subKinds: [], subLabels: [] },
   { key: 'pet', label: '小贴空间', subKinds: [], subLabels: [] },
-  { key: 'spatial', label: '景深与封面', subKinds: ['all', 'depth', 'album'], subLabels: ['全部', '景深照片', '音乐专辑'] },
+  { key: 'depth', label: '景深照片', subKinds: [], subLabels: [] },
+  { key: 'album', label: '音乐封面', subKinds: [], subLabels: [] },
   { key: 'time', label: '时间与日历', subKinds: ['all', 'clock', 'date', 'calendar', 'lunar', 'worldclock', 'dayprogress', 'yearprogress'], subLabels: ['全部', '时钟', '日期', '台历', '农历', '世界钟', '今日进度', '年度进度'] },
-  { key: 'life', label: '日程与记录', subKinds: ['all', 'weatherLocal', 'agenda', 'timetable', 'countdown', 'anniversary', 'battery'], subLabels: ['全部', '天气', '日程', '课程表', '倒数日', '纪念日', '电量'] },
+  { key: 'life', label: '日程与记录', subKinds: ['all', 'agenda', 'timetable', 'countdown', 'anniversary'], subLabels: ['全部', '日程', '课程表', '倒数日', '纪念日'] },
+  { key: 'status', label: '天气与电量', subKinds: ['all', 'weatherLocal', 'battery'], subLabels: ['全部', '天气', '电量'] },
   { key: 'ensemble', label: '一体表盘', subKinds: [], subLabels: [] }
 ];
 
@@ -71,9 +75,11 @@ export struct CardTemplatePicker {
   @State tab: number = 0;
   @State groupKey: string = 'featured';
   @State subFilter: string = 'all';
+  @State private searching:boolean=false;
+  @State private searchText:string='';
   @State gridWidth: number = 300;
   @State creativePressed: boolean = false;
-  loadPetPoses: (shouldAbort?: () => boolean) => Promise<PetPoseAsset[]> = async (): Promise<PetPoseAsset[]> => [];
+  loadPetPoses: (poses:PetPortraitPose[],shouldAbort?: () => boolean) => Promise<PetPoseAsset[]> = async (): Promise<PetPoseAsset[]> => [];
   @State private petPoses: PetPoseAsset[] = [];
   @State private petPortrait: string = '';
   @State private samplePhoto: string = '';
@@ -93,6 +99,7 @@ export struct CardTemplatePicker {
     prepareTemplateDigits(this.getUIContext());
     this.tick = Math.floor(Date.now() / 60000) * 60000;
     this.source.replace(this.items());
+    this.selectGroup(this.groupKey);
     this.prepareSampleAssets();
   }
 
@@ -137,7 +144,7 @@ export struct CardTemplatePicker {
       this.source.replace(this.items());
     }
     const needsPet = this.items().some((t: TemplateDefinition): boolean => isPetTemplate(t.id));
-    if (needsPet && !this.clockRoomRequested) {
+    if (this.items().some(t=>t.id==='pet-depth-clock') && !this.clockRoomRequested) {
       this.clockRoomRequested = true;
       this.loadPetRoomBackdrop(this.isWidePreview()).then((pair: PetClockSpaceFiles): void => {
         if (this.active && pair.backdrop && pair.foreground) {
@@ -147,13 +154,13 @@ export struct CardTemplatePicker {
         }
       }).catch((): void => {});
     }
-    if (needsPet && !this.batteryRequested) {
+    if (this.items().some(t=>t.id==='pet-battery') && !this.batteryRequested) {
       this.batteryRequested = true;
       this.loadPetBattery().then((cap: CapBlock): void => {
         if (this.active && cap.k === 'battery') this.petBattery = cap;
       }).catch((): void => {});
     }
-    if (needsPet && !this.coursesRequested) {
+    if (this.items().some(t=>t.id==='pet-timetable') && !this.coursesRequested) {
       this.coursesRequested = true;
       this.loadPetTimetable().then((cap: CapBlock): void => {
         if (this.active && cap.k === 'timetable') this.petCourses = cap;
@@ -167,7 +174,7 @@ export struct CardTemplatePicker {
           this.requestPetPoses();
         }
       }).catch((): void => {}).finally((): void => { this.portraitPending = false; });
-    } else if (needsPet && this.petPortrait && this.petPoses.length === 0) {
+    } else if (needsPet && this.petPortrait) {
       this.requestPetPoses();
     }
   }
@@ -178,10 +185,19 @@ export struct CardTemplatePicker {
 
   private requestPetPoses(): void {
     if (this.posesPending || !this.active || !this.hasPetItems()) return;
+    const items=this.items();
+    const poses=Array.from(new Set<PetPortraitPose>(items.flatMap(t=>petTemplatePoses(t.id))))
+      .filter(pose=>!this.petPoses.some(asset=>asset.pose===pose));
+    if(!poses.length)return;
+    const key=this.groupKey+'|'+this.subFilter+'|'+this.searchText;
     this.posesPending = true;
-    this.loadPetPoses((): boolean => !this.active || !this.hasPetItems()).then((assets: PetPoseAsset[]): void => {
-      if (this.active && this.hasPetItems() && assets.length > 0) this.petPoses = assets;
-    }).catch((): void => {}).finally((): void => { this.posesPending = false; });
+    this.loadPetPoses(poses,():boolean=>!this.active||key!==this.groupKey+'|'+this.subFilter+'|'+this.searchText)
+      .then((assets:PetPoseAsset[]):void=>{if(this.active&&assets.length)this.petPoses=this.petPoses.concat(assets);})
+      .catch(()=>{})
+      .finally(()=>{
+        this.posesPending=false;
+        if(this.active&&key!==this.groupKey+'|'+this.subFilter+'|'+this.searchText)this.requestPetPoses();
+      });
   }
 
   private isWidePreview(): boolean {
@@ -190,11 +206,11 @@ export struct CardTemplatePicker {
 
   private columns(): number {
     if (this.isWidePreview()) return this.gridWidth >= 488 ? 3 : 2;
-    return this.gridWidth >= 860 ? 4 : this.gridWidth >= 488 ? 3 : 2;
+    return this.gridWidth >= 780 ? 4 : this.gridWidth >= 488 ? 3 : 2;
   }
 
   private thumbnailWidth(): number {
-    return Math.max(64, Math.min(220, (this.gridWidth - (this.columns() - 1) * 12) / this.columns() - 2));
+    return Math.max(64, Math.min(230, (this.gridWidth - (this.columns() - 1) * 12) / this.columns() - 2));
   }
 
   private thumbnailHeight(): number {
@@ -359,6 +375,16 @@ export struct CardTemplatePicker {
   }
 
   private items(): TemplateDefinition[] {
+    const query=this.searchText.trim().toLowerCase();
+    if(query){
+      return CARD_TEMPLATES.filter(t=>{
+        const aliases=PICKER_GROUPS.flatMap(g=>g.subKinds.includes(t.kind)?[g.label,g.subLabels[g.subKinds.indexOf(t.kind)]]:[]);
+        return [t.name,t.id,t.kind,isPetTemplate(t.id)?'小贴':'',...aliases].some(label=>label.toLowerCase().includes(query));
+      });
+    }
+    if(this.groupKey==='all')return CARD_TEMPLATES;
+    if(this.groupKey==='depth')return CARD_TEMPLATES.filter(t=>DEPTH_SHOWCASE_IDS.includes(t.id));
+    if(this.groupKey==='album')return CARD_TEMPLATES.filter(t=>t.kind==='album');
     if (this.groupKey === 'pet') {
       return CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => PET_TEMPLATE_IDS.includes(t.id));
     }
@@ -369,15 +395,6 @@ export struct CardTemplatePicker {
         if (found) out.push(found);
       }
       return out;
-    }
-    if (this.groupKey === 'spatial') {
-      if (this.subFilter === 'depth') {
-        return CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => DEPTH_SHOWCASE_IDS.includes(t.id));
-      }
-      if (this.subFilter === 'album') {
-        return CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => t.kind === 'album');
-      }
-      return CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => DEPTH_SHOWCASE_IDS.includes(t.id) || ADAPTIVE_ALBUM_IDS.includes(t.id) || t.kind === 'album');
     }
     if (this.groupKey === 'ensemble') {
       return CARD_TEMPLATES.filter((t: TemplateDefinition): boolean => t.kind === 'ensemble');
@@ -417,6 +434,14 @@ export struct CardTemplatePicker {
         .visualEffect(illuminatedPillLight(false))
         .onClick(() => this.onMaterials())
 
+        Button({type:ButtonType.Circle,buttonStyle:ButtonStyleMode.NORMAL}){
+          SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(18).fontColor([AppDesign.text(this.appDark)])
+        }.width(44).height(44).backgroundColor(AppDesign.surface(this.appDark)).accessibilityText(this.searching?'关闭搜索':'搜索模板')
+          .onClick(()=>{
+            this.searching=!this.searching;this.tab=0;
+            if(!this.searching){this.searchText='';this.source.replace(this.items());this.selectGroup(this.groupKey);}
+          })
+
         Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.NORMAL }) {
           SymbolGlyph($r('sys.symbol.xmark'))
             .fontSize(17)
@@ -433,40 +458,47 @@ export struct CardTemplatePicker {
       }
       .height(44)
       .width('100%')
+      .padding({ left: 20, right: 20 })
 
-      Row({ space: 4 }) {
-        ForEach(['模板库', '自由创作'], (label: string, index: number) => {
-          Button(label, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-            .height(40).layoutWeight(1).fontSize(14).fontWeight(FontWeight.Medium)
-            .fontColor(AppDesign.choiceText(this.appDark, this.tab === index))
-            .backgroundColor(this.tab === index ? AppDesign.selected(this.appDark) : Color.Transparent)
-            .accessibilityDescription(this.tab === index ? '已选中' : '')
-            .onClick((): void => { this.tab = index; })
-        }, (label: string): string => label)
-      }.width('100%').padding(3).borderRadius(24).backgroundColor(AppDesign.surface(this.appDark))
+      if(this.searching){
+        Row() {
+          TextInput({text:this.searchText,placeholder:'搜索名称或用途，例如天气'})
+            .height(44).width('100%').fontSize(15).fontColor(AppDesign.text(this.appDark)).backgroundColor(AppDesign.surface(this.appDark))
+            .onChange((value:string)=>{
+              this.searchText=value;this.source.replace(this.items());this.gridScroller.scrollToIndex(0,false);
+              this.selectGroup(this.groupKey,this.subFilter);
+            })
+        }.width('100%').padding({ left: 20, right: 20 })
+      }else{
+        Scroll(){
+          Row({space:8}){
+            Button('自由创作',{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
+              .height(40).padding({left:14,right:14}).fontSize(13).fontWeight(FontWeight.Medium)
+              .fontColor(AppDesign.choiceText(this.appDark,this.tab===1))
+              .backgroundColor(AppDesign.choice(this.appDark,this.tab===1))
+              .accessibilityDescription(this.tab===1?'已选中':'')
+              .onClick(()=>{this.tab=1;})
+            ForEach(PICKER_GROUPS,(group:PickerGroup)=>{
+              Button(group.label,{type:ButtonType.Capsule,buttonStyle:ButtonStyleMode.NORMAL})
+                .height(40).padding({left:13,right:13}).fontSize(13)
+                .fontWeight(this.tab===0&&this.groupKey===group.key?FontWeight.Medium:FontWeight.Normal)
+                .fontColor(AppDesign.choiceText(this.appDark,this.tab===0&&this.groupKey===group.key))
+                .backgroundColor(AppDesign.choice(this.appDark,this.tab===0&&this.groupKey===group.key))
+                .accessibilityDescription(this.tab===0&&this.groupKey===group.key?'已选中':'')
+                .onClick(()=>{this.tab=0;this.selectGroup(group.key);})
+            },(group:PickerGroup)=>group.key)
+          }.padding({left:20,right:20,top:2,bottom:2})
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
+        .fadingEdge(true, { fadingEdgeLength: LengthMetrics.vp(24) })
+        .width('100%')
+      }
 
-      if (this.tab === 0) {
-        Column({ space: 10 }) {
-          Scroll() {
-            Row({ space: 8 }) {
-              ForEach(PICKER_GROUPS, (g: PickerGroup) => {
-                Button(g.label, { type: ButtonType.Capsule, buttonStyle: ButtonStyleMode.NORMAL })
-                  .height(40)
-                  .padding({ left: 15, right: 15 })
-                  .fontSize(13)
-                  .fontWeight(this.groupKey === g.key ? FontWeight.Medium : FontWeight.Normal)
-                  .fontColor(AppDesign.choiceText(this.appDark, this.groupKey === g.key))
-                  .backgroundColor(this.groupKey === g.key ? AppDesign.selected(this.appDark) : AppDesign.surface(this.appDark))
-                  .accessibilityDescription(this.groupKey === g.key ? '已选中' : '')
-                  .onClick(() => this.selectGroup(g.key))
-              }, (g: PickerGroup): string => g.key)
-            }.padding({ top: 2, bottom: 2 })
-          }
-          .scrollable(ScrollDirection.Horizontal)
-          .scrollBar(BarState.Off)
-          .width('100%')
-
-          if (this.availableKinds().length > 1) {
+      if(this.tab===0){
+        Column({space:10}){
+          if (!this.searching&&this.availableKinds().length>1) {
             Scroll() {
               Row({ space: 6 }) {
                 ForEach(this.availableKinds(), (sk: string) => {
@@ -479,18 +511,27 @@ export struct CardTemplatePicker {
                     .accessibilityDescription(this.subFilter === sk ? '已选中' : '')
                     .onClick(() => this.selectGroup(this.groupKey, sk))
                 }, (sk: string): string => this.groupKey + '_' + sk)
-              }
+              }.padding({ left: 20, right: 20 })
             }
             .scrollable(ScrollDirection.Horizontal)
             .scrollBar(BarState.Off)
+            .edgeEffect(EdgeEffect.Spring)
+            .fadingEdge(true, { fadingEdgeLength: LengthMetrics.vp(24) })
             .width('100%')
           }
 
-          if (this.groupKey === 'pet') {
+          if (this.groupKey === 'pet'&&!this.searching) {
             Text('把现在的小贴带上桌面')
-              .fontSize(12).fontColor(AppDesign.muted(this.appDark)).width('100%')
+              .fontSize(12).fontColor(AppDesign.muted(this.appDark)).width('100%').padding({ left: 20, right: 20 })
           }
 
+          if(this.searching&&this.items().length===0){
+            Column({space:8}){
+              Text('没找到匹配的模板').fontSize(17).fontColor(AppDesign.text(this.appDark))
+              Text('试试用途或模板名称').fontSize(13).fontColor(AppDesign.muted(this.appDark))
+            }.width('100%').layoutWeight(1).padding({ left: 20, right: 20 }).justifyContent(FlexAlign.Center)
+          }else{
+          Column() {
           Grid(this.gridScroller) {
             LazyForEach(this.source, (item: TemplateDefinition) => {
               GridItem() {
@@ -540,6 +581,8 @@ export struct CardTemplatePicker {
             const width = Math.round(Number(after.width));
             if (width > 0 && this.gridWidth !== width) this.gridWidth = width;
           })
+          }.width('100%').layoutWeight(1).padding({ left: 20, right: 20 })
+          }
         }
         .width('100%')
         .layoutWeight(1)
@@ -591,10 +634,11 @@ export struct CardTemplatePicker {
           Blank()
         }
         .width('100%')
+        .padding({ left: 20, right: 20 })
         .layoutWeight(1)
       }
     }
-    .padding({ left: 20, right: 20, top: 14, bottom: 20 })
+    .padding({ top: 14, bottom: 20 })
     .width('100%')
     .height('100%')
     .backgroundColor(Color.Transparent)

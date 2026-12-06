@@ -1691,7 +1691,7 @@ function cardTemplateScene(card, tick) {
             // Matched 3D space foreground already renders XiaoTie in exact perspective.
         }
         else if (photo) {
-            const face = performance?.pose ?? (!photo.depthEnabled && (hour < 6 || hour >= 22) ? 'sleep' : 'rest');
+            const face = performance?.pose ?? (photo.depthEnabled ? 'rest' : (0, PetTemplatePerformance_1.petClockFace)(hour));
             const posed = (0, PetTemplatePerformance_1.petPoseSource)(card.elements, face);
             const src = posed || (clock && photo.depthEnabled && photo.depthForeground ? photo.depthForeground : photo.src);
             const portrait = image(src, px, py, size, size, front ? 3 : 1);
@@ -2980,7 +2980,7 @@ exports.holidayFileDates = holidayFileDates;
 "PetTemplatePerformance":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.petDuetOffset = exports.petCountdownPerformance = exports.petPoseSource = exports.petPosePrefix = exports.petBatteryFace = exports.petWeatherPerformance = exports.petTemplatePoses = exports.PET_WIDGET_POSES = exports.PET_WEATHER_POSES = exports.PET_COUNTDOWN_POSES = exports.isLocalPetPortrait = exports.petPortraitFileName = void 0;
+exports.petDuetOffset = exports.petCountdownPerformance = exports.petPoseSource = exports.petPosePrefix = exports.petDesktopClip = exports.PetDesktopFrame = exports.petClockFace = exports.petBatteryFace = exports.petWeatherPerformance = exports.petTemplatePoses = exports.PET_WIDGET_POSES = exports.PET_WEATHER_POSES = exports.PET_COUNTDOWN_POSES = exports.isGeneratedPetArtwork = exports.isLocalPetPortrait = exports.petPortraitFileName = void 0;
 const PetStateMachine_1 = require("./PetStateMachine");
 function petPortraitFileName(key, pose) {
     return 'pet_portrait_v9_' + (pose === 'rest' ? '' : pose + '_') + key + '.png';
@@ -2991,12 +2991,20 @@ function isLocalPetPortrait(src) {
     return src.startsWith('file://') && /^pet_portrait_(?:v2_|v4_|v5_|v6_|v7_|v8_|v9_)?[a-z0-9_-]+\.png$/.test(file);
 }
 exports.isLocalPetPortrait = isLocalPetPortrait;
+/** Generated projections are never user-owned library entries. */
+function isGeneratedPetArtwork(src) {
+    if (!src)
+        return false;
+    const file = src.slice(src.lastIndexOf('/') + 1);
+    return isLocalPetPortrait(src) || (src.startsWith('file://') && /^pet_clock_(?:bg|fg)_v[0-9]+_[a-z0-9_-]+\.png$/.test(file));
+}
+exports.isGeneratedPetArtwork = isGeneratedPetArtwork;
 exports.PET_COUNTDOWN_POSES = ['peek', 'cheer', 'lookback'];
 exports.PET_WEATHER_POSES = ['lounge', 'cloudsun', 'stretch', 'shelter', 'shiver', 'moon'];
-exports.PET_WIDGET_POSES = ['peek', 'cheer', 'lookback', 'sleep'];
+exports.PET_WIDGET_POSES = ['peek', 'cheer', 'lookback', 'sleep', 'stretch', 'wave'];
 const PET_COURSE_POSES = ['cheer', 'sleep'];
-const PET_BATTERY_POSES = ['cheer', 'lookback', 'sleep'];
-const PET_CLOCK_POSES = ['sleep'];
+const PET_BATTERY_POSES = ['cheer', 'lookback', 'sleep', 'stretch'];
+const PET_CLOCK_POSES = ['sleep', 'stretch', 'wave'];
 function petTemplatePoses(id) {
     return id === 'pet-countdown' ? exports.PET_COUNTDOWN_POSES : id === 'pet-timetable' ? PET_COURSE_POSES :
         id === 'pet-battery' ? PET_BATTERY_POSES : id === 'pet-depth-clock' ? PET_CLOCK_POSES :
@@ -3010,9 +3018,44 @@ function petWeatherPerformance(condition, celsius, hour, hasSnapshot) {
 }
 exports.petWeatherPerformance = petWeatherPerformance;
 function petBatteryFace(level, charging, full, stale) {
-    return stale || level < 0 ? 'rest' : full ? 'lookback' : charging ? 'cheer' : level <= 20 ? 'sleep' : 'rest';
+    return stale || level < 0 ? 'rest' : full ? 'lookback' : charging ? 'cheer' : level <= 20 ? 'sleep' : level >= 80 ? 'stretch' : 'rest';
 }
 exports.petBatteryFace = petBatteryFace;
+function petClockFace(hour) {
+    if (hour < 6 || hour >= 22)
+        return 'sleep';
+    if (hour < 10)
+        return 'wave';
+    if (hour >= 12 && hour < 15)
+        return 'stretch';
+    return 'rest';
+}
+exports.petClockFace = petClockFace;
+class PetDesktopFrame {
+    constructor(ms, y, x, tilt, stretch) {
+        this.ms = ms;
+        this.y = y;
+        this.x = x;
+        this.tilt = tilt;
+        this.stretch = stretch;
+    }
+}
+exports.PetDesktopFrame = PetDesktopFrame;
+const PET_TAP_CLIPS = [
+    [new PetDesktopFrame(110, -.04, -.045, -12, 1.04), new PetDesktopFrame(140, -.05, .045, 12, 1.04), new PetDesktopFrame(120, -.04, -.035, -8, 1.03)],
+    [new PetDesktopFrame(100, .035, 0, 0, .84), new PetDesktopFrame(150, -.14, 0, 7, 1.12)],
+    [new PetDesktopFrame(160, -.05, .065, 13, 1.04), new PetDesktopFrame(150, -.03, -.025, -5, 1.02)],
+    [new PetDesktopFrame(140, -.15, -.03, -13, 1.10), new PetDesktopFrame(130, -.11, .03, 13, 1.07)],
+    [new PetDesktopFrame(135, -.13, 0, 8, 1.08), new PetDesktopFrame(145, .015, 0, 2, .93), new PetDesktopFrame(110, -.065, 0, -6, 1.05)],
+    [new PetDesktopFrame(160, .01, 0, 0, .92), new PetDesktopFrame(230, -.07, 0, -2, 1.19)],
+    [new PetDesktopFrame(125, -.06, .062, 7, 1.0), new PetDesktopFrame(120, -.11, 0, 0, 1.04), new PetDesktopFrame(125, -.06, -.062, -7, 1.0)],
+    [new PetDesktopFrame(150, 0, -.055, -8, .98), new PetDesktopFrame(110, -.07, .023, 5, 1.11), new PetDesktopFrame(160, 0, .06, 8, .99)]
+];
+function petDesktopClip(pulse) {
+    const index = (Math.max(1, Math.floor(pulse)) - 1) % PET_TAP_CLIPS.length;
+    return PET_TAP_CLIPS[index];
+}
+exports.petDesktopClip = petDesktopClip;
 function petPosePrefix(pose) { return 'pet-pose-' + pose + ':'; }
 exports.petPosePrefix = petPosePrefix;
 function petPoseSource(elements, pose) {
@@ -4529,7 +4572,7 @@ exports.normalizeCapability = normalizeCapability;
 "TemplateFillPolicy":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.restoreTemplateFillState = exports.templateFillState = exports.TemplateFillPlacement = exports.enforceSingleTemplateFill = exports.releaseTemplateFill = void 0;
+exports.restoreTemplateFillState = exports.templateFillState = exports.TemplateFillPlacement = exports.enforceSingleTemplateFill = exports.placeAddedTemplate = exports.releaseTemplateFill = void 0;
 const CardSchema_1 = require("./CardSchema");
 const CompositionCatalog_1 = require("./CompositionCatalog");
 /** Relinquish only full-canvas placement; artwork, grouping and layer order remain intact. */
@@ -4555,6 +4598,35 @@ function releaseTemplateFill(card, aspect) {
     }
 }
 exports.releaseTemplateFill = releaseTemplateFill;
+/** The first template may fill the canvas. Subsequent ones start as collage layers. */
+function placeAddedTemplate(card, existing, aspect) {
+    if (!existing.length || !card.template)
+        return;
+    releaseTemplateFill(card, aspect);
+    const height = CardSchema_1.BOARD_W / Math.max(.3, aspect);
+    const ratio = aspect >= 1.5 ? 2 : 1;
+    card.w = Math.min(CardSchema_1.BOARD_W * .55, (height - 24) * ratio);
+    card.h = card.w / ratio;
+    const peers = existing.filter(c => !c.hidden && !c.template?.fill);
+    let best = Infinity;
+    // Prefer the lower right over the full-canvas artwork; avoid existing free layers.
+    for (const v of [1, 0, .5])
+        for (const u of [1, 0, .5]) {
+            const x = 12 + (CardSchema_1.BOARD_W - 24 - card.w) * u, y = 12 + (height - 24 - card.h) * v;
+            let area = 0;
+            for (const other of peers) {
+                const top = other.y * height / CardSchema_1.BOARD_H;
+                area += Math.max(0, Math.min(x + card.w, other.x + other.w) - Math.max(x, other.x)) *
+                    Math.max(0, Math.min(y + card.h, top + other.h) - Math.max(y, top));
+            }
+            if (area < best) {
+                best = area;
+                card.x = x;
+                card.y = y * CardSchema_1.BOARD_H / height;
+            }
+        }
+}
+exports.placeAddedTemplate = placeAddedTemplate;
 /** Explicit replacement selects the owner; legacy duplicates retain the topmost owner. */
 function enforceSingleTemplateFill(cards, aspect, preferredId = '') {
     const full = cards.filter(card => card.template?.fill);
@@ -4706,7 +4778,7 @@ exports.compositionLayout = compositionLayout;
 "PetProfile":function(require,module,exports){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.petBodyMesh = exports.savePetProfile = exports.loadPetProfile = exports.petClockRoomKey = exports.petAppearanceKey = exports.interactWithPet = exports.recordPetBondEvent = exports.petBondStage = exports.petPoseFrame = exports.resolvePetAction = exports.normalizePetPlacement = exports.normalizePetProfile = exports.petPaletteById = exports.PET_PALETTES = exports.PET_SPECIES_LIST = exports.PetPlacement = exports.PetProfile = exports.PET_STORAGE_KEY = void 0;
+exports.petBodyMesh = exports.savePetProfile = exports.loadPetProfile = exports.petClockRoomKey = exports.petClockBackdropKey = exports.petAppearanceKey = exports.interactWithPet = exports.recordPetBondEvent = exports.petBondStage = exports.petPoseFrame = exports.resolvePetAction = exports.normalizePetPlacement = exports.normalizePetProfile = exports.petPaletteById = exports.PET_PALETTES = exports.PET_SPECIES_LIST = exports.PetPlacement = exports.PetProfile = exports.PET_STORAGE_KEY = void 0;
 const PetWorld_1 = require("./PetWorld");
 exports.PET_STORAGE_KEY = 'fridge_pet_profile_v1';
 class PetProfile {
@@ -4981,13 +5053,21 @@ function petAppearanceKey(profile) {
     return [profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear].join(':');
 }
 exports.petAppearanceKey = petAppearanceKey;
-function petClockRoomKey(profile, darkMode) {
+/** Only visible inputs affect the room, not the small actor in front of it. */
+function petClockBackdropKey(profile, darkMode) {
     const dark = profile.roomLighting === 'night' || (profile.roomLighting === 'system' && darkMode);
+    const mode = dark ? 'n' : 'd';
+    if (profile.world === 'beach')
+        return ['beach', mode, String(profile.beachDecor), String(profile.beachPlay)].join('_');
+    if (profile.world === 'glasshouse')
+        return ['glasshouse', mode, String(profile.glasshouseDecor)].join('_');
     const lamp = profile.lampConfigured ? profile.lampOn : dark;
-    return [petAppearanceKey(profile).replace(/:/g, '_'), profile.world, dark ? 'n' : 'd',
-        profile.lampVisible ? (lamp ? 'l1' : 'l0') : 'lx', profile.plantVisible ? 'p1' : 'p0',
-        profile.vinylVisible ? 'v1' : 'v0', profile.roomDetailsVisible ? 'r1' : 'r0',
-        String(profile.beachDecor), String(profile.beachPlay), String(profile.glasshouseDecor)].join('_');
+    return ['room', mode, profile.lampVisible ? (lamp ? 'l1' : 'l0') : 'lx',
+        profile.plantVisible ? 'p1' : 'p0', profile.vinylVisible ? 'v1' : 'v0', profile.roomDetailsVisible ? 'r1' : 'r0'].join('_');
+}
+exports.petClockBackdropKey = petClockBackdropKey;
+function petClockRoomKey(profile, darkMode) {
+    return petAppearanceKey(profile).replace(/:/g, '_') + '_' + petClockBackdropKey(profile, darkMode);
 }
 exports.petClockRoomKey = petClockRoomKey;
 async function loadPetProfile(prefs) {
@@ -5254,7 +5334,7 @@ const RETIRED_TEMPLATE_IDS = [
     'anniversary-ritual', 'day-timeline', 'day-blocks', 'year-dots', 'year-months',
     'agenda-editorial', 'agenda-timeline', 'agenda-paper', 'course-next', 'course-slips',
     'world-duo', 'lunar-paper', 'lunar-night', 'album-masthead', 'album-cover',
-    'mix-nightstand', 'mix-portrait', 'mix-modular', 'mix-study'
+    'mix-nightstand', 'mix-portrait', 'mix-modular', 'mix-study', 'pet-countdown'
 ];
 exports.CARD_TEMPLATES = exports.ALL_CARD_TEMPLATES.filter((definition) => !RETIRED_TEMPLATE_IDS.includes(definition.id));
 function templateDefinition(id) { const single = exports.ALL_CARD_TEMPLATES.find(d => d.id === id); if (single)
@@ -10151,4 +10231,4 @@ exports.creationDimension = creationDimension;
 function creationAspect(dimension) { return dimension === '2*4' ? 2 : 1; }
 exports.creationAspect = creationAspect;
 
-}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"e1b3a059a705831e7e6534e8b3f2b75053f56f0e7359ba36161f2a5388a66e00"};})(globalThis);
+}};const cache={};function load(name){if(cache[name])return cache[name].exports;if(!modules[name])throw Error("Unknown shared model "+name);const module={exports:{}};cache[name]=module;modules[name](s=>load(s.replace(/^\.\//,"")),module,module.exports);return module.exports;}global.FridgeCore={load,sourceFingerprint:"51d7a70c0ec2d6b86cde5120429818893531d79e46d20b95b78e256662198576"};})(globalThis);

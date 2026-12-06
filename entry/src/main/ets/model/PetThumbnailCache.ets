@@ -1,11 +1,12 @@
 import { taskpool } from '@kit.ArkTS';
+import { hiTraceMeter } from '@kit.PerformanceAnalysisKit';
 import { PetClockSpaceFiles } from './PetAppearanceProjection';
 import { petStageSwatch } from './PetStagePalette';
 import { PetPoseAsset, PetPortraitPose, petPortraitFileName } from './PetTemplatePerformance';
 import { resourceManager } from '@kit.LocalizationKit';
 import { image } from '@kit.ImageKit';
 import { fileIo } from '@kit.CoreFileKit';
-import { PetProfile, petClockRoomKey } from './PetProfile';
+import { PetProfile, petClockRoomKey, petClockBackdropKey } from './PetProfile';
 import { PetSoftware3D, PetSoftwareState } from './PetSoftware3D';
 import { PetWorld, petWorldBackdrop } from './PetWorld';
 
@@ -14,6 +15,7 @@ import { PetWorld, petWorldBackdrop } from './PetWorld';
 const pendingPortraits: Map<string, Promise<string>> = new Map();
 const pendingClockPairs: Map<string, Promise<PetClockSpaceFiles>> = new Map();
 const verifiedFiles: Set<string> = new Set();
+let nextPetTraceId:number=1;
 
 // Single serial background queue so all CPU 3D rasterization + PNG encoding runs 100% off the UI thread
 // while reusing a single cached PetSoftware3D instance inside the worker isolate (no duplicate GLB parsing).
@@ -36,7 +38,21 @@ interface PetRawAssetPack {
 }
 
 let cachedAssetPack: Promise<PetRawAssetPack> | undefined;
+let assetEvictTimer: number = -1;
 const skyRawCache: Map<string, ArrayBuffer> = new Map();
+
+function scheduleAssetPackEviction(): void {
+  if (assetEvictTimer >= 0) clearTimeout(assetEvictTimer);
+  // Release the ~8 MB raw GLB + JPEG buffers on the main thread once all pet render jobs settle.
+  // Always reload cleanly on demand because TaskPool SequenceRunner may dispatch across multiple worker threads.
+  assetEvictTimer = setTimeout((): void => {
+    assetEvictTimer = -1;
+    if (pendingPortraits.size === 0 && pendingClockPairs.size === 0) {
+      cachedAssetPack = undefined;
+      skyRawCache.clear();
+    }
+  }, 15000);
+}
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -118,7 +134,7 @@ async function renderPortraitWorker(
     glbBuf, [tex0, tex1, tex2], [norm0, norm1, norm2], state, renderSize, poseId
   );
   const packer = image.createImagePacker();
-  const temp = path + '.tmp';
+  const temp = path + '.' + Date.now() + '_' + Math.random().toString(36).slice(2) + '.tmp';
   try {
     const ratio: number = targetSize / renderSize;
     await portrait.pixelMap.scale(ratio, ratio, image.AntiAliasingLevel.HIGH);
@@ -154,7 +170,9 @@ async function renderClockSpaceWorker(
   fallbackR: number,
   fallbackG: number,
   fallbackB: number,
-  skyJpgBuf: ArrayBuffer
+  skyJpgBuf: ArrayBuffer,
+  backdropKey:string,
+  includeBackdrop:boolean
 ): Promise<boolean> {
   const state = JSON.parse(stateJson) as PetSoftwareState;
   let skyPixels: Uint8Array | undefined = undefined;
@@ -179,15 +197,16 @@ async function renderClockSpaceWorker(
     }
   }
   const pair = await PetSoftware3D.renderClockSpacePairFromBuffers(
-    glbBuf, [tex0, tex1, tex2], [norm0, norm1, norm2], state, vw, vh, [fallbackR, fallbackG, fallbackB], skyPixels, skyStride
+    glbBuf, [tex0, tex1, tex2], [norm0, norm1, norm2], state, vw, vh, [fallbackR, fallbackG, fallbackB], skyPixels, skyStride,backdropKey,includeBackdrop
   );
   const writeMap = async (pixel: image.PixelMap, dest: string): Promise<void> => {
     const packer = image.createImagePacker();
-    const temp = dest + '.tmp';
+    const temp = dest + '.' + Date.now() + '_' + Math.random().toString(36).slice(2) + '.tmp';
     try {
       const file = await fileIo.open(temp, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
       try {
         await packer.packToFile(pixel, file.fd, { format: 'image/png', quality: 100 });
+        await fileIo.fsync(file.fd);
       } finally {
         await fileIo.close(file);
       }
@@ -198,11 +217,11 @@ async function renderClockSpaceWorker(
     }
   };
   try {
-    await writeMap(pair.backdrop, bgPath);
+    if(pair.backdrop)await writeMap(pair.backdrop, bgPath);
     await writeMap(pair.foreground, fgPath);
     return true;
   } finally {
-    try { await pair.backdrop.release(); } catch (_) {}
+    try { await pair.backdrop?.release(); } catch (_) {}
     try { await pair.foreground.release(); } catch (_) {}
   }
 }
@@ -217,13 +236,14 @@ async function writePortrait(resources: resourceManager.ResourceManager, path: s
   task.setTransferList([]);
   const uri = await getPetRenderRunner().execute(task) as string;
   verifiedFiles.add(path);
+  scheduleAssetPackEviction();
   return uri;
 }
 
 export async function ensurePetPortraitFile(resources: resourceManager.ResourceManager, filesDir: string,
   profile: PetProfile, pose: PetPortraitPose = 'rest'): Promise<string> {
   const key = [profile.species, profile.paletteId, profile.materialId, profile.hat, profile.eyewear].join('_');
-  const path = filesDir + '/' + petPortraitFileName(key, pose);
+  const path = filesDir + '/' + petPortraitFileName(profile.eyewear==='shades'?key+'_rev2':key, pose);
   const pending = pendingPortraits.get(path);
   if (pending) return pending;
   if (fileExistsCached(path)) return 'file://' + path;
@@ -258,13 +278,15 @@ export async function ensurePetClockSpaceFiles(resources: resourceManager.Resour
   profile: PetProfile, darkMode: boolean, wide: boolean): Promise<PetClockSpaceFiles> {
   const effectiveDark = profile.roomLighting === 'night' ? true : profile.roomLighting === 'day' ? false : darkMode;
   const effectiveLamp = profile.lampConfigured ? profile.lampOn : effectiveDark;
-  const key = petClockRoomKey(profile, darkMode) + (wide ? '_w' : '_s');
-  const bgPath = filesDir + '/pet_clock_bg_v7_' + key + '.png';
-  const fgPath = filesDir + '/pet_clock_fg_v7_' + key + '.png';
-  const pending = pendingClockPairs.get(key);
-  if (pending) return pending;
-  if (fileExistsCached(bgPath) && fileExistsCached(fgPath)) {
-    return { backdrop: 'file://' + bgPath, foreground: 'file://' + fgPath };
+  const shape=wide?'_w':'_s';
+  const backdropKey=petClockBackdropKey(profile,darkMode)+shape;
+  const key=petClockRoomKey(profile,darkMode)+shape;
+  const bgPath=filesDir+'/pet_clock_bg_v8_'+backdropKey+'.png';
+  const fgPath=filesDir+'/pet_clock_fg_v8_'+key+'.png';
+  const pending=pendingClockPairs.get(fgPath);
+  if(pending)return pending;
+  if(fileExistsCached(bgPath)&&fileExistsCached(fgPath)){
+    return {backdrop:'file://'+bgPath,foreground:'file://'+fgPath};
   }
   const state: PetSoftwareState = {
     species: profile.species,
@@ -272,10 +294,10 @@ export async function ensurePetClockSpaceFiles(resources: resourceManager.Resour
     color: petStageSwatch(profile.paletteId).color,
     hat: profile.hat,
     eyewear: profile.eyewear,
-    showLamp: profile.lampVisible,
-    showPlant: profile.plantVisible,
-    showVinyl: profile.vinylVisible,
-    showRoomDetails: profile.roomDetailsVisible,
+    showLamp: profile.world==='room'&&profile.lampVisible,
+    showPlant: profile.world==='room'&&profile.plantVisible,
+    showVinyl: profile.world==='room'&&profile.vinylVisible,
+    showRoomDetails: profile.world!=='room'||profile.roomDetailsVisible,
     lampOn: effectiveLamp,
     darkMode: effectiveDark,
     world: profile.world,
@@ -290,18 +312,37 @@ export async function ensurePetClockSpaceFiles(resources: resourceManager.Resour
     const fg = parseInt(color.slice(3, 5), 16);
     const fb = parseInt(color.slice(5, 7), 16);
     const pack = await loadAssetPack(resources);
-    const skyJpg = await loadSkyRawBytes(resources, profile.world, effectiveDark);
+    const includeBackdrop=!fileExistsCached(bgPath);
+    const skyJpg=includeBackdrop?await loadSkyRawBytes(resources,profile.world,effectiveDark):new ArrayBuffer(0);
     const task = new taskpool.Task(
       renderClockSpaceWorker,
       pack.glb, pack.tex0, pack.tex1, pack.tex2, pack.norm0, pack.norm1, pack.norm2,
-      JSON.stringify(state), bgPath, fgPath, w, h, fr, fg, fb, skyJpg
+      JSON.stringify(state), bgPath, fgPath, w, h, fr, fg, fb, skyJpg,backdropKey,includeBackdrop
     );
     task.setTransferList([]);
-    await getPetRenderRunner().execute(task);
+    const traceName=includeBackdrop?'Fridge.PetClock.RoomAndActor':'Fridge.PetClock.Actor';
+    const traceId=nextPetTraceId++;
+    hiTraceMeter.startTrace(traceName,traceId);
+    try{await getPetRenderRunner().execute(task);}
+    finally{hiTraceMeter.finishTrace(traceName,traceId);scheduleAssetPackEviction();}
     verifiedFiles.add(bgPath);
     verifiedFiles.add(fgPath);
     return { backdrop: 'file://' + bgPath, foreground: 'file://' + fgPath };
   })();
-  pendingClockPairs.set(key, job);
-  try { return await job; } finally { pendingClockPairs.delete(key); }
+  pendingClockPairs.set(fgPath, job);
+  try { return await job; } finally { pendingClockPairs.delete(fgPath); }
+}
+
+/** Only abandoned staging files are unconditionally disposable. Final PNGs
+ * can still be referenced by a saved card, undo or a previous Form delivery. */
+export async function prunePetRenderTemps(filesDir:string,now:number=Date.now()):Promise<void>{
+  const names=await fileIo.listFile(filesDir);
+  for(const name of names){
+    if(!/^pet_(portrait_|clock_(bg|fg)_v)[a-z0-9_-]+\.png(?:\.[a-z0-9_]+)?\.tmp$/.test(name))continue;
+    const path=filesDir+'/'+name;
+    try{
+      const stat=await fileIo.stat(path);
+      if(stat.isFile()&&now-stat.mtime*1000>86400000)await fileIo.unlink(path);
+    }catch(_){}
+  }
 }

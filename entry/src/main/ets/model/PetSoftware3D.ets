@@ -74,8 +74,18 @@ class ProjectedPetBounds {
 }
 
 export interface PetClockSpacePair {
-  backdrop: image.PixelMap;
+  backdrop?: image.PixelMap;
   foreground: image.PixelMap;
+}
+
+class ClockRoomBuffers {
+  readonly pixels:Uint32Array;
+  readonly depth:Float32Array;
+  readonly camera:Float32Array;
+  readonly lights:number[][];
+  constructor(pixels:Uint32Array,depth:Float32Array,camera:Float32Array,lights:number[][]){
+    this.pixels=pixels;this.depth=depth;this.camera=camera;this.lights=lights;
+  }
 }
 
 export interface PetRenderedPortrait {
@@ -282,6 +292,7 @@ export class PetSoftware3D {
   private static portraitRenderer: Promise<PetSoftware3D> | undefined;
   private pixels: Uint32Array = new Uint32Array(SIZE * SIZE);
   private depth: Float32Array = new Float32Array(SIZE * SIZE);
+  private clockRooms:Map<string,ClockRoomBuffers>=new Map();
   private roomPixels: Uint32Array = new Uint32Array(SIZE * SIZE);
   private roomDepth: Float32Array = new Float32Array(SIZE * SIZE);
   private readonly linear: Float32Array = new Float32Array(256);
@@ -336,6 +347,7 @@ export class PetSoftware3D {
     let target: PetStageTarget = 'room';
     let front = Infinity;
     for (const name of PET_STAGE_OBJECTS) {
+      if(this.stagedWorld!=='room'&&(name==='world-prop'||name==='world-detail'))continue;
       const b = this.bounds.get(name);
       if (b && px >= b.left && px <= b.right && py >= b.top && py <= b.bottom && b.depth < front) {
         target = name;
@@ -568,7 +580,7 @@ export class PetSoftware3D {
   }
 
   private renderRoomStage(state: PetSoftwareState, pose: PetPose, viewportW: number, viewportH: number,
-    exactSize: boolean = false, skipRoomCache: boolean = false): void {
+    exactSize: boolean = false, skipRoomCache: boolean = false, backdropKey:string=''): void {
     this.roomRendering = true;
     this.stagedWorld=state.world??'room';
     this.setViewport(viewportW, viewportH, exactSize);
@@ -585,6 +597,15 @@ export class PetSoftware3D {
     const roomKey = [this.stagedWorld,flags.toString(),beachPlay.toString(),Math.round(lidT*100).toString(),
       Math.round(flagT*100).toString(),this.dark.toString(), state.showLamp.toString(), state.showPlant.toString(),
       (state.showRoomDetails !== false).toString(), state.showVinyl.toString(), this.lit.toString(), state.focus ?? ''].join(':');
+    const prepared=backdropKey?this.clockRooms.get(backdropKey):undefined;
+    if(prepared){
+      this.vp=prepared.camera;
+      this.worldLights=prepared.lights;
+      this.pixels.set(prepared.pixels);
+      this.depth.set(prepared.depth);
+      this.roomKey='';
+      return;
+    }
     if (skipRoomCache || movingDecor || this.roomKey !== roomKey) {
       this.bounds.delete('lamp');
       this.bounds.delete('plant');
@@ -652,6 +673,13 @@ export class PetSoftware3D {
       this.pixels.fill(0);
       this.depth.fill(Infinity);
       for (const root of this.roots) if (root !== this.rig) this.drawTree(root, this.identity);
+      if(backdropKey){
+        if(this.clockRooms.size>=4){
+          const first=this.clockRooms.keys().next();
+          if(!first.done)this.clockRooms.delete(first.value);
+        }
+        this.clockRooms.set(backdropKey,new ClockRoomBuffers(this.pixels.slice(),this.depth.slice(),this.vp,this.worldLights));
+      }
       if (skipRoomCache || movingDecor) {
         this.roomKey = '';
       } else {
@@ -747,7 +775,7 @@ export class PetSoftware3D {
 
   static async renderClockSpacePairFromBuffers(glbBuf: ArrayBuffer, texBufs: ArrayBuffer[], normBufs: ArrayBuffer[],
     state: PetSoftwareState, viewportW: number = 384, viewportH: number = 384,
-    fallbackRgb?: number[], skyPixels?: Uint8Array, skyStride: number = 0): Promise<PetClockSpacePair> {
+    fallbackRgb?: number[], skyPixels?: Uint8Array, skyStride: number = 0, backdropKey:string='', includeBackdrop:boolean=true): Promise<PetClockSpacePair> {
     if (!PetSoftware3D.portraitRenderer) {
       PetSoftware3D.portraitRenderer = PetSoftware3D.loadFromBuffers(glbBuf, texBufs, normBufs).catch((err: Error): PetSoftware3D => {
         PetSoftware3D.portraitRenderer = undefined;
@@ -755,12 +783,12 @@ export class PetSoftware3D {
       });
     }
     const renderer = await PetSoftware3D.portraitRenderer;
-    return renderer.clockSpacePair(state, viewportW, viewportH, fallbackRgb, skyPixels, skyStride);
+    return renderer.clockSpacePair(state, viewportW, viewportH, fallbackRgb, skyPixels, skyStride,backdropKey,includeBackdrop);
   }
 
   static async renderClockSpacePair(resources: resourceManager.ResourceManager, state: PetSoftwareState,
     viewportW: number = 384, viewportH: number = 384,
-    fallbackRgb?: number[], skyPixels?: Uint8Array, skyStride: number = 0): Promise<PetClockSpacePair> {
+    fallbackRgb?: number[], skyPixels?: Uint8Array, skyStride: number = 0, backdropKey:string='', includeBackdrop:boolean=true): Promise<PetClockSpacePair> {
     if (!PetSoftware3D.portraitRenderer) {
       PetSoftware3D.portraitRenderer = PetSoftware3D.load(resources).catch((err: Error): PetSoftware3D => {
         PetSoftware3D.portraitRenderer = undefined;
@@ -768,11 +796,11 @@ export class PetSoftware3D {
       });
     }
     const renderer = await PetSoftware3D.portraitRenderer;
-    return renderer.clockSpacePair(state, viewportW, viewportH, fallbackRgb, skyPixels, skyStride);
+    return renderer.clockSpacePair(state, viewportW, viewportH, fallbackRgb, skyPixels, skyStride,backdropKey,includeBackdrop);
   }
 
   clockSpacePair(state: PetSoftwareState, viewportW: number = 384, viewportH: number = 384,
-    fallbackRgb?: number[], skyPixels?: Uint8Array, skyStride: number = 0): PetClockSpacePair {
+    fallbackRgb?: number[], skyPixels?: Uint8Array, skyStride: number = 0, backdropKey:string='', includeBackdrop:boolean=true): PetClockSpacePair {
     this.roomKey = '';
     const pose = new PetPose();
     pose.face = 'calm';
@@ -781,8 +809,8 @@ export class PetSoftware3D {
     this.clockShotOverride = petClockSpaceShot(wide, state.world ?? 'room');
     try {
       // Single room pass directly at exact target size (no discarded full PixelMap or double pet draw).
-      this.renderRoomStage(state, pose, viewportW, viewportH, true, true);
-      if (fallbackRgb && fallbackRgb.length >= 3) {
+      this.renderRoomStage(state, pose, viewportW, viewportH, true, true, backdropKey);
+      if (includeBackdrop && fallbackRgb && fallbackRgb.length >= 3) {
         const bytes = new Uint8Array(this.pixels.buffer);
         const w = this.rasterW, h = this.rasterH;
         const fr = fallbackRgb[0], fg = fallbackRgb[1], fb = fallbackRgb[2];
@@ -814,7 +842,7 @@ export class PetSoftware3D {
           }
         }
       }
-      const backdrop = this.pixelMap(fallbackRgb ? image.AlphaType.OPAQUE : image.AlphaType.PREMUL);
+      const backdrop = includeBackdrop ? this.pixelMap(fallbackRgb ? image.AlphaType.OPAQUE : image.AlphaType.PREMUL) : undefined;
       // Foreground: exact same close-up camera & depth buffer, rendering ONLY XiaoTie on transparent pixels.
       this.pixels.fill(0);
       this.drawTree(this.rig, this.identity);

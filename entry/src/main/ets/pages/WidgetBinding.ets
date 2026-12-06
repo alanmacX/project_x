@@ -83,7 +83,7 @@ struct WidgetBinding {
       if(!this.ready&&!this.error){Column(){LoadingProgress().width(28).height(28).accessibilityText('正在读取画布')}.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)}
       else if(this.ready&&!this.choices.length){
         Column({space:6}){
-          Text('还没有这个尺寸的画布').fontSize(15).fontColor(AppDesign.text(this.appDark))
+          Text('快去创作吧！').fontSize(15).fontColor(AppDesign.text(this.appDark))
           Text('先在 App 中创建 '+this.dimension.replace('*','×')+' 画布，再回来选择。').fontSize(12).fontColor(AppDesign.muted(this.appDark)).textAlign(TextAlign.Center)
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       }else{

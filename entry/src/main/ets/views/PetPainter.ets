@@ -281,8 +281,21 @@ export class PetPainter {
       const dark: boolean = profile.eyewear === 'shades';
       for (let i: number = 0; i < 2; i++) {
         const x: number = i === 0 ? 40.5 : 59.5;
+        if(dark){
+          const outer=i===0?-1:1;
+          c.beginPath();
+          c.moveTo(x+outer*9.3,42);
+          c.quadraticCurveTo(x+outer*10,53,x+outer*2,53);
+          c.quadraticCurveTo(x-outer*7.5,54,x-outer*8,45);
+          c.quadraticCurveTo(x-outer*8,42,x+outer*9.3,42);
+          c.closePath();
+          this.fill('#252129');
+          this.stroke('#3E3335',1.2);
+          c.beginPath();c.moveTo(x-5,46);c.lineTo(x+3,44);this.stroke('#9B8587',.85);
+          continue;
+        }
         this.oval(x, 46, 8.3, 8.3);
-        this.fill(dark ? 'rgba(38,34,66,0.72)' : 'rgba(213,235,255,0.12)');
+        this.fill('rgba(213,235,255,0.12)');
         const titanium: CanvasGradient = c.createLinearGradient(x - 6, 40, x + 6, 52);
         titanium.addColorStop(0, '#FFFFFF');
         titanium.addColorStop(0.46, '#73798E');
@@ -296,7 +309,7 @@ export class PetPainter {
       c.beginPath();
       c.moveTo(48.8, 45);
       c.quadraticCurveTo(50, 43.7, 51.2, 45);
-      this.stroke('#8E96AC', 1);
+      this.stroke(dark?'#3E3335':'#8E96AC',dark?1.6:1);
     } else if (profile.eyewear === 'blush-star') {
       this.glow(65, 55, 6, 4, this.alpha(p.cheek, 0.9), this.alpha(p.cheek, 0));
       this.oval(65, 54, 1.3, 0.75, -0.4);

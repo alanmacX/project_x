@@ -2,6 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const ts=require('/Applications/DevEco-Studio.app/Contents/tools/hvigor/hvigor/node_modules/typescript');
 const index=fs.readFileSync('entry/src/main/ets/pages/Index.ets','utf8');
 const open=index.slice(index.indexOf('  private async openScenePanel('),index.indexOf('  private async editTimedScene('));
+const dock=index.slice(index.indexOf('  private openWorkspaceTab('),index.indexOf('  private backgroundTabAvailable('));
 const toggle=index.slice(index.indexOf('  private async toggleSceneRule('),index.indexOf('  @Builder\n  scheduleEditor()'));
 const leave=index.slice(index.indexOf('  private async leaveTimedScene('),index.indexOf('  private async toggleSceneRule('));
 const mod={exports:{}};let resolveMigration;
@@ -9,13 +10,15 @@ const gate=new Promise(resolve=>resolveMigration=resolve);
 vm.runInNewContext(ts.transpileModule(`class Fixture {
  alive=true;pageVisible=true;scenePanelGeneration=0;sceneNavigationBusy=false;canvasChanging=false;editing=false;scheduleOpen=false;backgroundOpen=false;
  store={upgradeTimedScenes:()=>gate};refreshCanvasList(){}syncSchedules(){}templateError(){throw new Error('unexpected failure');}
- sceneToggleRequests={};scheduleGeneration=0;cancelScheduledTransition(){this.scheduleGeneration++;}armScheduleTimer(){}updateScheduledScene(){}
+ hasFullCanvasTemplate(){return false;}sceneToggleRequests={};scheduleGeneration=0;cancelScheduledTransition(){this.scheduleGeneration++;}armScheduleTimer(){}updateScheduledScene(){}
+ openBackgroundEditor(){this.scenePanelGeneration++;this.scheduleOpen=false;this.backgroundOpen=true;}
+ ${dock}
  ${open}
  ${toggle}
  ${leave}
 }module.exports=Fixture;`,{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText,{module:mod,gate});
 (async()=>{
- const f=new mod.exports(),pending=f.openScenePanel();f.scenePanelGeneration++;f.backgroundOpen=true;resolveMigration();await pending;assert.equal(f.scheduleOpen,false,'late timing panel cannot replace a newer background panel');assert.equal(f.backgroundOpen,true);
+ const f=new mod.exports(),pending=f.openScenePanel();assert.equal(f.scheduleOpen,true,'timing opens before migration finishes');f.openWorkspaceTab(2,true);resolveMigration();await pending;assert.equal(f.scheduleOpen,false,'late timing panel cannot replace a newer background panel');assert.equal(f.backgroundOpen,true);
  await f.openScenePanel();assert.equal(f.scheduleOpen,true,'the latest valid intent still opens');
  f.scheduleOpen=false;f.pageVisible=false;await f.openScenePanel();assert.equal(f.scheduleOpen,false,'hidden app cannot reopen a panel');
  f.pageVisible=true;f.sceneNavigationBusy=true;await f.openScenePanel();assert.equal(f.scheduleOpen,false,'panel cannot race scene navigation');

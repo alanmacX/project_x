@@ -261,7 +261,7 @@ for(const dimension of sizes.CREATION_DIMENSIONS){
  f.busy=true;f.startCreating('2*2');assert.equal(f.draftDimension,dimension,'pending save cannot replace creation intent');f.createNamedCanvas();assert.equal(creationCalls.length,0);
 }
 const invalid=new CreationFixture();invalid.startCreating('unsupported');assert.equal(invalid.creating,undefined);
-assert.match(galleryView,/borderRadius\(widgetFrameMetrics\(this.tileWidth\(item\),this.previewHeight\(item,wide\)\).radius\)\.clip\(true\)/,'native pressed overlay follows the same measured frame mask');
+assert.match(galleryView,/borderRadius\(widgetFrameMetrics\(this\.tile\.w,\s*this\.tile\.tileH\)\.radius\)\.clip\(true\)/,'native pressed overlay follows the same measured frame mask');
 assert(!galleryView.includes('this.scroller.scrollEdge(Edge.Top)'),'creation does not jump the gallery scroll position');
 assert.match(page,/this.canvasChanging\|\|this.galleryTransitioning\|\|this.scheduleTransition/,'async derived surfaces must wait for the landing dissolve');
 assert.match(fs.readFileSync('entry/src/main/ets/views/BoardCard.ets','utf8'),/CardFace\(\{ snapshot:true/,'local artwork is decoded before the gallery uncovers the board');

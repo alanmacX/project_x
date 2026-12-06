@@ -143,7 +143,7 @@ const RETIRED_TEMPLATE_IDS: string[] = [
     'anniversary-ritual', 'day-timeline', 'day-blocks', 'year-dots', 'year-months',
     'agenda-editorial', 'agenda-timeline', 'agenda-paper', 'course-next', 'course-slips',
     'world-duo', 'lunar-paper', 'lunar-night', 'album-masthead', 'album-cover',
-    'mix-nightstand', 'mix-portrait', 'mix-modular', 'mix-study'
+    'mix-nightstand', 'mix-portrait', 'mix-modular', 'mix-study', 'pet-countdown'
 ];
 export const CARD_TEMPLATES: TemplateDefinition[] = ALL_CARD_TEMPLATES.filter(
     (definition: TemplateDefinition): boolean => !RETIRED_TEMPLATE_IDS.includes(definition.id)
